@@ -687,7 +687,10 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			if t, known := hist.Steps[rec.Step]; known && !t.Parked {
 				e.Last = short(t.Last.Round(time.Second))
 			}
-			if left, not := hist.left(r.Steps[min(cur+1, len(r.Steps)):]); left.Round(time.Second) > 0 || len(not) > 0 {
+			// Only after a step the run goes on from: a failed, refused or parked one
+			// has stopped it, and there is nothing left to say.
+			goesOn := rec.Result == Applied || rec.Result == Skipped || rec.Result == Resumed || rec.Result == Confirmed || rec.Result == Waited
+			if left, not := hist.left(r.Steps[min(cur+1, len(r.Steps)):]); goesOn && (left.Round(time.Second) > 0 || len(not) > 0) {
 				e.Left, e.LeftNotCounting = short(left.Round(time.Second)), not
 			}
 		}

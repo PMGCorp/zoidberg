@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -258,5 +259,69 @@ func TestTimingLeftThatRoundsToNothingIsNotSaid(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "left") {
 		t.Errorf("%q", out.String())
+	}
+}
+
+type failingStep struct{ name string }
+
+func (f failingStep) Name() string                              { return f.name }
+func (f failingStep) Check(context.Context, *Env) (bool, error) { return false, nil }
+func (f failingStep) Apply(context.Context, *Env) error         { return errors.New("no") }
+
+func TestTimingASentenceOfTimeLeftIsNotSaidAfterAStepThatStoppedTheRun(t *testing.T) {
+	rig := newTimingRig(t, lastRun(), slow("a", time.Second), func(*time.Time) Step { return failingStep{"b"} }, slow("d", time.Second))
+	var events []Event
+	var out bytes.Buffer
+	if err := rig.r.Run(t.Context(), &Env{Out: &out, Events: collect(&events)}); err == nil {
+		t.Fatal("no failure")
+	}
+	for _, e := range steps2(events) {
+		if e.Step == "b" && (e.Left != "" || len(e.LeftNotCounting) > 0) {
+			t.Errorf("left after a failed step: %+v", e)
+		}
+	}
+	rig = newTimingRig(t, lastRun(), slow("a", time.Second), func(*time.Time) Step { return failingStep{"b"} }, slow("d", time.Second))
+	if err := rig.r.Run(t.Context(), &Env{Out: &out}); err == nil || strings.Count(out.String(), "left") != 1 {
+		t.Errorf("left is said after the failed step:\n%s", out.String())
+	}
+}
+
+func TestTimingNothingIsLeftToSayAfterARefusedGate(t *testing.T) {
+	rig := newTimingRig(t, lastRun(), slow("a", time.Second), func(*time.Time) Step { return &Gate{StepName: "go", Summary: "Changes things."} }, slow("d", time.Second))
+	var events []Event
+	_ = rig.r.Run(t.Context(), &Env{Events: collect(&events), In: strings.NewReader("no\n"), Prompt: &bytes.Buffer{}})
+	for _, e := range steps2(events) {
+		if e.Step == "go" && e.Left != "" {
+			t.Errorf("left after a refused gate: %+v", e)
+		}
+	}
+}
+
+func TestTimingTimeLeftIsSaidAfterAConfirmedGateAndAWaitedStep(t *testing.T) {
+	for name, mid := range map[string]struct {
+		step   func(*time.Time) Step
+		result Result
+	}{
+		"confirmed": {func(*time.Time) Step { return &Gate{StepName: "b", Summary: "Changes things."} }, Confirmed},
+		"waited": {func(*time.Time) Step {
+			return Limit(&flaky{name: "b", checks: []checkAnswer{{}, {done: true}}, applies: []error{nil}}, Limits{Poll: time.Millisecond, Within: time.Minute})
+		}, Waited},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newTimingRig(t, lastRun(), slow("a", time.Second), mid.step, slow("d", time.Second))
+			var events []Event
+			if err := rig.r.Run(t.Context(), &Env{Events: collect(&events), Yes: true}); err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range steps2(events) {
+				if e.Step == "b" && e.Result == mid.result && e.Left == "" {
+					t.Errorf("no time left after a %s step: %+v", mid.result, e)
+				}
+				if e.Step == "b" && e.Result == mid.result {
+					return
+				}
+			}
+			t.Errorf("no %s result: %+v", mid.result, steps2(events))
+		})
 	}
 }
