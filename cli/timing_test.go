@@ -375,3 +375,19 @@ func TestLoadHistoryOfATargetWithNoValuesHasNoSiblings(t *testing.T) {
 		t.Errorf("another target's run: %+v", h)
 	}
 }
+
+func TestLoadHistoryOfAnActionWithNoTargetLeavesASubActionOut(t *testing.T) {
+	l := newLogRig(t)
+	// An action with a sub-action under it, as in "db replica promote standby": the folder
+	// of the sub-action, with a log of its own, is not a log of other values.
+	l.write("sys/res/act/standby", "", okRun("r1", 0, "a:50")...)
+	l.touch("sys/res/act/standby", t0.Add(time.Hour))
+	// A sub-action named in hex, but not 16 characters of it, is left out too.
+	l.write("sys/res/act/beef", "", okRun("r3", 0, "a:70")...)
+	l.touch("sys/res/act/beef", t0.Add(2*time.Hour))
+	l.write(keyFor(Values{"host": "b"}), "", okRun("r2", 0, "a:30")...)
+	l.touch(keyFor(Values{"host": "b"}), t0)
+	if h := loadHistory(t.Context(), l.st, timingAction, nil, Values{"host": "a"}, false); h == nil || h.Steps["a"].Last != 30*time.Second {
+		t.Errorf("%+v", h)
+	}
+}

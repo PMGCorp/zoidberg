@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"path"
-	"strings"
 	"time"
 
 	"github.com/TheLoomLabs/zoidberg/engine"
@@ -44,8 +43,8 @@ func loadHistory(ctx context.Context, st store.Store, action []string, tgt *targ
 	}
 	tried := 0
 	for _, k := range keys {
-		if k == key || tgt == nil && strings.HasPrefix(path.Base(k), "target-") {
-			continue // this log, or another target's
+		if k == key || !isValueKey(path.Base(k)) {
+			continue // this log, or the folder of another target or of a sub-action
 		}
 		if tried++; tried > siblingLogs {
 			break
@@ -147,4 +146,18 @@ func (a cappedAudit) ReadBackward(ctx context.Context, fn func(store.Line) bool)
 		}
 		return fn(l)
 	})
+}
+
+// isValueKey says a folder's name is the hash of a set of values (Values.key),
+// which is what the logs of one action and target are kept under.
+func isValueKey(name string) bool {
+	if len(name) != len(Values{}.key()) {
+		return false
+	}
+	for _, c := range name {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }

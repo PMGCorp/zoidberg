@@ -82,7 +82,7 @@ targets interleave, and every one carries `target`.
 | `last_questions` | On `start`, how much of `last_took` was steps that asked a person. |
 | `took` | On `step`, how long the step took, from the end of the step before it (or the start): `1m40s`. On the final result of a step, in a run with an earlier run to compare with. |
 | `last` | On `step`, how long the step took in the earlier run. Not on a step it didn't have, or parked at. |
-| `left` | On `step`, about how long the steps still to come took in the earlier run, such as `4m10s`. Not on the last step. |
+| `left` | On `step`, about how long the steps still to come took in the earlier run, such as `4m10s`. Not on the last step, nor on a step that stopped the run (`failed`, `refused`, `parked`). |
 | `left_not_counting` | With `left`, what it leaves out, a list of `questions` and `a parked wait`. |
 
 ## The plan
