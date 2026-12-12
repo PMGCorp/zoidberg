@@ -1,0 +1,150 @@
+package cli
+
+import (
+	"context"
+	"io"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/TheLoomLabs/zoidberg/store"
+)
+
+const (
+	// historyLines is how many lines of one log the timing of a run reads at
+	// most, newest first. A log with no earlier run in that many lines has no
+	// estimate, which is the same as having none.
+	historyLines = 5000
+	// siblingLogs is how many logs of other values are tried when this one's
+	// values have no earlier run.
+	siblingLogs = 3
+	// shortestRun is how long an earlier run must have taken for its times to
+	// say anything: under it, "about 3s left" is noise.
+	shortestRun = 5 * time.Second
+)
+
+// loadHistory finds the earlier run to compare a run of the action with: the
+// newest run in its log that ended ok, and failing that the newest in one of
+// the logs of the same action and target made with other values. A rehearsal
+// is compared with a rehearsal, and any other run with another. It is a hint
+// for the person running, so a log that can't be read is the same as none.
+func loadHistory(ctx context.Context, st store.Store, action []string, tgt *target, values Values, rehearsal bool) *engine.History {
+	key := actionKey(action, tgt, values)
+	if h := historyOf(ctx, st, key, action, rehearsal, false); h != nil {
+		return h
+	}
+	sib, ok := st.(store.Siblings)
+	if !ok || len(values) == 0 {
+		return nil
+	}
+	keys, err := sib.Siblings(ctx, path.Dir(key))
+	if err != nil {
+		return nil
+	}
+	tried := 0
+	for _, k := range keys {
+		if k == key || tgt == nil && strings.HasPrefix(path.Base(k), "target-") {
+			continue // this log, or another target's
+		}
+		if tried++; tried > siblingLogs {
+			break
+		}
+		if h := historyOf(ctx, st, k, action, rehearsal, true); h != nil {
+			return h
+		}
+	}
+	return nil
+}
+
+// historyOf reads the newest matching run of one log, backward.
+func historyOf(ctx context.Context, st store.Store, key string, action []string, rehearsal, other bool) *engine.History {
+	runs, err := readAudit(ctx, cappedStore{st, historyLines}, auditLog{key: key, action: action}, runQuery{limit: 1, lines: true, keep: func(r *runInfo) bool {
+		// A run whose first line wasn't read is only the end of one.
+		return r.hasStart && r.Result == "ok" && r.Reverts == "" && (r.Reason == rehearsalReason) == rehearsal
+	}}, "", io.Discard)
+	if err != nil || len(runs) == 0 {
+		return nil
+	}
+	h := stepTimes(runs[0].Lines)
+	if h.Total < shortestRun {
+		return nil // a run that took no time says nothing worth showing
+	}
+	h.RunAt, h.OtherValues = runs[0].Started, other
+	return h
+}
+
+// stepTimes works out how long each step of a run took from its lines, in time
+// order. A step's time is the sum of its spans, one for each invocation that
+// wrote a final line for it, each from the invocation's last final line (or its
+// start) to its own: what a resume waited is not in it.
+func stepTimes(lines []auditLine) *engine.History {
+	h := &engine.History{Steps: map[string]engine.StepTiming{}}
+	var prev time.Time
+	for _, l := range lines {
+		if l.Via != "" || l.Lease != "" {
+			continue // another person's answer, or a credential's line
+		}
+		if l.Run == "start" {
+			prev = l.Time
+			continue
+		}
+		if l.Step == "" || l.Run != "" {
+			continue
+		}
+		t := h.Steps[l.Step]
+		if l.Kind != "" || l.Result == string(engine.Awaiting) || l.ConfirmedBy != "" {
+			t.Question = true
+		}
+		if l.Result == string(engine.Parked) {
+			t.Parked = true
+		}
+		if engine.FinalResult(engine.Result(l.Result)) {
+			if r := engine.Result(l.Result); r != engine.Skipped && r != engine.Resumed && !prev.IsZero() {
+				t.Last += max(l.Time.Sub(prev), 0)
+			}
+			prev = l.Time
+		}
+		h.Steps[l.Step] = t
+	}
+	for _, t := range h.Steps {
+		if t.Parked {
+			continue
+		}
+		h.Total += t.Last
+		if t.Question {
+			h.Questions += t.Last
+		}
+	}
+	return h
+}
+
+// cappedStore is a Store whose logs are read backward for no more than n lines.
+type cappedStore struct {
+	store.Store
+	n int
+}
+
+func (c cappedStore) Dir(key string) store.Dir { return cappedDir{c.Store.Dir(key), c.n} }
+
+type cappedDir struct {
+	store.Dir
+	n int
+}
+
+func (d cappedDir) Audit() store.Audit { return cappedAudit{d.Dir.Audit(), d.n} }
+
+type cappedAudit struct {
+	store.Audit
+	n int
+}
+
+func (a cappedAudit) ReadBackward(ctx context.Context, fn func(store.Line) bool) error {
+	n := 0
+	return a.Audit.ReadBackward(ctx, func(l store.Line) bool {
+		if n++; n > a.n {
+			return false
+		}
+		return fn(l)
+	})
+}

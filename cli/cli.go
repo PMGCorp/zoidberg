@@ -831,6 +831,12 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		Fleet:            o.fleet,
 		FleetTargets:     o.fleetTargets,
 	}}
+	if revertID == "" {
+		// A revert is not timed: what it undoes is not what an earlier run did.
+		r.History = func(ctx context.Context) *engine.History {
+			return loadHistory(ctx, st, path, tgt, run, reason == rehearsalReason)
+		}
+	}
 	if o.apply != nil {
 		a := o.apply
 		r.NoChange = a.noChange()

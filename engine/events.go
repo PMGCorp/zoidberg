@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"bytes"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/TheLoomLabs/zoidberg/internal/printable"
@@ -117,14 +119,87 @@ type Event struct {
 	// ScopePath is the command path of the process the step is of, such as
 	// "db replica rebuild", so a use counts as a run of that process.
 	ScopePath string `json:"scope_path,omitempty"`
+	// LastRunAt, LastValues, LastTook and LastQuestions are on the start event
+	// of a run that has an earlier run to compare with (Options.History): when
+	// that run started, "other" when it was made with other values than this
+	// one's (and absent for the same values), how long its steps took in all,
+	// and how much of that was questions, as lengths of time such as "4m10s".
+	LastRunAt     time.Time `json:"last_run_at,omitzero"`
+	LastValues    string    `json:"last_values,omitempty"`
+	LastTook      string    `json:"last_took,omitempty"`
+	LastQuestions string    `json:"last_questions,omitempty"`
+	// Took, Last and Left are on a step event of a run that has an earlier run
+	// to compare with, once the step has ended: how long the step took this
+	// time (from the end of the step before it, or the start), how long it took
+	// in the earlier run (not on a step that run parked at, or didn't have), and
+	// about how long the steps still to come took in it, as lengths of time
+	// such as "1m12s". LeftNotCounting says what Left leaves out: "questions"
+	// and "a parked wait". Left is not on the last step.
+	Took            string   `json:"took,omitempty"`
+	Last            string   `json:"last,omitempty"`
+	Left            string   `json:"left,omitempty"`
+	LeftNotCounting []string `json:"left_not_counting,omitempty"`
+	// other says the earlier run was made with other values, for the text.
+	other bool
 }
 
 // writeText writes an event as the text a person reads, which is what a
 // run prints when Env.Events is nil: one line per step result.
 func writeText(out io.Writer, e Event) {
-	if e.Event != "step" {
+	switch e.Event {
+	case "start":
+		writeTimingSource(out, e)
+		return
+	case "step":
+	default:
 		return
 	}
+	// The step's line, with what it says of its time on its first line, and
+	// then about how long is left.
+	var line bytes.Buffer
+	writeStepText(&line, e)
+	text := line.String()
+	if t := timingText(e); t != "" && e.Result != Skipped && e.Result != Resumed {
+		first, rest, _ := strings.Cut(text, "\n")
+		text = first + t + "\n" + rest
+	}
+	io.WriteString(out, text)
+	if e.Left != "" || len(e.LeftNotCounting) > 0 {
+		left := "about " + approx(wholeSeconds(e.Left)) + " left"
+		if e.Left == "" || wholeSeconds(e.Left) == 0 {
+			left = "no step left took time last time"
+		}
+		if e.other {
+			fmt.Fprintf(out, "%s%s, from a run with other values\n", left, notCounting(e.LeftNotCounting))
+		} else {
+			fmt.Fprintf(out, "%s%s\n", left, notCounting(e.LeftNotCounting))
+		}
+	}
+}
+
+// writeTimingSource says, before the first step, which run the times are from,
+// and for a dry run, how long that run took.
+func writeTimingSource(out io.Writer, e Event) {
+	if e.LastRunAt.IsZero() {
+		return
+	}
+	with := ""
+	if e.LastValues != "" {
+		with = ", with other values"
+	}
+	date := e.LastRunAt.UTC().Format("2006-01-02")
+	if !e.DryRun {
+		fmt.Fprintf(out, "timing from the run of %s%s\n", date, with)
+		return
+	}
+	took := "the last run of this took " + e.LastTook
+	if q := wholeSeconds(e.LastQuestions); q > 0 {
+		took += fmt.Sprintf(" (%s of it was questions)", e.LastQuestions)
+	}
+	fmt.Fprintf(out, "%s, on %s%s\n", took, date, with)
+}
+
+func writeStepText(out io.Writer, e Event) {
 	// A step's name can be made from data, such as a list a server sent.
 	step := printable.Line(e.Step)
 	switch e.Result {

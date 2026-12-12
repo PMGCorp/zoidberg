@@ -76,6 +76,14 @@ targets interleave, and every one carries `target`.
 | `due` | When a parked step is due (UTC), on `parked` and `would-park`. |
 | `scope` | On the events of a step of a process that another process [uses](../guides/composing-processes.md): the name the outer process gave the use, such as `standby` (`outer/inner` when uses nest). The step's name starts with it. |
 | `scope_path` | With `scope`: the command path of the process the step is of, such as `db replica rebuild`. |
+| `last_run_at` | On `start`, when the run it is [timed against](../guides/run-history.md#how-long-a-step-took-last-time) started (UTC). Not on a run with no earlier run to compare with. |
+| `last_values` | On `start`, `other` when that earlier run was made with other values than this one's. Not there when the values are the same. |
+| `last_took` | On `start`, how long the earlier run's steps took in all, such as `4m10s`. On a dry run it is all the timing there is. |
+| `last_questions` | On `start`, how much of `last_took` was steps that asked a person. |
+| `took` | On `step`, how long the step took, from the end of the step before it (or the start): `1m40s`. On the final result of a step, in a run with an earlier run to compare with. |
+| `last` | On `step`, how long the step took in the earlier run. Not on a step it didn't have, or parked at. |
+| `left` | On `step`, about how long the steps still to come took in the earlier run, such as `4m10s`. Not on the last step. |
+| `left_not_counting` | With `left`, what it leaves out, a list of `questions` and `a parked wait`. |
 
 ## The plan
 

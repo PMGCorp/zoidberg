@@ -122,6 +122,54 @@ Here is the record of a publish that failed and was resumed:
 
 ```
 
+## How long a step took last time
+
+A run that is going on a long night answers "is this step slow, and how much longer?" from the
+history, with nothing to time by hand. The audit log has when each step ended, so a run is compared
+with the last one that ended `ok`:
+
+```console
+$ ops --target prod db restore run
+timing from the run of 2026-12-10
+applied     fetch-backup (1m40s, last time 1m12s)
+about 14m left
+applied     restore (12m, last time 13m)
+about 1m left, not counting questions
+confirmed   check-with-owner (3m, last time 2m)
+about 1m left
+applied     reopen (58s, last time 1m)
+```
+
+- **Which run.** The newest run of the same action, on the same target and with the same values, that ended
+  `ok`, its resumes counted as one. A revert, a run that failed and a run still going are not compared with. A rehearsal
+  is compared with a rehearsal, and any other run with another run: a rehearsal answers every question yes, so its steps are
+  shorter for no reason of the process's. With no such run nothing is shown: no estimate, no error. A history that
+  can't be read is the same as none.
+- **Other values.** When the same values have no earlier run, the newest run of the same action and target made with other values is used,
+  from the three logs of other values written last. The text says so: `timing from the run of 2026-12-10, with other values`,
+  `last time, with other values 1m12s`, `from a run with other values`, and `last_values` is `other` in JSON. A number from other values
+  can be far off (another host, another size), so read it as a guide. This is only
+  done where the state is kept on this machine: with [shared state](teams.md#sharing-state-between-machines) only the same values are compared with.
+- **A step's time** is from the end of the step before it, to its own end. A step that ran in more than one invocation (it failed, and
+  `--resume` tried it again) is the sum of its attempts; the time between a stop and the `--resume` is not in it. A step the
+  earlier run skipped as done took no time.
+- **Time left** is what the steps still to come took last time, added. A step the earlier run didn't have adds nothing, so it is
+  at least that much; it says `about`. A step that asks a person (a manual step, a gate, a step another person confirms) and a wait that
+  parks the run are left out, and the line says so, `not counting questions or a parked wait`: how long a person takes is not how long the step takes.
+  A step that waits for a job (`waited`) is counted: it is machine time, and what makes a night long.
+- **Short things say nothing.** A step that took under a second, in both runs, shows no times, and neither does a step that was skipped as done. When the earlier run took under five seconds in all, nothing is shown.
+- **A dry run** runs no step, so it shows one line, `the last run of this took 4m10s (1m05s of it was questions), on 2026-12-10`.
+- **`--output json`** has the same numbers as [fields of the events](../reference/json-events.md#the-fields-of-a-run-event): `last_run_at`,
+  `last_values`, `last_took` and `last_questions` on `start`, and `took`, `last`, `left` and `left_not_counting` on `step`. They are
+  left out when not known.
+- **`rehearse`** shows each action's total against its last rehearsal on that target: `ok, 2m10s, last time 1m55s`; its
+  JSON has `took` and `last_took`. The undo of a rehearsal is a run of its own and isn't in it.
+- **Cost.** A start reads the end of one log, back to the start of the last matching run, and at most the last 5,000 lines of it; after
+  the run is accepted, so a run that is refused or finds another running reads nothing. Looking for other values lists the one
+  target's folder and reads at most three logs.
+- **Left out.** Averages and percentiles over many runs, a target time for a step (see [Measuring a recovery](#measuring-a-recovery)
+  for the target time of a whole action) and a trend.
+
 ## Measuring a recovery
 
 A recovery drill (restore from a backup, fail over) is judged against a recovery time objective. A
