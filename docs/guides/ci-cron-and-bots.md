@@ -181,13 +181,14 @@ morning report:
 ```console
 $ ops --target staging rehearse
 rehearsed on target staging
-site release deploy  ok, undone
+site release deploy  ok, undone, 2m10s, last time 1m55s
 db replica rebuild   BROKE at step restore: connection refused (run 1a2b3c4d, left as it stopped; see runs show)
 site cert renew      needs a person at step approve; the target is left as the run stopped
 db users sync        skipped: busy: a run of it is in progress, so it is left alone
 4 actions: 1 ok, 1 broke, 1 needed a person, 1 skipped
 ```
 
+- **How long.** A rehearsal that worked says how long its steps took, and how long the last rehearsal of the action on this target's did (`took` and `last_took` in JSON), so a night that took twice as long shows. The undo isn't in it. See [How long a step took last time](run-history.md#how-long-a-step-took-last-time).
 - **Where.** It refuses a target marked `"production": true`, a target the targets file doesn't name, and a file in
   which no target is marked production (it couldn't tell staging from production). Nothing is overridden: `--outside-window`
   and `--reason` aren't offered, and a closed window, a target that requires a plan, rules that don't let the cron user

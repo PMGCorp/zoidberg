@@ -65,6 +65,16 @@ type Store interface {
 	Keys(ctx context.Context, warn func(error)) ([]string, error)
 }
 
+// Siblings is an optional part of a Store: a Store that has it can list, without
+// reading any log, the keys under a parent key that have an audit log, newest
+// first by when the log was last written. A caller finds it by a type
+// assertion, and a Store without it simply has no siblings to offer.
+type Siblings interface {
+	// Siblings lists the keys directly under parent whose Dir has an audit
+	// log, newest first. A parent that doesn't exist has none.
+	Siblings(ctx context.Context, parent string) ([]string, error)
+}
+
 // A Dir is the state, lock and audit log of one action against one target.
 type Dir interface {
 	// String says where it is, for a message.

@@ -47,6 +47,11 @@ type RehearseResult struct {
 	// says every step was in place already, so the run changed nothing.
 	Reverted    bool `json:"reverted,omitzero"`
 	NothingToDo bool `json:"nothing_to_do,omitzero"`
+	// Took is how long the rehearsal's steps took, and LastTook how long the last
+	// rehearsal of the action on this target's did, as lengths of time such as
+	// "2m10s". The undo is a run of its own and is not in Took.
+	Took     string `json:"took,omitempty"`
+	LastTook string `json:"last_took,omitempty"`
 	// Output is the tail of what a broken run printed, for text output.
 	output string
 }
@@ -301,6 +306,7 @@ func rehearseOne(ctx context.Context, parent *cobra.Command, g *globals, st stor
 		res.Status, res.Error = rehearsedSkipped, fmt.Sprintf("unfinished run %s, not replaced: resume it or undo it first (runs show %s)", short(w.ID), short(w.ID))
 		return res
 	}
+	last := historyOf(ctx, st, key, it.path, true, false)
 	var buf bytes.Buffer
 	runIt := func(revert string) (string, error) {
 		sub := &cobra.Command{Use: parent.Use}
@@ -343,6 +349,7 @@ func rehearseOne(ctx context.Context, parent *cobra.Command, g *globals, st stor
 		res.Status, res.Error = rehearsedSkipped, skipReason(code, err)
 		return res
 	}
+	res.Took, res.LastTook = rehearsalTimes(ctx, st, key, it.path, id, last)
 	changed := changedSomething(ctx, st, name, tgt.name, id)
 	res.NothingToDo = !changed && res.Status == rehearsedOK
 	if it.act.Rehearse.Undo && id != "" && changed {
@@ -361,6 +368,22 @@ func rehearseOne(ctx context.Context, parent *cobra.Command, g *globals, st stor
 		}
 	}
 	return res
+}
+
+// rehearsalTimes says how long run id's steps took, and how long the last
+// rehearsal's did, when there was one. A run whose lines can't be read says
+// nothing.
+func rehearsalTimes(ctx context.Context, st store.Store, key string, action []string, id string, last *engine.History) (took, lastTook string) {
+	if last != nil {
+		lastTook = engine.Length(last.Total)
+	}
+	runs, err := readAudit(ctx, cappedStore{st, historyLines}, auditLog{key: key, action: action}, runQuery{limit: 1, lines: true, keep: func(r *runInfo) bool {
+		return r.ID == id && r.hasStart
+	}}, "", io.Discard)
+	if err != nil || len(runs) == 0 {
+		return "", lastTook
+	}
+	return engine.Length(stepTimes(runs[0].Lines).Total), lastTook
 }
 
 // stoppedAtManualStep says the run stopped because a manual step needed a person,
@@ -429,7 +452,7 @@ func writeRehearseText(out io.Writer, results []RehearseResult, sum rehearseSumm
 		var line string
 		switch r.Status {
 		case rehearsedOK:
-			line = "ok" + undone(r)
+			line = "ok" + undone(r) + timed(r)
 		case rehearsedBroke:
 			line = "BROKE"
 			if r.Step != "" {
@@ -474,4 +497,17 @@ func undone(r RehearseResult) string {
 		return ", undone"
 	}
 	return ""
+}
+
+// timed says how long a rehearsal took, and how long the last one did, when the
+// numbers are known and either is a second or more.
+func timed(r RehearseResult) string {
+	took, last := r.Took, r.LastTook
+	if took == "" || engine.WholeSeconds(took) == 0 && engine.WholeSeconds(last) == 0 {
+		return ""
+	}
+	if last == "" {
+		return ", " + took
+	}
+	return ", " + took + ", last time " + last
 }

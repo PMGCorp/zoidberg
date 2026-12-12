@@ -327,6 +327,12 @@ type Options struct {
 	// Awaiting, if set, is called once when a run starts to await a
 	// handed-off step: for a message to the person who must answer.
 	Awaiting func(step, who, command string)
+	// History, if set, is called once the run has started (and, but for a dry run, holds
+	// its lock), for the earlier run of the same process to compare with. A nil result is
+	// no earlier run. With one, the start event says which run it was, and each
+	// step event says how long the step took, how long it took then and about
+	// how long is left. It is a hint: it costs the run nothing but a read.
+	History func(ctx context.Context) *History
 }
 
 // Runner executes steps in order.
@@ -620,13 +626,24 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		defer a.Close()
 		audit = a
 	}
+	// hist is the earlier run to compare with, and lastFinal when the last step
+	// ended (the start, before the first); cur is the step being run.
+	var (
+		hist      *History
+		lastFinal time.Time
+		cur       int
+	)
 	// appendAudit adds rec to the audit log, with the run's fields.
 	appendTo := func(app store.Appender, rec auditRecord) error {
 		if app == nil {
 			return nil
 		}
 		rec = scrub.audit(rec)
+		at := rec.Time // set by a line whose time the run measures a step by
 		rec.Time, rec.RunID, rec.Params, rec.Target, rec.Process = r.clock(), st.RunID, r.Params, r.Target, process
+		if !at.IsZero() {
+			rec.Time = at
+		}
 		if sc := scopes[rec.Step]; sc != nil && rec.Step != "" {
 			rec.Scope, rec.ScopePath = sc.name(), sc.innermost().path
 			if !introduced[sc.prefix] {
@@ -659,6 +676,21 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	// brings the step, the result and who answered, if anyone did.
 	write := func(rec auditRecord, stepErr error) error {
 		e := Event{Event: "step", Step: rec.Step, Result: rec.Result, Attempt: rec.Attempt, Checks: rec.Checks, Waited: rec.Waited}
+		if hist != nil && !env.DryRun && FinalResult(rec.Result) {
+			// A step's time is from the line that ended the step before it, to
+			// its own: the line is stamped here, so the number is the same one
+			// the audit log gives the next run.
+			rec.Time = r.clock()
+			e.Took = short(rec.Time.Sub(lastFinal).Round(time.Second))
+			lastFinal = rec.Time
+			e.other = hist.OtherValues
+			if t, known := hist.Steps[rec.Step]; known && !t.Parked {
+				e.Last = short(t.Last.Round(time.Second))
+			}
+			if left, not := hist.left(r.Steps[min(cur+1, len(r.Steps)):]); left.Round(time.Second) > 0 || len(not) > 0 {
+				e.Left, e.LeftNotCounting = short(left.Round(time.Second)), not
+			}
+		}
 		if stepErr != nil {
 			e.Error = stepErr.Error()
 		}
@@ -719,11 +751,25 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	if r.Started != nil {
 		r.Started()
 	}
-	emit(Event{Event: "start", RunID: st.RunID, Process: process, DryRun: env.DryRun, Resume: r.Resume, Params: r.Params, Target: r.Target, Reason: r.Reason, Change: r.Change, Standard: r.Standard, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet})
+	startEvent := Event{Event: "start", RunID: st.RunID, Process: process, DryRun: env.DryRun, Resume: r.Resume, Params: r.Params, Target: r.Target, Reason: r.Reason, Change: r.Change, Standard: r.Standard, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet}
+	if r.History != nil {
+		if hist = r.History(ctx); hist != nil {
+			startEvent.LastRunAt, startEvent.LastTook = hist.RunAt, short(hist.Total.Round(time.Second))
+			if hist.Questions > 0 {
+				startEvent.LastQuestions = short(hist.Questions.Round(time.Second))
+			}
+			if hist.OtherValues {
+				startEvent.LastValues = "other"
+			}
+		}
+	}
+	startAt := r.clock()
+	lastFinal = startAt
+	emit(startEvent)
 	if audit != nil {
 		// The start and end lines let a reader of the log tell who ran
 		// it and how each invocation ended.
-		if err := appendAudit(auditRecord{Run: "start", User: Operator(), Resume: r.Resume, Reason: r.Reason, Change: r.Change, Standard: r.Standard, RecoveryTime: r.recoveryTime(), Note: r.Note, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet, FleetTargets: r.FleetTargets}); err != nil {
+		if err := appendAudit(auditRecord{Time: startAt, Run: "start", User: Operator(), Resume: r.Resume, Reason: r.Reason, Change: r.Change, Standard: r.Standard, RecoveryTime: r.recoveryTime(), Note: r.Note, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet, FleetTargets: r.FleetTargets}); err != nil {
 			return err
 		}
 		defer func() {
@@ -764,6 +810,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	}
 
 	for i, s := range r.Steps {
+		cur = i
 		if err := ctx.Err(); err != nil {
 			if cause := context.Cause(ctx); errors.Is(cause, ErrLockLost) {
 				return cause

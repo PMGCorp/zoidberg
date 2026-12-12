@@ -18,6 +18,8 @@ listed below.
 
 ## Unreleased
 
+**New:** a run says how long each step took last time and about how long is left, from the audit log: a line before the first step says which run the numbers are from, a step's line has `(1m40s, last time 1m12s)`, and `about 4m left` follows each step. A dry run says how long the last run took. With `--output json` they are fields of the `start` and `step` events (`last_run_at`, `last_values`, `last_took`, `last_questions`, `took`, `last`, `left`, `left_not_counting`); `rehearse` has `took` and `last_took`. Nothing is shown for an action with no earlier run, and nothing is written that wasn't: logs from before work. ([Run history](guides/run-history.md#how-long-a-step-took-last-time))
+
 **Fixed:** a log that a crash left in the middle of a line no longer loses the next record. The first record a run wrote after the crash was glued
 onto the half line, so the run lost its start line (its user, ticket and reason) and the log held a damaged line from then on; it now starts on a line of its own. Logs already glued stay
 damaged: `runs export` exits 1 for them, as for any damaged line, until the line is repaired or removed.

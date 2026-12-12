@@ -3,6 +3,7 @@ package store
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -36,6 +38,43 @@ func Files(statePath, auditPath string) Dir {
 		dir = filepath.Dir(auditPath)
 	}
 	return &localDir{dir: dir, state: statePath, audit: auditPath}
+}
+
+// Siblings lists the keys one level under parent that have an audit log,
+// newest first: a ReadDir of parent and a stat of each audit.jsonl, and no
+// log is read.
+func (s localStore) Siblings(ctx context.Context, parent string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(s.base, filepath.FromSlash(parent)))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	type found struct {
+		key string
+		at  int64
+	}
+	var logs []found
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !e.IsDir() {
+			continue
+		}
+		fi, err := os.Stat(filepath.Join(s.base, filepath.FromSlash(parent), e.Name(), "audit.jsonl"))
+		if err != nil {
+			continue // no log of its own, or removed since it was listed
+		}
+		logs = append(logs, found{parent + "/" + e.Name(), fi.ModTime().UnixNano()})
+	}
+	slices.SortFunc(logs, func(a, b found) int { return cmp.Or(cmp.Compare(b.at, a.at), strings.Compare(a.key, b.key)) })
+	keys := make([]string, len(logs))
+	for i, l := range logs {
+		keys[i] = l.key
+	}
+	return keys, nil
 }
 
 // Keys walks base for audit logs.
