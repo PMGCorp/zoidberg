@@ -164,7 +164,8 @@ func writeText(out io.Writer, e Event) {
 		text = first + t + "\n" + rest
 	}
 	io.WriteString(out, text)
-	if e.Left != "" || len(e.LeftNotCounting) > 0 {
+	// A step skipped as done has no time to compare, and a resume would say it for every one.
+	if (e.Left != "" || len(e.LeftNotCounting) > 0) && e.Result != Skipped && e.Result != Resumed {
 		left := "about " + approx(wholeSeconds(e.Left)) + " left"
 		if e.Left == "" || wholeSeconds(e.Left) == 0 {
 			left = "no step left took time last time"

@@ -245,7 +245,7 @@ func TestTimingASkippedStepShowsNoTimesInTheText(t *testing.T) {
 	if err := rig.r.Run(t.Context(), &Env{Out: &out}); err != nil {
 		t.Fatal(err)
 	}
-	if want := "skipped     a\nabout 30s left\napplied     d (1s, last time 30s)\n"; out.String() != want {
+	if want := "skipped     a\napplied     d (1s, last time 30s)\n"; out.String() != want {
 		t.Errorf("%q\nwant %q", out.String(), want)
 	}
 }
@@ -323,5 +323,19 @@ func TestTimingTimeLeftIsSaidAfterAConfirmedGateAndAWaitedStep(t *testing.T) {
 			}
 			t.Errorf("no %s result: %+v", mid.result, steps2(events))
 		})
+	}
+}
+
+func TestTimingTheStartSaysUTC(t *testing.T) {
+	h := lastRun()
+	h.RunAt = time.Date(2026, 12, 10, 3, 0, 0, 0, time.FixedZone("x", 3600))
+	rig := newTimingRig(t, h, slow("a", time.Second))
+	var events []Event
+	if err := rig.r.Run(t.Context(), &Env{Events: collect(&events)}); err != nil {
+		t.Fatal(err)
+	}
+	s := steps2(events)[0]
+	if s.LastRunAt.Location() != time.UTC {
+		t.Errorf("%v", s.LastRunAt)
 	}
 }

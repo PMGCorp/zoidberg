@@ -757,7 +757,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	startEvent := Event{Event: "start", RunID: st.RunID, Process: process, DryRun: env.DryRun, Resume: r.Resume, Params: r.Params, Target: r.Target, Reason: r.Reason, Change: r.Change, Standard: r.Standard, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet}
 	if r.History != nil {
 		if hist = r.History(ctx); hist != nil {
-			startEvent.LastRunAt, startEvent.LastTook = hist.RunAt, short(hist.Total.Round(time.Second))
+			startEvent.LastRunAt, startEvent.LastTook = hist.RunAt.UTC(), short(hist.Total.Round(time.Second))
 			if hist.Questions > 0 {
 				startEvent.LastQuestions = short(hist.Questions.Round(time.Second))
 			}
