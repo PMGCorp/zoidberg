@@ -391,3 +391,27 @@ func TestLoadHistoryOfAnActionWithNoTargetLeavesASubActionOut(t *testing.T) {
 		t.Errorf("%+v", h)
 	}
 }
+
+func TestIsValueKeyIsHexOfTheLengthOfAKey(t *testing.T) {
+	good := Values{"host": "a"}.key()
+	if !isValueKey(good) {
+		t.Fatalf("%q", good)
+	}
+	for _, name := range []string{"", good[:15], good + "0", strings.Repeat("g", len(good)), strings.Repeat("Z", len(good)), "target-" + good[:9]} {
+		if isValueKey(name) {
+			t.Errorf("%q taken for a key", name)
+		}
+	}
+}
+
+func TestStepTimesNeverTakeTimeAwayFromAStep(t *testing.T) {
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	h := stepTimes([]auditLine{
+		{Run: "start", Time: at(100)},
+		{Step: "a", Result: "applied", Time: at(90)}, // the clock went back
+		{Step: "b", Result: "applied", Time: at(100)},
+	})
+	if h.Steps["a"].Last != 0 || h.Steps["b"].Last != 10*time.Second || h.Total != 10*time.Second {
+		t.Errorf("%+v", h)
+	}
+}
