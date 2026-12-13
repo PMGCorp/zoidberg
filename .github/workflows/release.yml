@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - name: go vet
         run: go vet ./...
       - name: go test -race
@@ -45,7 +45,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       # GoReleaser runs syft to make the SBOMs. Built from source at a pinned
       # version (the Go checksum database checks the module), with the
       # version set so that the SBOMs name it: a build without it reports

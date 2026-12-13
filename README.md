@@ -109,7 +109,7 @@ better.
 
 ## Install
 
-zoidberg runs on Linux and macOS, on amd64 and arm64. With Go 1.27.4 or later:
+zoidberg runs on Linux and macOS, on amd64 and arm64. With Go 1.27 or later ([Go versions](docs/install.md#go-versions)):
 
 ```sh
 go install github.com/TheLoomLabs/zoidberg/cmd/zoidberg@latest

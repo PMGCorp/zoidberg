@@ -239,7 +239,7 @@ A module of its own, in its own repository, with its own tags:
 ```go.mod
 module github.com/acme-consulting/steps
 
-go 1.27.4
+go 1.27.0
 
 require github.com/TheLoomLabs/zoidberg v0.10.0
 ```
@@ -267,7 +267,7 @@ Acme's `go.mod` requires the shared module at a version, next to zoidberg:
 ```go.mod
 module github.com/acme-consulting/acme
 
-go 1.27.4
+go 1.27.0
 
 require (
 	github.com/TheLoomLabs/zoidberg v0.10.0

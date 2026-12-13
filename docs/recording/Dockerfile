@@ -1,6 +1,7 @@
 # The image the recording is made in: VHS, pinned, with Go and a zoidberg built from this checkout,
 # so the tape runs the real tool. Build it from the repository root (docs/recording/render.sh does).
-# Go 1.27.4 (what go.mod asks for), by the digest of its multi-architecture image.
+# Go 1.27.4 (a release newer than the 1.27.0 that go.mod asks for, so that the recording is built with a patched
+# Go), by the digest of its multi-architecture image.
 FROM golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS build
 WORKDIR /src
 COPY . .

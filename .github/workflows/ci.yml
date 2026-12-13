@@ -16,7 +16,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  # zoidberg supports the two newest Go minor releases (docs/install.md#go-versions).
+  # Today the floor is Go 1.27.0, the go line of go.mod, and the newest is the
+  # latest stable release. `test` is the check the repository requires: it
+  # passes when both of these do.
+  test-floor:
+    name: unit tests on the oldest Go (go.mod)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go version
+      - name: go vet
+        run: go vet ./...
+      # Integration tests need services and downloads; they run on the newest Go only.
+      - name: go test -race
+        run: go test -race -count=1 ./...
+
+  test-newest:
+    name: all tests on the newest Go
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # The SQL Server the mssqlexec integration tests use. The password is for
@@ -40,7 +63,8 @@ jobs:
       # Caches the module and build caches, keyed on go.sum.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: stable
+      - run: go version
       # The PostgreSQL binaries the integration tests download.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -114,6 +138,22 @@ jobs:
           path: test.log
           retention-days: 14
 
+  # The check the repository requires. It passes when the tests on both Go
+  # versions do; renaming it breaks merging.
+  test:
+    needs: [test-floor, test-newest]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: both Go versions passed
+        env:
+          FLOOR: ${{ needs.test-floor.result }}
+          NEWEST: ${{ needs.test-newest.result }}
+        run: |
+          echo "oldest Go: $FLOOR; newest Go: $NEWEST"
+          test "$FLOOR" = success && test "$NEWEST" = success
+
   # A broken release config fails here, on a normal push, rather than on a
   # tag. Same actions, GoReleaser and syft versions as the release workflow.
   # The snapshot builds the archives and their SBOMs but publishes nothing: the
@@ -128,7 +168,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - name: Install syft
         run: go install -ldflags "-X main.version=v1.57.2" github.com/anchore/syft/cmd/syft@v1.57.2
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
