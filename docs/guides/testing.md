@@ -6,13 +6,13 @@ asked to do. A runner without `StatePath` and `AuditPath` keeps no state and wri
 
 ```go
 func TestGrantStep(t *testing.T) {
-	db := &sqlexec.Fake{} // every check finds no row; every statement succeeds
+	db := &sqlexec.Fake{} // every statement succeeds; a check finds no row until the one after the statement
 	r := &engine.Runner{Steps: []engine.Step{grantStep(db, "readers", `ada"; DROP TABLE x; --`)}}
 	if err := r.Run(t.Context(), &engine.Env{}); err != nil {
 		t.Fatal(err)
 	}
 	calls := db.Calls()
-	if len(calls) != 2 || !slices.Equal(calls[0].Args, []any{"readers", `ada"; DROP TABLE x; --`}) {
+	if len(calls) != 3 || !calls[2].Rechecking || !slices.Equal(calls[0].Args, []any{"readers", `ada"; DROP TABLE x; --`}) {
 		t.Fatalf("calls: %+v", calls)
 	}
 	if want := `GRANT "readers" TO "ada""; DROP TABLE x; --"`; calls[1].SQL != want {
@@ -21,19 +21,24 @@ func TestGrantStep(t *testing.T) {
 }
 ```
 
-A fake's `Func` decides the answers, and `secret.Fake` stands in for the secret store:
+A fake's `Func` decides the answers, and `secret.Fake` stands in for the secret store. A step is
+checked again after it applies, so a fake must say what the check finds once the change is made: here
+the address is the old one until the PUT:
 
 ```go
-api := &httpexec.Fake{Func: func(req *http.Request) (*http.Response, error) {
-	if req.Method == http.MethodGet {
-		return httpexec.Response(200, `{"type":"A","value":"192.0.2.99"}`), nil // the old address
-	}
-	return httpexec.Response(200, ""), nil
-}}
-step.Exec = api
-step.Secrets = secret.Fake{"env:DNS_TOKEN": "tok-dns"}
+	value := "192.0.2.99" // the old address, until the PUT
+	api := &httpexec.Fake{Func: func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet {
+			return httpexec.Response(200, `{"type":"A","value":"`+value+`"}`), nil
+		}
+		value = "192.0.2.10"
+		return httpexec.Response(200, ""), nil
+	}}
+	step.Exec = api
+	step.Secrets = secret.Fake{"env:DNS_TOKEN": "tok-dns"}
 ```
 
+- The runner checks a step again after its apply ([a check is the proof](writing-actions.md#a-check-is-the-proof)), so a test sees one more check per applied step. `sqlstep.Fake` (and `sqlexec.Fake`) with no `Func` answers that check "done", and marks it: `Call.Rechecking` is true, and a `Func` can read it too, or `engine.Rechecking(ctx)` in any fake of your own. The shell, ssh and http fakes with no `Func` already say a check is done, so the apply never runs; give them a `Func` that changes its answer after the apply, as above. A step that fails with "applied, but its check still says not done" in a test is telling you its fake never shows the change.
 - When you test with secrets, use values of realistic length: a one-letter secret is redacted
   wherever that letter appears.
 - `shell.Fake` answers commands, `sqlstep.Fake` queries (`sqlexec.Fake` is the same type), `httpexec.Fake` requests and

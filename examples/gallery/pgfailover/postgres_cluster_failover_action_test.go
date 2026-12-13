@@ -396,16 +396,17 @@ func TestFailoverAFileWithoutTheVariableIsLeftAlone(t *testing.T) {
 func TestFailoverTheRestartCheckLooksForTheAppsName(t *testing.T) {
 	p := newPG()
 	p.oldActive, p.oldListening = "inactive", false
+	// The simulator only has a session called shop, so the check for billing
+	// never passes. Before the runner read each change back, the step said
+	// "applied" and a rerun restarted the app again; now it says the check
+	// still disagrees.
 	res := failover(t, p).Run(with(values, "app-name", "billing"))
-	res.AssertOK()
+	res.AssertFailed("restart-app", "applied, but its check still says not done")
 	if p.restarts != 1 {
 		t.Errorf("restarts %d", p.restarts)
 	}
-	// The simulator only has a session called shop, so the check for billing
-	// never passes: the step applied, and a rerun would restart again.
 	res = failover(t, p).Run(with(values, "app-name", "billing"))
-	res.AssertSteps("check-candidate skipped", "confirm-failover confirmed", "fence-old-primary skipped", "promote-candidate skipped",
-		"repoint-app skipped", "restart-app applied", "rebuild-old-primary confirmed")
+	res.AssertFailed("restart-app", "applied, but its check still says not done")
 }
 
 // The promotion's own apply refuses a server that is not a standby, whatever

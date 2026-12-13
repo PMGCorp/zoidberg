@@ -18,6 +18,8 @@ type clockStep struct {
 
 func (s *clockStep) Name() string                                     { return s.name }
 func (s *clockStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+
+func (s *clockStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (s *clockStep) Apply(context.Context, *engine.Env) error {
 	s.c.at = s.c.at.Add(*s.d)
 	return nil

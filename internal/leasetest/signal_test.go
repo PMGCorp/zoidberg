@@ -29,6 +29,7 @@ type holdStep struct{}
 
 func (holdStep) Name() string                                     { return "hold" }
 func (holdStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+func (holdStep) Lint() []engine.Finding                           { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (holdStep) Apply(ctx context.Context, _ *engine.Env) error {
 	l := &secret.Local{}
 	user, err := l.Resolve(ctx, "vault-lease:"+leasetest.Path+"#username")

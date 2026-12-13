@@ -81,8 +81,8 @@ func TestRetrySucceedsOnSecondAttempt(t *testing.T) {
 	if recs[0].Error != "connection reset" {
 		t.Errorf("retrying line error = %q", recs[0].Error)
 	}
-	if f.nChecks != 2 || f.nApplies != 2 {
-		t.Errorf("checks %d, applies %d; want 2 and 2", f.nChecks, f.nApplies)
+	if f.nChecks != 3 || f.nApplies != 2 { // the check after the second apply
+		t.Errorf("checks %d, applies %d; want 3 and 2", f.nChecks, f.nApplies)
 	}
 }
 

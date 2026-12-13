@@ -348,7 +348,7 @@ type Runner struct {
 // can't show them either; errors.Is and As still find what it wraps.
 type StepError struct {
 	Step  string
-	Phase string // "check" or "apply"
+	Phase string // "check", "apply", "verify" (the check after the apply), "wait" or "ask"
 	Err   error
 }
 
@@ -870,9 +870,12 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			wait    = limits.Wait
 			// checks counts the checks of a step with Limits.Poll, which
 			// waits until started+Within.
-			checks  int
-			waited  bool // its Check said not done, so it waits
-			started = r.clock()
+			checks int
+			waited bool // its Check said not done, so it waits
+			// verifyOnly is set when the check after an apply said not done:
+			// the attempts that follow only check, they don't apply again.
+			verifyOnly bool
+			started    = r.clock()
 		)
 		// A step that parked the run counts its limit from the first time it
 		// waited, and a step that waits for a time is done when that time has
@@ -949,15 +952,30 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				continue
 			}
 			if err == nil && !done && !env.DryRun && !asks {
-				phase = "apply"
-				if err = s.Apply(ctx, env); err == nil {
-					result = Applied
+				if verifyOnly {
+					phase, err = "verify", errNotDoneAfterApply
+				} else {
+					phase = "apply"
+					if err = s.Apply(ctx, env); err == nil {
+						result = Applied
+						if verifies(s, limits) {
+							// The check is the proof: read the effect back.
+							phase = "verify"
+							var again bool
+							if again, err = s.Check(context.WithValue(ctx, recheckKey{}, true), env); err == nil && !again {
+								err = errNotDoneAfterApply
+							}
+							if err != nil {
+								verifyOnly = true
+							}
+						}
+					}
 				}
 			}
 			if err == nil || env.DryRun || try >= limits.Attempts || ctx.Err() != nil || errors.Is(err, ErrNoOutput) || isNoRetry(err) {
 				break
 			}
-			applied = applied || phase == "apply"
+			applied = applied || phase == "apply" || phase == "verify"
 			next := wait
 			if d, ok := retryWait(err); ok {
 				next = min(d, maxWait) // the server said how long

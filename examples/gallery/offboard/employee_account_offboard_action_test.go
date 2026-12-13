@@ -638,7 +638,7 @@ func TestOffboardCancelsAnInvitationNotYetAccepted(t *testing.T) {
 }
 
 // A provider that answers "ok" and changes nothing must not be reported as
-// applied: each change is read back, and the run stops at that step, so
+// applied: the runner checks each change again, and the run stops at that step, so
 // nothing later is built on it.
 func TestOffboardAChangeThatDidNothingIsAFailureNotApplied(t *testing.T) {
 	order := []string{"suspend-account", "end-sessions", "deactivate-saas-account", "remove-from-github"}
@@ -647,7 +647,7 @@ func TestOffboardAChangeThatDidNothingIsAFailureNotApplied(t *testing.T) {
 			w := newWorld()
 			w.ignore = ignore
 			res := offboarding(t, w).Run(values)
-			res.AssertFailed(step, "reading it back shows it did not happen")
+			res.AssertFailed(step, "applied, but its check still says not done")
 			after := false
 			for _, s := range order {
 				if after && res.Result(s) != "" {
@@ -664,5 +664,5 @@ func TestOffboardAChangeThatDidNothingIsAFailureNotApplied(t *testing.T) {
 func TestOffboardAReadBackThatFailsIsAFailureNotApplied(t *testing.T) {
 	w := newWorld()
 	w.breakAfterDelete = true
-	offboarding(t, w).Run(values).AssertFailed("end-sessions", "reading it back failed")
+	offboarding(t, w).Run(values).AssertFailed("end-sessions", "500 Internal Server Error")
 }

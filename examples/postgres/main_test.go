@@ -359,9 +359,10 @@ func TestUserPasswordOnlyWhenCreating(t *testing.T) {
 }
 
 // groupRoleOnly answers checks as if the group role "app" exists and nothing
-// else does.
+// else does, until the check the runner makes after a statement, which finds
+// what the statement made.
 func groupRoleOnly(c sqlexec.Call) (bool, error) {
-	return c.Exists && len(c.Args) == 1 && c.Args[0] == "app", nil
+	return c.Exists && (c.Rechecking || len(c.Args) == 1 && c.Args[0] == "app"), nil
 }
 
 func TestRequireRoleMessages(t *testing.T) {

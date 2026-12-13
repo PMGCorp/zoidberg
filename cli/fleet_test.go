@@ -36,6 +36,8 @@ type fleetStep struct{ ft *fleetTool }
 
 func (fleetStep) Name() string                                     { return "work" }
 func (fleetStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+
+func (fleetStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (s fleetStep) Apply(ctx context.Context, env *engine.Env) error {
 	ft, target := s.ft, env.Target()
 	ft.mu.Lock()

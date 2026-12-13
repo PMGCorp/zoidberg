@@ -606,6 +606,21 @@ func TestUndoOnFailure(t *testing.T) {
 	wantCode(t, err, ExitUsage, "the last run was a revert of run ")
 }
 
+// A step that applied and whose check still says not done failed its verify:
+// its line is failed, and, as for a failed apply, its own undo does not run.
+func TestUndoOnFailureNotForAStepThatFailedItsVerify(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.c.noEffect = true
+	out, errOut, err := c.run("--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship", "--undo-on-failure")
+	wantCode(t, err, ExitFailed, `step "c": verify: applied, but its check still says not done`)
+	if !strings.Contains(out, "failed      c") || !strings.Contains(out, "applied     undo b\napplied     undo a\n") || strings.Contains(out, "undo c") {
+		t.Errorf("run:\n%s", out)
+	}
+	if c.tool.uc.applies+c.tool.uc.checks != 0 || c.tool.ua.applies != 1 || c.tool.ub.applies != 1 {
+		t.Errorf("undo: a %d, b %d, c's undo %d/%d\n%s", c.tool.ua.applies, c.tool.ub.applies, c.tool.uc.checks, c.tool.uc.applies, errOut)
+	}
+}
+
 func TestUndoOnFailureIsOptIn(t *testing.T) {
 	c := newRevCtx(t)
 	c.tool.c.applyErr = errors.New("boom")

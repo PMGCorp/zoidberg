@@ -151,7 +151,7 @@ func TestRevertRun(t *testing.T) {
 	if got := out.String(); !strings.Contains(got, "not-undone  undo c") || !strings.Contains(got, "applied     undo a") || env.NotUndone != 1 {
 		t.Errorf("revert:\n%s", got)
 	}
-	if ua.applies != 1 || ua.checks != 2 { // the dry run checked it too
+	if ua.applies != 1 || ua.checks != 3 { // the dry run checked it too, and the revert after its apply
 		t.Errorf("a's undo: %d checks, %d applies", ua.checks, ua.applies)
 	}
 	// The revert is a run of its own: its start line says what it reverts,

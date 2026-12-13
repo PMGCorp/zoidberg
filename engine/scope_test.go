@@ -72,7 +72,7 @@ func TestScopeResumeContinuesInsideTheInner(t *testing.T) {
 	if err := r.Run(t.Context(), &Env{}); err != nil {
 		t.Fatal(err)
 	}
-	if a.checks != 1 || a.applies != 1 || b.applies != 2 { // a is resumed, not checked again
+	if a.checks != 2 || a.applies != 1 || b.applies != 2 { // a is resumed, not checked again
 		t.Errorf("a checks %d applies %d, b applies %d", a.checks, a.applies, b.applies)
 	}
 }
@@ -288,6 +288,8 @@ type grabOutputs struct {
 
 func (g *grabOutputs) Name() string                              { return g.name }
 func (g *grabOutputs) Check(context.Context, *Env) (bool, error) { return false, nil }
+
+func (g *grabOutputs) Lint() []Finding { return []Finding{{Rule: RuleNoCheck}} }
 func (g *grabOutputs) Apply(_ context.Context, env *Env) error {
 	*g.into = env.Outputs()
 	return nil

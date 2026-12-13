@@ -44,13 +44,13 @@ func TestArchiveStep(t *testing.T) {
 }
 
 func TestGrantStep(t *testing.T) {
-	db := &sqlexec.Fake{} // every check finds no row; every statement succeeds
+	db := &sqlexec.Fake{} // every statement succeeds; a check finds no row until the one after the statement
 	r := &engine.Runner{Steps: []engine.Step{grantStep(db, "readers", `ada"; DROP TABLE x; --`)}}
 	if err := r.Run(t.Context(), &engine.Env{}); err != nil {
 		t.Fatal(err)
 	}
 	calls := db.Calls()
-	if len(calls) != 2 || !slices.Equal(calls[0].Args, []any{"readers", `ada"; DROP TABLE x; --`}) {
+	if len(calls) != 3 || !calls[2].Rechecking || !slices.Equal(calls[0].Args, []any{"readers", `ada"; DROP TABLE x; --`}) {
 		t.Fatalf("calls: %+v", calls)
 	}
 	if want := `GRANT "readers" TO "ada""; DROP TABLE x; --"`; calls[1].SQL != want {
@@ -66,7 +66,7 @@ func TestDatabaseStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := db.Calls()
-	if len(calls) != 2 || !slices.Equal(calls[0].Args, []any{name}) {
+	if len(calls) != 3 || !calls[2].Rechecking || !slices.Equal(calls[0].Args, []any{name}) {
 		t.Fatalf("calls: %+v", calls)
 	}
 	if want := "CREATE DATABASE `app``; DROP DATABASE x; --`"; calls[1].SQL != want {
@@ -84,7 +84,7 @@ func TestLoginStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := db.Calls()
-	if len(calls) != 2 || !slices.Equal(calls[0].Args, []any{"app]; DROP LOGIN sa; --"}) {
+	if len(calls) != 3 || !calls[2].Rechecking || !slices.Equal(calls[0].Args, []any{"app]; DROP LOGIN sa; --"}) {
 		t.Fatalf("calls: %+v", calls)
 	}
 	if want := "CREATE LOGIN [app]]; DROP LOGIN sa; --] WITH PASSWORD = N'it''s ]secret'"; calls[1].SQL != want {
@@ -98,7 +98,7 @@ func TestSplitExecutor(t *testing.T) {
 	if err := (&engine.Runner{Steps: []engine.Step{databaseStep(db, "app")}}).Run(t.Context(), &engine.Env{}); err != nil {
 		t.Fatal(err)
 	}
-	if c, a := checks.Calls(), apply.Calls(); len(c) != 1 || !c[0].Exists || len(a) != 1 || a[0].Exists {
+	if c, a := checks.Calls(), apply.Calls(); len(c) != 2 || !c[0].Exists || !c[1].Rechecking || len(a) != 1 || a[0].Exists {
 		t.Errorf("checks got %+v, apply got %+v", c, a)
 	}
 }
@@ -108,10 +108,12 @@ func TestDNSStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	value := "192.0.2.99" // the old address, until the PUT
 	api := &httpexec.Fake{Func: func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodGet {
-			return httpexec.Response(200, `{"type":"A","value":"192.0.2.99"}`), nil // the old address
+			return httpexec.Response(200, `{"type":"A","value":"`+value+`"}`), nil
 		}
+		value = "192.0.2.10"
 		return httpexec.Response(200, ""), nil
 	}}
 	step.Exec = api
@@ -122,7 +124,7 @@ func TestDNSStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	reqs := api.Requests()
-	if len(reqs) != 2 || reqs[1].Method != http.MethodPut || reqs[1].Header.Get("Authorization") != "Bearer tok-dns" {
+	if len(reqs) != 3 || reqs[1].Method != http.MethodPut || reqs[1].Header.Get("Authorization") != "Bearer tok-dns" {
 		t.Errorf("requests: %+v", reqs)
 	}
 }
@@ -152,11 +154,13 @@ func TestDNSStepDone(t *testing.T) {
 }
 
 func TestEnableStep(t *testing.T) {
-	// is-enabled fails: the unit isn't enabled yet.
+	// is-enabled fails until the unit is enabled.
+	enabled := false
 	host := &sshexec.Fake{Func: func(command string) ([]byte, []byte, error) {
-		if strings.Contains(command, "is-enabled") {
+		if strings.Contains(command, "is-enabled") && !enabled {
 			return nil, nil, &sshexec.ExitError{Command: command, Code: 1}
 		}
+		enabled = enabled || strings.Contains(command, "'enable'")
 		return nil, nil, nil
 	}}
 	r := &engine.Runner{Steps: []engine.Step{enableStep(host, "app web.service")}}
@@ -166,6 +170,7 @@ func TestEnableStep(t *testing.T) {
 	want := []string{
 		"'systemctl' 'is-enabled' '--quiet' 'app web.service'",
 		"'sudo' 'systemctl' 'enable' '--now' 'app web.service'",
+		"'systemctl' 'is-enabled' '--quiet' 'app web.service'", // read back
 	}
 	if calls := host.Calls(); !slices.Equal(calls, want) {
 		t.Errorf("ran %q", calls)

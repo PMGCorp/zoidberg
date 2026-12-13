@@ -110,7 +110,7 @@ func TestRun(t *testing.T) {
 			steps:       []*fakeStep{{name: "a", done: true}, {name: "b"}},
 			wantAudit:   []Result{Skipped, Applied},
 			wantApplies: []int{0, 1},
-			wantChecks:  []int{1, 1},
+			wantChecks:  []int{1, 2},
 		},
 		{
 			name:        "stops at apply error",
@@ -119,7 +119,7 @@ func TestRun(t *testing.T) {
 			wantFailed:  "b",
 			wantAudit:   []Result{Applied, Failed},
 			wantApplies: []int{1, 1, 0},
-			wantChecks:  []int{1, 1, 0},
+			wantChecks:  []int{2, 1, 0},
 		},
 		{
 			name:        "stops at check error without applying",
@@ -220,8 +220,8 @@ func TestResumeAfterFailure(t *testing.T) {
 		t.Fatalf("resume: %v", err)
 	}
 
-	if a.checks != 1 || a.applies != 1 {
-		t.Errorf("a: checks=%d applies=%d, want 1/1 (resumed, not rerun)", a.checks, a.applies)
+	if a.checks != 2 || a.applies != 1 { // its check and the one after its apply
+		t.Errorf("a: checks=%d applies=%d, want 2/1 (resumed, not rerun)", a.checks, a.applies)
 	}
 	if b.applies != 2 || c.applies != 1 {
 		t.Errorf("b applies=%d c applies=%d, want 2/1", b.applies, c.applies)
@@ -256,8 +256,8 @@ func TestFreshRunResetsState(t *testing.T) {
 	if err := (&Runner{Steps: steps(a), Options: opts}).Run(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if a.checks != 2 || a.applies != 1 {
-		t.Errorf("a: checks=%d applies=%d, want 2/1", a.checks, a.applies)
+	if a.checks != 3 || a.applies != 1 { // check, apply, check again; then the rerun's check
+		t.Errorf("a: checks=%d applies=%d, want 3/1", a.checks, a.applies)
 	}
 }
 
@@ -353,6 +353,8 @@ type blockingStep struct {
 
 func (*blockingStep) Name() string                              { return "block" }
 func (*blockingStep) Check(context.Context, *Env) (bool, error) { return false, nil }
+
+func (*blockingStep) Lint() []Finding { return []Finding{{Rule: RuleNoCheck}} }
 func (b *blockingStep) Apply(context.Context, *Env) error {
 	close(b.started)
 	<-b.release

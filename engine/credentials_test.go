@@ -59,14 +59,15 @@ type credStep struct {
 	// inCheck uses the credential in Check, as a step that connects to see
 	// whether it is done does, which a dry run runs.
 	inCheck bool
+	applied bool // set by Apply, which is what Check then reads back
 }
 
 func (s *credStep) Name() string { return s.name }
 func (s *credStep) Check(ctx context.Context, _ *Env) (bool, error) {
 	if s.inCheck {
-		return false, s.use(ctx)
+		return s.applied, s.use(ctx)
 	}
-	return false, nil
+	return s.applied, nil
 }
 
 func (s *credStep) Apply(ctx context.Context, _ *Env) error {
@@ -74,8 +75,11 @@ func (s *credStep) Apply(ctx context.Context, _ *Env) error {
 		return err
 	}
 	if s.do != nil {
-		return s.do(ctx)
+		if err := s.do(ctx); err != nil {
+			return err
+		}
 	}
+	s.applied = true
 	return nil
 }
 
@@ -445,6 +449,8 @@ type twoCreds struct{ v *vault }
 
 func (*twoCreds) Name() string                              { return "two" }
 func (*twoCreds) Check(context.Context, *Env) (bool, error) { return false, nil }
+
+func (*twoCreds) Lint() []Finding { return []Finding{{Rule: RuleNoCheck}} }
 func (s *twoCreds) Apply(ctx context.Context, _ *Env) error {
 	for _, k := range []string{"a", "b"} {
 		path := "database/creds/" + k
@@ -486,6 +492,8 @@ type warnStep struct {
 
 func (*warnStep) Name() string                              { return "warn" }
 func (*warnStep) Check(context.Context, *Env) (bool, error) { return false, nil }
+
+func (*warnStep) Lint() []Finding { return []Finding{{Rule: RuleNoCheck}} }
 func (s *warnStep) Apply(ctx context.Context, _ *Env) error {
 	if _, err := cred.From(ctx).Get(ctx, "k", s.make); err != nil {
 		return err
@@ -749,6 +757,8 @@ type twoSecrets struct{}
 
 func (twoSecrets) Name() string                              { return "two-secrets" }
 func (twoSecrets) Check(context.Context, *Env) (bool, error) { return false, nil }
+
+func (twoSecrets) Lint() []Finding { return []Finding{{Rule: RuleNoCheck}} }
 func (twoSecrets) Apply(ctx context.Context, _ *Env) error {
 	for _, k := range []string{"a", "b"} {
 		path := "database/creds/" + k

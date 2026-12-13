@@ -262,8 +262,8 @@ func TestScriptedStepSettings(t *testing.T) {
 	res := processtest.New(t, action(step)).Run(nil)
 	res.AssertOK()
 	res.AssertSteps("flaky retrying", "flaky retrying", "flaky applied")
-	if flaky.Checks() != 3 || flaky.Applies() != 1 { // two that failed, and one that said not done
-		t.Errorf("checks = %d, applies = %d, want 3 and 1", flaky.Checks(), flaky.Applies())
+	if flaky.Checks() != 4 || flaky.Applies() != 1 { // two that failed, one that said not done, and the one after the apply
+		t.Errorf("checks = %d, applies = %d, want 4 and 1", flaky.Checks(), flaky.Applies())
 	}
 	// Without a failure, FailCheck(0) leaves the check alone.
 	if s := processtest.NewStep("s").FailCheck(0, nil); processtest.New(t, action(s)).Run(nil).Result("s") != engine.Applied {

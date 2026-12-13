@@ -64,6 +64,7 @@ func (s *useStep) Check(ctx context.Context, _ *engine.Env) (bool, error) {
 	return false, nil
 }
 
+func (s *useStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (s *useStep) Apply(ctx context.Context, env *engine.Env) error {
 	return s.use(ctx)
 }
@@ -598,6 +599,7 @@ func (s *engineStep) Name() string { return "use" }
 func (s *engineStep) Check(context.Context, *engine.Env) (bool, error) {
 	return false, nil
 }
+func (s *engineStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (s *engineStep) Apply(ctx context.Context, _ *engine.Env) error {
 	s.got = map[string]string{}
 	for _, f := range s.fields {

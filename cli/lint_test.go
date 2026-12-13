@@ -396,4 +396,6 @@ type todoStep struct{}
 
 func (todoStep) Name() string                                     { return "todo" }
 func (todoStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
-func (todoStep) Apply(context.Context, *engine.Env) error         { return errors.New("not implemented yet") }
+
+func (todoStep) Lint() []engine.Finding                   { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
+func (todoStep) Apply(context.Context, *engine.Env) error { return errors.New("not implemented yet") }
