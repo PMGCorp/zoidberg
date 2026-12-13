@@ -664,5 +664,5 @@ func TestOffboardAChangeThatDidNothingIsAFailureNotApplied(t *testing.T) {
 func TestOffboardAReadBackThatFailsIsAFailureNotApplied(t *testing.T) {
 	w := newWorld()
 	w.breakAfterDelete = true
-	offboarding(t, w).Run(values).AssertFailed("end-sessions", "500 Internal Server Error")
+	offboarding(t, w).Run(values).AssertFailed("end-sessions", "applied, but checking it again failed")
 }

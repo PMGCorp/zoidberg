@@ -18,14 +18,14 @@ listed below.
 
 ## Unreleased
 
-**Changed:** a step is checked again after its apply returns, and is `applied` only if the check now says done. If it still says not done, the step fails with `applied, but its check still says not done` (`phase` `verify`), and `--resume` runs it again from its check; a check that returns an error after the apply fails the step with that error. Nothing new is written to the audit log or the JSON events. What an existing tool may see:
+**Changed:** a step is checked again after its apply returns, and is `applied` only if the check now says done. If it still says not done, the step fails with `applied, but its check still says not done` (`phase` `verify`), and `--resume` runs it again from its check; a check that returns an error after the apply fails the step with `applied, but checking it again failed: <the error>`. Nothing new is written to the audit log or the JSON events. What an existing tool may see:
 - A step whose `Check` always returns false and does not say so now fails after it applies. Say it has no check by returning the `no-check` finding from a `Lint` method, or opt out with `engine.Limit(step, engine.Limits{NoVerify: true})` (`Limit` replaces a step's other limits, so restate them). A type of yours that embeds a ready-made step with no check is invisible to the linters, so it needs the same.
 - A script step whose check always exits 1 now fails after it applies; give it a check that can say done, or `NoVerify`.
 - A check that is slow, takes a lock or writes something now does so once more per applied step; `NoVerify` turns it off. A provider slow to show a change: set `Attempts` and `Wait` (the later attempts only check) or add a step that waits with `Poll` and `Within`.
 - The outputs the check sets after the apply replace the apply's under the same key, and an HTTP step whose check no longer returns a `CheckOutputs` part fails.
 - `--undo-on-failure` does not undo a step that failed this way.
 - Tests: a fake must show the change after the apply. `sqlstep.Fake` (and `sqlexec`, `mssqlexec`, `mysqlexec`) with no `Func` answers that check "done", so a test that counts its calls sees 3 where it saw 2 (`Call.Rechecking` is true on the third; `engine.Rechecking(ctx)` tells a fake of yours the same). The shell, ssh and http fakes with no `Func` already say a check is done, so nothing changes for them; one with a `Func` that never changes its answer now fails.
-- The gallery's `pgfailover` restart step looked for the wrong application name and said `applied`; it now fails, and its test says so.
+- In the gallery's `pgfailover`, a wrong `--app-name` used to leave the restart step `applied`; it now fails, as any step does whose check can't see the change.
 
 ([A check is the proof](guides/writing-actions.md#a-check-is-the-proof), [Testing](guides/testing.md))
 

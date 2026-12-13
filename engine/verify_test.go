@@ -119,13 +119,19 @@ func TestVerifyStillNotDoneFails(t *testing.T) {
 func TestVerifyCheckErrorAfterApplyFails(t *testing.T) {
 	boom := errors.New("api is down")
 	s := &vStep{name: "a", answers: []bool{false}, checkErr: boom, errAt: 1}
-	err := runner(t, s).Run(t.Context(), &Env{})
+	r := runner(t, s)
+	err := r.Run(t.Context(), &Env{})
 	se, ok := errors.AsType[*StepError](err)
 	if !ok || se.Phase != "verify" || !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want phase verify wrapping the check's error", err)
 	}
 	if s.applies != 1 {
 		t.Errorf("applies = %d", s.applies)
+	}
+	// The audit line says the change was sent, and keeps the cause.
+	const words = "applied, but checking it again failed: api is down"
+	if recs := readAudit(t, r.AuditPath); recs[len(recs)-1].Error != words {
+		t.Errorf("audit error = %q, want %q", recs[len(recs)-1].Error, words)
 	}
 }
 
