@@ -31,6 +31,8 @@ type invStep struct {
 
 func (invStep) Name() string                                     { return "work" }
 func (invStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+
+func (invStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (s invStep) Apply(ctx context.Context, env *engine.Env) error {
 	s.t.mu.Lock()
 	s.t.ran[env.Target()] = s.v

@@ -48,6 +48,14 @@ func (s *step) Check(context.Context, *engine.Env) (bool, error) {
 	defer s.mu.Unlock()
 	return s.done && !s.always, nil
 }
+
+// Lint says a step that is never done has no check to read back.
+func (s *step) Lint() []engine.Finding {
+	if s.always {
+		return []engine.Finding{{Rule: engine.RuleNoCheck}}
+	}
+	return nil
+}
 func (s *step) Apply(ctx context.Context, env *engine.Env) error {
 	s.mu.Lock()
 	s.applied++

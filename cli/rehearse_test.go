@@ -39,6 +39,14 @@ func (s *simStep) Name() string { return s.name }
 func (s *simStep) Check(context.Context, *engine.Env) (bool, error) {
 	return !s.undo && s.rt.on[s.name], nil
 }
+
+// An undo says it has no check: it is a step of the tool's own, not a thing to read back.
+func (s *simStep) Lint() []engine.Finding {
+	if s.undo {
+		return []engine.Finding{{Rule: engine.RuleNoCheck}}
+	}
+	return nil
+}
 func (s *simStep) Apply(context.Context, *engine.Env) error {
 	if s.fail != nil {
 		return s.fail

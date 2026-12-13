@@ -26,7 +26,9 @@ Markdown that reads like a runbook. See [Getting started](getting-started.md) an
 
 An action is an ordered list of steps. A step has two methods. `Check` says whether its effect
 is already in place; `Apply` makes it happen. The run calls `Check` first and calls `Apply` only
-when the check says the work is not done. A step that is already done is skipped, which is what
+when the check says the work is not done, and then calls `Check` again: a step is `applied` only
+if its check now says done ([a check is the proof](guides/writing-actions.md#a-check-is-the-proof)).
+A step that is already done is skipped, which is what
 makes a process safe to run again, and safe to stop halfway. The contract, and how to keep it, is
 in [Writing actions](guides/writing-actions.md).
 

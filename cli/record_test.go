@@ -260,6 +260,7 @@ func (o *outStep) Name() string { return o.name }
 func (o *outStep) Check(context.Context, *engine.Env) (bool, error) {
 	return false, nil
 }
+func (o *outStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (o *outStep) Apply(_ context.Context, env *engine.Env) error {
 	env.SetOutput("token", "s3cret-output-value")
 	if o.failing {

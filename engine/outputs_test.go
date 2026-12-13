@@ -40,7 +40,7 @@ func (s *outStep) Check(_ context.Context, env *Env) (bool, error) {
 	if _, err := s.read(env); err != nil {
 		return false, err
 	}
-	if s.done {
+	if s.done && s.id != "" {
 		env.SetOutput("id", s.id)
 	}
 	return s.done, nil
@@ -199,6 +199,8 @@ type setAll struct {
 
 func (*setAll) Name() string                              { return "set" }
 func (*setAll) Check(context.Context, *Env) (bool, error) { return false, nil }
+
+func (*setAll) Lint() []Finding { return []Finding{{Rule: RuleNoCheck}} }
 func (s *setAll) Apply(_ context.Context, env *Env) error {
 	s.applies++
 	for k, v := range s.values {
@@ -214,6 +216,8 @@ type readAll struct {
 
 func (*readAll) Name() string                              { return "read" }
 func (*readAll) Check(context.Context, *Env) (bool, error) { return false, nil }
+
+func (*readAll) Lint() []Finding { return []Finding{{Rule: RuleNoCheck}} }
 func (s *readAll) Apply(_ context.Context, env *Env) error {
 	s.got = map[string]string{}
 	for k := range s.keys {
@@ -372,7 +376,7 @@ func TestResumeAfterProcessChange(t *testing.T) {
 			if !ok || !errors.Is(err, ErrChanged) || changed.Started == changed.Now || changed.Started == "" {
 				t.Fatalf("err = %v, want a *ChangedError with both fingerprints", err)
 			}
-			if first.checks != 1 {
+			if first.checks != 2 { // its check, and the one after its apply
 				t.Error("a refused resume checked a step")
 			}
 
@@ -495,6 +499,8 @@ type peekStep struct{ f func(*Env) }
 
 func (*peekStep) Name() string                              { return "peek" }
 func (*peekStep) Check(context.Context, *Env) (bool, error) { return false, nil }
+
+func (*peekStep) Lint() []Finding { return []Finding{{Rule: RuleNoCheck}} }
 func (p *peekStep) Apply(_ context.Context, env *Env) error {
 	p.f(env)
 	return nil

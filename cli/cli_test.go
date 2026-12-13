@@ -18,6 +18,7 @@ type fakeStep struct {
 	applyErr        error
 	checks, applies int
 	onApply         func() // called at the start of Apply
+	noEffect        bool   // Apply succeeds and changes nothing the check reads
 }
 
 func (f *fakeStep) Name() string { return f.name }
@@ -33,7 +34,7 @@ func (f *fakeStep) Apply(context.Context, *engine.Env) error {
 	if f.applyErr != nil {
 		return f.applyErr
 	}
-	f.done = true
+	f.done = !f.noEffect
 	return nil
 }
 
@@ -186,6 +187,8 @@ type blockingStep struct{ started, release chan struct{} }
 
 func (*blockingStep) Name() string                                     { return "block" }
 func (*blockingStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+
+func (*blockingStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (b *blockingStep) Apply(context.Context, *engine.Env) error {
 	close(b.started)
 	<-b.release

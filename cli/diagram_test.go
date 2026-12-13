@@ -20,7 +20,9 @@ type namedStep string
 
 func (s namedStep) Name() string                                   { return string(s) }
 func (namedStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
-func (namedStep) Apply(context.Context, *engine.Env) error         { return nil }
+
+func (namedStep) Lint() []engine.Finding                   { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
+func (namedStep) Apply(context.Context, *engine.Env) error { return nil }
 
 func TestDiagramEachKindOfStep(t *testing.T) {
 	steps := []engine.Step{

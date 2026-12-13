@@ -24,6 +24,8 @@ type cancelStep struct{ fx *exitFixture }
 
 func (cancelStep) Name() string                                     { return "cancel" }
 func (cancelStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+
+func (cancelStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (s cancelStep) Apply(ctx context.Context, _ *engine.Env) error {
 	s.fx.cancel()
 	<-ctx.Done()
@@ -224,6 +226,8 @@ type printStep struct{ text string }
 
 func (*printStep) Name() string                                     { return "print" }
 func (*printStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+
+func (*printStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (s *printStep) Apply(_ context.Context, env *engine.Env) error {
 	_, err := io.WriteString(env.Out, s.text)
 	return err

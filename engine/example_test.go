@@ -34,6 +34,8 @@ func (f *flakyUpload) Name() string { return "upload" }
 
 func (f *flakyUpload) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
 
+func (f *flakyUpload) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
+
 func (f *flakyUpload) Apply(context.Context, *engine.Env) error {
 	if f.tries++; f.tries == 1 {
 		return errors.New("connection reset by peer")

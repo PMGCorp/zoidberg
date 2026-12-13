@@ -34,6 +34,11 @@ tool](linting.md#no-check)).
   give a retried step a check that sees its whole effect. A check that fails is tried again
   too. Every error is retried, including one that won't go away, such as a missing secret, so
   keep `Attempts` small.
+- A step is checked again after its apply, and fails if the check still says not done. Then
+  the attempts of the same run only check, with the same waits, and do not apply again:
+  that is how a provider slow to show a change is waited for. A change that shows up counts as
+  applied; `--resume` is what applies again. `Limits{NoVerify: true}` turns the second check
+  off for a step ([a check is the proof](writing-actions.md#a-check-is-the-proof)).
 - The output shows each attempt that failed, and the attempt that ended it:
 
   ```text

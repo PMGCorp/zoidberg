@@ -23,6 +23,7 @@ func (s *slowStep) Name() string                              { return s.name }
 func (s *slowStep) Check(context.Context, *Env) (bool, error) { return s.done, nil }
 func (s *slowStep) Apply(context.Context, *Env) error {
 	*s.clock = s.clock.Add(s.takes)
+	s.done = true
 	return nil
 }
 
@@ -266,7 +267,9 @@ type failingStep struct{ name string }
 
 func (f failingStep) Name() string                              { return f.name }
 func (f failingStep) Check(context.Context, *Env) (bool, error) { return false, nil }
-func (f failingStep) Apply(context.Context, *Env) error         { return errors.New("no") }
+
+func (f failingStep) Lint() []Finding                   { return []Finding{{Rule: RuleNoCheck}} }
+func (f failingStep) Apply(context.Context, *Env) error { return errors.New("no") }
 
 func TestTimingASentenceOfTimeLeftIsNotSaidAfterAStepThatStoppedTheRun(t *testing.T) {
 	rig := newTimingRig(t, lastRun(), slow("a", time.Second), func(*time.Time) Step { return failingStep{"b"} }, slow("d", time.Second))

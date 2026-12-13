@@ -50,6 +50,9 @@ func (e *ChangedError) Is(target error) bool { return target == ErrChanged }
 // Checks set exist. A gate's plan may run a Check before its step's turn,
 // so a Check should only set outputs from what already exists.
 //
+// A step is checked again after its Apply: what that Check sets replaces
+// what the Apply set under the same key, since the Check reads what is there.
+//
 // On a nil Env, SetOutput does nothing.
 func (e *Env) SetOutput(key, value string) {
 	if e == nil {

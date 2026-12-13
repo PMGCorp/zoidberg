@@ -81,13 +81,17 @@ type setStep struct{}
 
 func (setStep) Name() string                                     { return "create-db" }
 func (setStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+func (setStep) Lint() []engine.Finding                           { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (setStep) Apply(_ context.Context, env *engine.Env) error {
 	env.SetOutput("id", "db-42")
 	return nil
 }
 
 func TestEnvironment(t *testing.T) {
-	path := writeScript(t, `[ "$1" = check ] && exit 1
+	path := writeScript(t, `# done once applied: the check after the apply finds the marker
+marker="$0.done"
+[ "$1" = check ] && { [ -f "$marker" ]; exit; }
+: > "$marker"
 printf 'param=%s output=%s token=%s\n' "$ZOIDBERG_PARAM_TENANT_NAME" "$ZOIDBERG_OUTPUT_CREATE_DB_ID" "${API_TOKEN:+set}"
 `)
 	s := &Step{StepName: "s", Path: path,
@@ -130,6 +134,7 @@ type readStep struct {
 
 func (r *readStep) Name() string                                     { return "read" }
 func (r *readStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+func (r *readStep) Lint() []engine.Finding                           { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (r *readStep) Apply(_ context.Context, env *engine.Env) error {
 	v, err := env.Output(r.from, r.key)
 	r.got = v
@@ -137,13 +142,19 @@ func (r *readStep) Apply(_ context.Context, env *engine.Env) error {
 }
 
 func TestOutputsWrittenBack(t *testing.T) {
-	path := writeScript(t, `[ "$1" = check ] && exit 1
+	path := writeScript(t, `# done once applied: the check after the apply finds the marker
+marker="$0.done"
+[ "$1" = check ] && { [ -f "$marker" ]; exit; }
+: > "$marker"
 echo "id=db-7" >> "$ZOIDBERG_OUTPUT_FILE"
 echo "" >> "$ZOIDBERG_OUTPUT_FILE"
 echo "note=a=b c" >> "$ZOIDBERG_OUTPUT_FILE"
 `)
 	read, note := &readStep{from: "s", key: "id"}, &readStep{from: "s", key: "note"}
 	if _, err := run(t, nil, &Step{StepName: "s", Path: path}, read); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path + ".done"); err != nil { // not applied again: a fresh run
 		t.Fatal(err)
 	}
 	if _, err := run(t, nil, &Step{StepName: "s", Path: path}, note); err != nil {
@@ -248,7 +259,10 @@ func TestInheritedVariablesDropped(t *testing.T) {
 	t.Setenv("ZOIDBERG_PARAM_NAME", "outsider")
 	t.Setenv("ZOIDBERG_TEST_OTHER", "x")
 	t.Setenv("KEEP_ME", "kept")
-	path := writeScript(t, `[ "$1" = check ] && exit 1
+	path := writeScript(t, `# done once applied: the check after the apply finds the marker
+marker="$0.done"
+[ "$1" = check ] && { [ -f "$marker" ]; exit; }
+: > "$marker"
 echo "path=${ZOIDBERG_OUTPUT_WRITE_GREETING_PATH:-unset} name=${ZOIDBERG_PARAM_NAME:-unset} other=${ZOIDBERG_TEST_OTHER:-unset} keep=${KEEP_ME:-unset}"
 `)
 	out, err := run(t, map[string]string{"name": "ada"}, &Step{StepName: "s", Path: path})
@@ -344,6 +358,7 @@ type nulStep struct{}
 
 func (nulStep) Name() string                                     { return "go" }
 func (nulStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+func (nulStep) Lint() []engine.Finding                           { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (nulStep) Apply(_ context.Context, env *engine.Env) error {
 	env.SetOutput("k", "a\x00b")
 	return nil

@@ -50,6 +50,17 @@ type Limits struct {
 	// passed, when the step fails as one that waited in the process does. A
 	// resume that comes after Within checks once more before failing.
 	Park bool
+
+	// NoVerify says not to run the step's Check again after its Apply. The
+	// runner does by default: a step whose Apply returned nil is "applied" only
+	// if its Check then says done, and fails with "applied, but its check still
+	// says not done" if not (a step with no check, which says so with a
+	// no-check lint finding, is not checked again). Use NoVerify for a step whose
+	// Check is not a statement of its effect, or that is slow or has a side
+	// effect. It means nothing with Poll, which never applies, and Limit
+	// panics for the two together. Limit replaces all of a step's limits, so
+	// give the others again.
+	NoVerify bool
 }
 
 // maxWait caps the doubling pauses between attempts.
@@ -79,6 +90,9 @@ func (l Limits) String() string {
 		}
 		parts = append(parts, s)
 	}
+	if l.NoVerify {
+		parts = append(parts, "its check is not run again after it applies")
+	}
 	return strings.Join(parts, "; ")
 }
 
@@ -95,6 +109,9 @@ func Limit(s Step, l Limits) Step {
 	}
 	if l.Park && l.Poll <= 0 {
 		panic(fmt.Sprintf("engine: step %q: Park needs Poll and Within: %+v", s.Name(), l))
+	}
+	if l.NoVerify && l.Poll > 0 {
+		panic(fmt.Sprintf("engine: step %q: NoVerify means nothing with Poll, which never applies: %+v", s.Name(), l))
 	}
 	if (l.Poll > 0) != (l.Within > 0) {
 		panic(fmt.Sprintf("engine: step %q: Poll and Within go together: %+v", s.Name(), l))

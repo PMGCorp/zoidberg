@@ -41,6 +41,8 @@ type stuckStep struct{}
 
 func (stuckStep) Name() string                                     { return "stuck" }
 func (stuckStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+
+func (stuckStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (stuckStep) Apply(context.Context, *engine.Env) error {
 	fmt.Println("ready")
 	time.Sleep(30 * time.Second)
@@ -100,6 +102,8 @@ type waitStep struct{}
 
 func (waitStep) Name() string                                     { return "wait" }
 func (waitStep) Check(context.Context, *engine.Env) (bool, error) { return false, nil }
+
+func (waitStep) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (waitStep) Apply(ctx context.Context, _ *engine.Env) error {
 	fmt.Println("ready")
 	<-ctx.Done()

@@ -42,7 +42,8 @@ if every step keeps this contract:
    place, not when it has started. If an apply can fail halfway, the next run's check must not
    mistake the half-done result for a finished one.
 3. **An apply that returns nil leaves the step done.** If it can't finish, it returns an
-   error; the run stops there, and `--resume` continues from that step.
+   error; the run stops there, and `--resume` continues from that step. The run checks this
+   rule for you: see [a check is the proof](#a-check-is-the-proof).
 4. **Only a definite "not there" means not done.** A check that can't tell, because a server
    doesn't answer or a file can't be read, returns an error. An error fails the step;
    reporting "not done" instead would run the apply blind. The build step below treats only
@@ -50,6 +51,37 @@ if every step keeps this contract:
 5. **Names are unique within an action and stay stable.** `--resume` finds steps by name, and
    the names are part of the process's fingerprint (see [Passing data between
    steps](parameters-and-data.md#passing-data-between-steps)).
+
+### A check is the proof
+
+After an apply returns nil, the run calls `Check` again. If it says done, the step is
+`applied`, as before. If it still says not done, the step fails with `applied, but its check
+still says not done` (`phase` `verify` in a `StepError`), and `--resume` runs it again from its
+check. If the check returns an error, the step fails with that error. So "applied" means that
+the check sees the change, for every step, whatever its apply says: a provider that answers OK
+and does nothing no longer gets a green line.
+
+- A step with no check is not read back: the ready-made steps without a check field report it
+  as the `no-check` lint, and so can a step of yours (return that finding from `Lint`). Nor is
+  one whose check is its change (`check-is-apply`).
+- A manual step, a gate, a step that waits (`Poll`) and a dry run never apply, so they are not
+  read back. In a composed action each inner step is, and so is an undo.
+- A provider that is slow to show the change: the run checks once, and does not wait or apply
+  again by itself. Set `Attempts` and `Wait` (later attempts of the same run only check, and
+  `--resume` is what applies again), or follow the apply with a step that waits for the
+  change with `Poll` and `Within` ([waiting](timeouts-and-retries.md#waiting-for-a-job-to-finish)).
+- A check that is not a statement of the step's effect, or that costs something, opts out with
+  `engine.Limit(step, engine.Limits{NoVerify: true})` (`Limit` replaces all of a step's limits, so
+  restate the others). The cost is one more check per applied step. A check that writes
+  breaks rule 1 anyway: the Terraform check in [the comparison](../comparison.md) writes
+  `tf.plan`, which a second check writes again, harmlessly there. An expensive check (a full
+  scan, a long query), or one that takes a lock or uses a rate-limited API, is a case for
+  `NoVerify`, or for letting a later step be the proof.
+- What the check sets with `SetOutput` after the apply replaces what the apply set under the
+  same key, and a part the check no longer returns (an HTTP step's `CheckOutputs`) fails the step.
+- `--undo-on-failure` does not undo a step that failed this way: its check says the change is
+  not there.
+- A fake in a test must show the change after the apply ([testing](testing.md)).
 
 The usual way to keep rule 2 is to build the result somewhere else and move it into place
 last. The example's build step writes the release into a temporary directory and renames it,

@@ -66,6 +66,9 @@ func (c credUse) Check(ctx context.Context, _ *engine.Env) (bool, error) {
 	}
 	return false, nil
 }
+
+// credUse's Check never says done: it has no effect to read back.
+func (credUse) Lint() []engine.Finding { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (c credUse) Apply(ctx context.Context, _ *engine.Env) error {
 	if err := c.use(ctx); err != nil {
 		return err

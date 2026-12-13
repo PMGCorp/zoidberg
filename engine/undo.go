@@ -69,6 +69,10 @@ type named struct {
 
 func (n named) Name() string { return n.name }
 
+// Lint forwards to the step it names, so that a revert's undo and a composed
+// action's step keep what the step's own type says of it (a step with no check).
+func (n named) Lint() []Finding { return LintOf(n.Step) }
+
 func (n named) Describe(ctx context.Context, env *Env) (string, error) {
 	if d, ok := n.Step.(Describer); ok {
 		return d.Describe(ctx, env)

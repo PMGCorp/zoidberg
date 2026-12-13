@@ -50,7 +50,7 @@ the tests follow, because their fake provider is a few lines.
 | `remove-from-github` | the login is neither a member of the organization nor invited to it (always, with no `--github-login`); any answer but 200 or 404, and any state but `active` or `pending`, fails the step | the person's personal access tokens and SSH keys, which stop working for the organization with the membership but stay on their account; repositories and forks they own |
 | `hand-over-equipment-and-files` | never: a person is asked on every run | whether you did it |
 
-After each change the step reads the same thing again, and a provider that answers "ok" and changes nothing fails the step (`reading it back shows it did not happen`) instead of being reported as applied, so nothing later is built on it.
+The runner checks each step again after it applies, and a provider that answers "ok" and changes nothing fails the step (`applied, but its check still says not done`) instead of being reported as applied, so nothing later is built on it.
 
 A rerun of a finished offboarding changes nothing: the lookup shows the account as suspended, each step
 finds its work done, and only the question and the person's step are asked again. A SaaS app that is

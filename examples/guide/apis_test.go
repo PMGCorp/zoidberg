@@ -18,9 +18,14 @@ import (
 // groupAPI answers the member list in pages of the given bodies, keyed by
 // page URL, and accepts a POST.
 func groupAPI(pages map[string]string) *httpexec.Fake {
+	added := false
 	return &httpexec.Fake{Func: func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost {
+			added = true
 			return httpexec.Response(http.StatusCreated, ""), nil
+		}
+		if added { // the member is on the list now, as the check after the POST reads it
+			return httpexec.Response(http.StatusOK, `{"items":[{"user":"ada"}]}`), nil
 		}
 		body, ok := pages[req.URL.String()]
 		if !ok {
@@ -156,7 +161,7 @@ func TestMemberStepAddsAMemberOnNoPage(t *testing.T) {
 		t.Fatalf("run = %q, %v", out, err)
 	}
 	reqs := api.Requests()
-	if len(reqs) != 3 || reqs[2].Method != http.MethodPost {
+	if len(reqs) != 4 || reqs[2].Method != http.MethodPost { // two pages, the POST, the check after it
 		t.Errorf("requests: %v", reqs)
 	}
 }
@@ -182,10 +187,12 @@ func TestMemberStepStopsAtAnEndlessList(t *testing.T) {
 }
 
 func TestIndexStep(t *testing.T) {
+	created := false
 	api := &httpexec.Fake{Func: func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodGet {
+		if req.Method == http.MethodGet && !created {
 			return httpexec.Response(http.StatusNotFound, `{"error":"index_not_found_exception"}`), nil
 		}
+		created = created || req.Method == http.MethodPut
 		return httpexec.Response(http.StatusOK, `{"acknowledged":true}`), nil
 	}}
 	step := indexStep("logs-2026", []byte(`{"settings":{"number_of_shards":1}}`))
@@ -195,17 +202,19 @@ func TestIndexStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	reqs := api.Requests()
-	if len(reqs) != 2 || reqs[1].Method != http.MethodPut || reqs[1].URL.String() != "https://search.example.com:9200/logs-2026" ||
+	if len(reqs) != 3 || reqs[1].Method != http.MethodPut || reqs[1].URL.String() != "https://search.example.com:9200/logs-2026" ||
 		reqs[1].Header.Get("Authorization") != "ApiKey key-1" {
 		t.Errorf("requests: %v", reqs)
 	}
 }
 
 func TestTableStep(t *testing.T) {
+	created := false
 	fake := &shell.Fake{Func: func(argv []string) ([]byte, []byte, error) {
-		if slices.Contains(argv, "describe-table") {
+		if slices.Contains(argv, "describe-table") && !created {
 			return nil, nil, &shell.ExitError{Argv: argv, Code: 254}
 		}
+		created = created || !slices.Contains(argv, "describe-table")
 		return nil, nil, nil
 	}}
 	step := tableStep("orders; rm -rf /")
@@ -214,7 +223,7 @@ func TestTableStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := fake.Calls()
-	if len(calls) != 2 || calls[1][0] != "sh" || calls[1][len(calls[1])-1] != "orders; rm -rf /" {
+	if len(calls) != 3 || calls[1][0] != "sh" || calls[1][len(calls[1])-1] != "orders; rm -rf /" {
 		t.Errorf("calls: %q", calls)
 	}
 }

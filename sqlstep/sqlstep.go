@@ -32,12 +32,17 @@ type Executor interface {
 // Call is one query or statement a Fake received.
 type Call struct {
 	Exists bool // true for Exists, false for Exec
-	SQL    string
-	Args   []any
+	// Rechecking is true for the Exists the runner makes after the step's
+	// Exec, to read the change back. See [engine.Rechecking].
+	Rechecking bool
+	SQL        string
+	Args       []any
 }
 
 // Fake records calls and answers them with Func, for tests.
-// A nil Func makes every Exists report false and every Exec succeed.
+// A nil Func makes every Exec succeed and every Exists report false, except
+// the one the runner makes after an Exec to read the change back, which
+// reports true (the Exec worked, so the check now finds it).
 type Fake struct {
 	Func func(Call) (exists bool, err error)
 
@@ -45,8 +50,8 @@ type Fake struct {
 	calls []Call
 }
 
-func (f *Fake) Exists(_ context.Context, query string, args ...any) (bool, error) {
-	return f.call(Call{Exists: true, SQL: query, Args: args})
+func (f *Fake) Exists(ctx context.Context, query string, args ...any) (bool, error) {
+	return f.call(Call{Exists: true, Rechecking: engine.Rechecking(ctx), SQL: query, Args: args})
 }
 
 func (f *Fake) Exec(_ context.Context, stmt string, args ...any) error {
@@ -59,7 +64,7 @@ func (f *Fake) call(c Call) (bool, error) {
 	f.calls = append(f.calls, c)
 	f.mu.Unlock()
 	if f.Func == nil {
-		return false, nil
+		return c.Rechecking, nil
 	}
 	return f.Func(c)
 }
