@@ -116,9 +116,9 @@ xattr -d com.apple.quarantine zoidberg
 
 ## Go versions
 
-zoidberg supports the two newest Go minor releases, as Go does; when a new one comes out, the oldest is dropped in the next zoidberg minor release, said in [Upgrading](upgrading.md).
+zoidberg supports the two newest Go minor releases, as Go does. Until Go 1.28 comes out that is Go 1.27 only: zoidberg uses the standard library's `encoding/json/v2` and `uuid` packages, which Go 1.26 doesn't have without an experiment. When a new Go minor comes out, the oldest is dropped in the next zoidberg minor release, said in [Upgrading](upgrading.md).
 
-Today the oldest one it builds with is Go 1.27, so that is the floor: zoidberg uses the standard library's `encoding/json/v2` and `uuid` packages, which Go 1.26 does not have without an experiment. The older of the two supported minors arrives when Go 1.28 does. The floor is the `go` line of zoidberg's `go.mod` (`go 1.27.0`, no patch pin), the same line `zoidberg init` writes into a new tool, and the tests run on that Go and on the newest release. Released binaries are built with the newest Go.
+The floor is the `go` line of zoidberg's `go.mod` (`go 1.27.0`, no patch pin), the same line `zoidberg init` writes into a new tool, and the tests run on that Go and on the newest release. Released binaries are built with the newest Go.
 
 ## The skill for Claude Code and Codex
 
