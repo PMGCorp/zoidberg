@@ -907,6 +907,11 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				done, err = !r.clock().Before(waits.dueAt(started)), nil
 			} else {
 				done, err = s.Check(ctx, env)
+				if err != nil && verifyOnly {
+					// An attempt after a failed verify: its check is still the
+					// read-back of a change that was made.
+					phase, err = "verify", fmt.Errorf("applied, but checking it again failed: %w", err)
+				}
 			}
 			if limits.Poll > 0 {
 				checks++

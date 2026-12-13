@@ -135,6 +135,23 @@ func TestVerifyCheckErrorAfterApplyFails(t *testing.T) {
 	}
 }
 
+// A check that keeps failing in the attempts after the apply still says the
+// change was made.
+func TestVerifyAttemptsKeepSayingTheChangeWasMade(t *testing.T) {
+	boom := errors.New("api is down")
+	s := &vStep{name: "a", answers: []bool{false}, checkErr: boom, errAt: 2}
+	r := runner(t, Limit(s, Limits{Attempts: 2, Wait: time.Millisecond}))
+	err := r.Run(t.Context(), &Env{})
+	se, ok := errors.AsType[*StepError](err)
+	if !ok || se.Phase != "verify" || !errors.Is(err, boom) || s.applies != 1 {
+		t.Fatalf("err = %v, applies %d; want phase verify wrapping the error, one apply", err, s.applies)
+	}
+	const words = "applied, but checking it again failed: api is down"
+	if recs := readAudit(t, r.AuditPath); recs[len(recs)-1].Error != words {
+		t.Errorf("audit error = %q, want %q", recs[len(recs)-1].Error, words)
+	}
+}
+
 // After a verify that failed, the attempts of the same run only check: a
 // provider slow to show the change is waited for, and never applied twice.
 func TestVerifyRetriesCheckButDoNotApplyAgain(t *testing.T) {
