@@ -5,7 +5,7 @@ zoidberg runs on Linux and macOS, on amd64 and arm64; other systems aren't suppo
 
 ## With Go
 
-You need Go 1.27.4 or later, the version in zoidberg's `go.mod`:
+You need Go 1.27 or later, the version in zoidberg's `go.mod` ([Go versions](#go-versions)):
 
 <!-- stranger: go-install -->
 ```sh
@@ -15,7 +15,7 @@ go install github.com/TheLoomLabs/zoidberg/cmd/zoidberg@latest
 ## Without Go
 
 This installs the `zoidberg` command without Go. To build the tools it makes (a tool is a small Go program that
-you own), you still need Go 1.27.4 or later.
+you own), you still need Go 1.27 or later.
 
 Each release has an archive for each system, `zoidberg_<version>_<os>_<arch>.tar.gz`, and a
 `checksums.txt` for them all. The version has no leading `v`: release `v1.2.0` has
@@ -113,6 +113,12 @@ again:
 ```sh
 xattr -d com.apple.quarantine zoidberg
 ```
+
+## Go versions
+
+zoidberg supports the two newest Go minor releases, as Go does; when a new one comes out, the oldest is dropped in the next zoidberg minor release, said in [Upgrading](upgrading.md).
+
+Today the oldest one it builds with is Go 1.27, so that is the floor: zoidberg uses the standard library's `encoding/json/v2` and `uuid` packages, which Go 1.26 does not have without an experiment. The older of the two supported minors arrives when Go 1.28 does. The floor is the `go` line of zoidberg's `go.mod` (`go 1.27.0`, no patch pin), the same line `zoidberg init` writes into a new tool, and the tests run on that Go and on the newest release. Released binaries are built with the newest Go.
 
 ## The skill for Claude Code and Codex
 

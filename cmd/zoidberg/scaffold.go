@@ -22,8 +22,9 @@ import (
 const (
 	modulePath = "github.com/TheLoomLabs/zoidberg"
 	// goVersion is the go line of zoidberg's own go.mod, the oldest Go a new
-	// project can build with. A test keeps the two the same.
-	goVersion = "1.27.4"
+	// project can build with (docs/install.md#go-versions). A test keeps the two
+	// the same.
+	goVersion = "1.27.0"
 	registry  = "registry.go"
 	marker    = "// zoidberg:action "
 )

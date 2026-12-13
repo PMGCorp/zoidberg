@@ -379,7 +379,7 @@ func TestPrivateRepos(t *testing.T) {
 func TestRequiredFromGitHub(t *testing.T) {
 	got := requiredFromGitHub(`module github.com/Me/tool // github.com/Comment/one
 
-go 1.27.4
+go 1.27.0
 
 require github.com/a/single v1.0.0 // see github.com/Comment/two
 

@@ -5,7 +5,7 @@ spend time on something that doesn't fit.
 
 ## Build and test
 
-You need Go 1.27.4 or later, the version in `go.mod`.
+You need Go 1.27 or later, the version in `go.mod` (see [Go versions](docs/install.md#go-versions): a change that raises the `go` line there is a change to what zoidberg supports).
 
 ```sh
 go build ./...

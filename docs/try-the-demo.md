@@ -1,6 +1,6 @@
 # Try the demo
 
-You need Go 1.27.4 or later and a Unix-like OS (Linux or macOS).
+You need Go 1.27 or later and a Unix-like OS (Linux or macOS).
 
 ```sh
 git clone https://github.com/TheLoomLabs/zoidberg.git

@@ -67,7 +67,10 @@ func TestGoVersionMatchesGoMod(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(mod), "\ngo "+goVersion+"\n") {
-		t.Errorf("goVersion %s isn't the go line of zoidberg's go.mod", goVersion)
+		t.Errorf("goVersion %s isn't the go line of zoidberg's go.mod. If a dependency update raised the go line, "+
+			"keep the older version of that dependency: the go line is the oldest Go zoidberg supports "+
+			"(docs/install.md#go-versions). If raising it is intended, change goVersion in scaffold.go too, "+
+			"and say so in docs/upgrading.md", goVersion)
 	}
 }
 
