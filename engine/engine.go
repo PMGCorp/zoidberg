@@ -965,6 +965,9 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 							if again, err = s.Check(context.WithValue(ctx, recheckKey{}, true), env); err == nil && !again {
 								err = errNotDoneAfterApply
 							}
+							if err != nil && !errors.Is(err, errNotDoneAfterApply) {
+								err = fmt.Errorf("applied, but checking it again failed: %w", err)
+							}
 							if err != nil {
 								verifyOnly = true
 							}

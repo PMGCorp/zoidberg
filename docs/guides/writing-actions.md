@@ -57,7 +57,7 @@ if every step keeps this contract:
 After an apply returns nil, the run calls `Check` again. If it says done, the step is
 `applied`, as before. If it still says not done, the step fails with `applied, but its check
 still says not done` (`phase` `verify` in a `StepError`), and `--resume` runs it again from its
-check. If the check returns an error, the step fails with that error. So "applied" means that
+check. If the check returns an error, the step fails with `applied, but checking it again failed` and that error, so the log says the change was sent. So "applied" means that
 the check sees the change, for every step, whatever its apply says: a provider that answers OK
 and does nothing no longer gets a green line.
 
