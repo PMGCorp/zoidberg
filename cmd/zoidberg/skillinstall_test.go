@@ -405,6 +405,16 @@ func TestToolVersionNote(t *testing.T) {
 		{"a replace block", "module x\n\nrequire " + mod + " v0.12.0\nreplace (\n\t" + mod + " => ../zoidberg\n)\n", "v0.14.0", ""},
 		{"a replace line is not the version", "module x\n\nrequire " + mod + " v0.14.0\nreplace " + mod + " v0.14.0 => ../zoidberg\n", "v0.14.0", ""},
 		{"a development build, tool after v0.13.0", "module x\n\nrequire " + mod + " v0.14.0\n", "(devel)", "cmd/zoidberg@v0.14.0 skill install --project"},
+		// A tool that has not moved to the new path yet: the skill of this command
+		// writes new-path imports, so say so and give the old path's command.
+		{"the old path, after v0.13.0", "module x\n\nrequire " + oldModulePath + " v0.20.0\n", "v0.22.0",
+			"imports zoidberg at its old path " + oldModulePath + " (v0.20.0)"},
+		{"the old path, the command to run", "module x\n\nrequire " + oldModulePath + " v0.20.0\n", "v0.22.0",
+			"go run " + oldModulePath + "/cmd/zoidberg@v0.20.0 skill install --project"},
+		{"the old path, v0.13.0 or older", "module x\n\nrequire " + oldModulePath + " v0.12.0\n", "v0.22.0", "has no `skill install`"},
+		{"the old path, in a require block", "module x\n\nrequire (\n\t" + oldModulePath + " v0.21.0\n)\n", "v0.22.0", "Move the tool first"},
+		{"the old path, replaced by a folder", "module x\n\nrequire " + oldModulePath + " v0.20.0\nreplace " + oldModulePath + " => ../zoidberg\n", "v0.22.0", ""},
+		{"the new path wins when both are there", "module x\n\nrequire " + mod + " v0.22.0\nrequire " + oldModulePath + " v0.20.0\n", "v0.22.0", ""},
 		{"a development build, tool at v0.12.0", "module x\n\nrequire " + mod + " v0.12.0\n", "(devel)", "no `skill install`"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
