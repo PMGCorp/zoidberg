@@ -17,7 +17,7 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.22.0
 
 **Breaking, no deprecation:** the module path is now `github.com/PMGCorp/zoidberg`; it was `github.com/TheLoomLabs/zoidberg`. The project moved to a new account, and a Go module's path is its address, so every tool that imports zoidberg must change its imports to move to this release. Nothing else changes: the code, the files and the command line are the same. This is decided by the maintainer and is not preceded by a deprecation, because the address itself changed.
 
