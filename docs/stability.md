@@ -39,7 +39,7 @@ Stable packages:
 Experimental packages:
 
 - `store`: where a tool keeps state, locks and the audit log. It is an interface a team could implement, and nobody outside this repository does yet, so what it should promise is not settled.
-- `s3store`: the S3 backing for shared state. What you rely on is the flags and the [targets file](reference/targets-file.md), which are promised below, not this package's Go names.
+- `s3store`: the S3 backing for shared state. What you rely on is the flags and the [targets file](reference/targets-file.md), and the import path `github.com/TheLoomLabs/zoidberg/s3store`, which a tool imports to turn it on: those stay. The Go names inside the package may change.
 - `skills`: the files of the zoidberg skill, embedded in the `zoidberg` command. What you rely on is `zoidberg skill install`, which is promised below, not this package's Go names.
 
 `examples/`, `cmd/` and `internal/` are not a Go API. `cmd/zoidberg` is a command, covered below.

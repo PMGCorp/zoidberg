@@ -46,17 +46,23 @@ fail=0
 for entry in "${broken[@]}"; do
   pkg=${entry%% *}
   change=${entry#* }
-  symbol=${change%%:*} # Name, Type.Method or Type.Field
-  doc=$(cd "$work/base" && go doc "./$pkg" "$symbol" 2>/dev/null || true)
+  symbol=${change%%:*}  # Name, Type.Method, Type.Field or (*Type).Method
+  symbol=${symbol//[()*]/} # a pointer method is (*Type).Method to apidiff and Type.Method to go doc and to people
+  if ! doc=$(cd "$work/base" && go doc "./$pkg" "$symbol" 2>&1); then
+    echo "api-compat: $pkg.$symbol: $change" >&2
+    echo "  Could not read the doc comment of $symbol at $base (go doc said: $doc), so the check cannot tell whether it was deprecated. Fix the check or its name for this symbol." >&2
+    fail=1
+    continue
+  fi
   named="$pkg.$symbol"
   if grep -q 'Deprecated:' <<<"$doc"; then
-    if grep -F '**Breaking:**' <<<"$unreleased" | grep -qF "$named"; then
+    if grep -E '^(- )?\*\*Breaking:\*\*' <<<"$unreleased" | grep -qwF "$named"; then
       echo "api-compat: $named: $change; it was deprecated in $base and docs/upgrading.md says it breaks: ok"
       continue
     fi
     echo "api-compat: $named: $change" >&2
     echo "  It was deprecated in $base. Say that this release removes it: add a line to the Unreleased section of docs/upgrading.md that starts **Breaking:** and names $named." >&2
-  elif grep -F '**Breaking, no deprecation:**' <<<"$unreleased" | grep -qF "$named"; then
+  elif grep -E '^(- )?\*\*Breaking, no deprecation:\*\*' <<<"$unreleased" | grep -qwF "$named"; then
     echo "api-compat: $named: $change; docs/upgrading.md says it breaks without deprecation: ok"
     continue
   else
