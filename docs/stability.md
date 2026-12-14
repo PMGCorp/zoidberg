@@ -44,7 +44,7 @@ Experimental packages:
 - `s3store`: the S3 backing for shared state. What you rely on is the flags and the [targets file](reference/targets-file.md), and the import path `github.com/TheLoomLabs/zoidberg/s3store`, which a tool imports to turn it on: those stay. The Go names inside the package may change.
 - `skills`: the files of the zoidberg skill, embedded in the `zoidberg` command. What you rely on is `zoidberg skill install`, which is promised below, not this package's Go names.
 
-A type from an experimental package that appears in a stable package's exported API is stable there: `store.Dir` is in the signature of `engine.Abandon` and in the fields `engine.Options.Dir` and `engine.Runner.Dir`, so changing `store.Dir` is checked, and breaks, as a change to `engine`. That is how the check works today. The parts of `store` that no stable signature mentions are free to change.
+A type from an experimental package that appears in a stable package's exported API is stable there: `store.Dir` is in the signature of `engine.Abandon` and in the fields `engine.Options.Dir` and `engine.Runner.Dir`, so changing it breaks `engine`. The check compares `engine`'s own declarations, so it sees a changed field or signature in `engine` but not a change inside `store.Dir` (a method added or removed); review holds that. The parts of `store` that no stable signature mentions are free to change.
 
 `examples/`, `cmd/` and `internal/` are not a Go API. `cmd/zoidberg` is a command, covered below.
 
@@ -117,7 +117,7 @@ A minor release comes at most every four weeks, so a team can pin a minor for a 
 section of [Upgrading](upgrading.md) at a time. A feature waits for the next minor; a fix does not,
 because a patch can come at any time.
 
-Between 2026-11-13 (v0.1.0) and 2026-12-11 (v0.21.0) there were 22 releases, seven of them in the nine days from v0.15.0 to v0.21.0. That
+Between 2026-11-13 (v0.1.0) and 2026-12-11 (v0.21.0) there were 22 tags, seven of them in the nine days from v0.15.0 to v0.21.0. That
 pace is what this page ends. A measurement of the exported API of each package against the release before it,
 since v0.6.0 found 8 incompatible changes in all, none since v0.10.0: so what filled [Upgrading](upgrading.md)
 was behaviour, and that is why the promise covers behaviour and files, not only names.
