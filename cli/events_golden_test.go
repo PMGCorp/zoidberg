@@ -11,8 +11,9 @@ import (
 )
 
 // The JSON events of one run, byte for byte, as `--output json` writes them
-// (docs/reference/json-events.md): every event kind a run of an action
-// writes, with its field names. A reader of these lines (jq, a CI job, a bot)
+// (docs/reference/json-events.md): the start, step-start, step and end events
+// of a run that has a skipped step, a gate and a failed step, with their field
+// names. (ask, credential and fleet events are not in this run.) A reader of these lines (jq, a CI job, a bot)
 // is promised that a field isn't removed, renamed or given a new meaning
 // while "v" is 1 (docs/stability.md). New fields and events are allowed, so
 // when one is added this file changes; when a line here loses or renames a
