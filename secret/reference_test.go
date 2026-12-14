@@ -3,7 +3,7 @@ package secret
 import (
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/internal/docrows"
+	"github.com/PMGCorp/zoidberg/internal/docrows"
 )
 
 // TestReferencesPage holds the table in docs/reference/secret-references.md

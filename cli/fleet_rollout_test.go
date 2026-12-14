@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // failTargets makes the step fail on the named targets.

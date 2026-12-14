@@ -6,7 +6,7 @@ listed newest first; to skip versions, go through each section between yours and
 To upgrade a tool, from its module:
 
 ```sh
-go get github.com/TheLoomLabs/zoidberg@latest   # or the version you're moving to
+go get github.com/PMGCorp/zoidberg@latest   # or the version you're moving to
 go mod tidy
 go run . docs > DOCS.md   # if the tool keeps generated docs
 go test ./...
@@ -18,6 +18,25 @@ listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
 ## Unreleased
+
+**Breaking, no deprecation:** the module path is now `github.com/PMGCorp/zoidberg`; it was `github.com/TheLoomLabs/zoidberg`. The project moved to a new account, and a Go module's path is its address, so every tool that imports zoidberg must change its imports to move to this release. Nothing else changes: the code, the files and the command line are the same. This is decided by the maintainer and is not preceded by a deprecation, because the address itself changed.
+
+To move a tool, in its module (the folder with its `go.mod`):
+
+```sh
+go mod edit -droprequire github.com/TheLoomLabs/zoidberg
+grep -rl --include='*.go' --include=.goreleaser.yaml 'github.com/TheLoomLabs/zoidberg' . |
+  xargs perl -pi -e 's#github.com/TheLoomLabs/zoidberg#github.com/PMGCorp/zoidberg#g'
+go get github.com/PMGCorp/zoidberg@latest
+gofmt -w .
+go mod tidy
+go run . docs > DOCS.md   # if the tool keeps generated docs
+go test ./...
+```
+
+`perl` does the rewrite the same way on macOS and Linux (`sed -i` differs between them); `gofmt -w .` puts the imports back in order. The `.goreleaser.yaml` that `zoidberg init` writes sets the tool's version through the old path too, so it is rewritten with the imports. A tool that has a `replace` line for zoidberg, or a copy of the old path in a workflow file or a script of its own, changes those by hand: `grep -rn TheLoomLabs .` finds what is left.
+
+Releases up to v0.21.1 stay where they are: they can still be installed and imported at the old path (`go install github.com/TheLoomLabs/zoidberg/cmd/zoidberg@v0.21.0`), and a tool that has not moved keeps building against them. v0.21.1 only adds a `Deprecated:` line to the old module's `go.mod`, so that `go get` and `go list -m -u` say where it went. To check the download or the attestation of one of those old releases, name the old repository: `gh attestation verify <file> --repo TheLoomLabs/zoidberg --signer-workflow TheLoomLabs/zoidberg/.github/workflows/release.yml`. Releases from v0.22.0 are at `PMGCorp/zoidberg`, as [Install](install.md) says. `zoidberg init` writes the new path, and `zoidberg skill install` is unchanged.
 
 **Changed:** [Stability](stability.md) says what zoidberg promises not to break before 1.0: the Go API of thirteen packages, the files and output a tool writes, and that a run an older release started resumes. `store` and `s3store` are experimental. A new CI job, `api-compat`, fails a change that breaks a stable package's API without the notice the page describes; a removal that the maintainer decided on is said here, on a line that starts `**Breaking:**` (or `**Breaking, no deprecation:**`) and names the symbol. Nothing breaks: no behaviour changed. The README no longer says the Go API can change between releases: before this release it had not changed incompatibly since v0.10.0.
 
@@ -338,7 +357,7 @@ and where each came from, and a fleet resume says when the inventory changed and
 parameter of one of those names is refused when the tool starts: rename the parameter.
 
 **New:** the state, locks and run history of a tool can live in an S3 bucket shared by a team (AWS S3, MinIO, Cloudflare
-R2). A tool turns it on by importing `github.com/TheLoomLabs/zoidberg/s3store` in its main package (only then does it
+R2). A tool turns it on by importing `github.com/PMGCorp/zoidberg/s3store` in its main package (only then does it
 download the AWS SDK) and the targets file names the bucket in a new `state` section: `{"state": {"s3": {"bucket": "...",
 "prefix": "...", "region": "...", "endpoint": "...", "path_style": true}}}`. Credentials come from the AWS SDK's chain, not
 the file. Without `state`, or with `--state-dir`, nothing changes. The lock is a lease that its holder renews and stops
@@ -482,7 +501,7 @@ step := &sqlstep.Step{CheckQuery: sqlstep.Query{SQL: "..."}, Exec: db}
 ```
 
 Rename `sqlexec.Executor`, `sqlexec.Fake` and `sqlexec.Call` (which a `Fake`'s `Func` takes) the same way, import
-`github.com/TheLoomLabs/zoidberg/sqlstep` where you imported `sqlexec`, and run `go mod tidy`:
+`github.com/PMGCorp/zoidberg/sqlstep` where you imported `sqlexec`, and run `go mod tidy`:
 `github.com/jackc/pgx/v5` leaves your `go.mod`. A tool that also uses PostgreSQL keeps `sqlexec`
 for its `Open`, `Ident`, `Literal`, `Role`, `Grant` and `ScramSHA256`.
 

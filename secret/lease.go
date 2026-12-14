@@ -11,8 +11,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/TheLoomLabs/zoidberg/internal/cred"
-	"github.com/TheLoomLabs/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/internal/cred"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 // A vault-lease: reference names a field of a credential that Vault makes for

@@ -32,7 +32,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/TheLoomLabs/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 // Resolver turns a reference into the secret it names.

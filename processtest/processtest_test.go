@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/processtest"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/processtest"
 )
 
 // recorder is a test that records what a failing assertion says, so a test can

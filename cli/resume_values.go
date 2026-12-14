@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/printable"
 )
 
 // otherValuesHint says, for a --resume that found no run with these values, that the
@@ -81,4 +81,4 @@ func otherValuesHint(ctx context.Context, g *globals, path []string, tgt *target
 }
 
 // noCheckLink is where a person reads what a step's check is for.
-const noCheckLink = "https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/linting.md#no-check"
+const noCheckLink = "https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/linting.md#no-check"

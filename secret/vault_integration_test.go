@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/internal/vaulttest"
+	"github.com/PMGCorp/zoidberg/internal/vaulttest"
 )
 
 // TestVaultReal reads from a Vault dev server with the real vault CLI: KV

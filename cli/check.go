@@ -12,10 +12,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/store"
 
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/printable"
 )
 
 // checkItem is one action and its path, such as "site release deploy".

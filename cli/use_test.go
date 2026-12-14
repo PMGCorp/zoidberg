@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 // composeTool is the action db cluster failover, made of its own steps and the

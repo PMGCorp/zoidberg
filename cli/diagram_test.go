@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 var entity = regexp.MustCompile(`#[0-9]+;`)

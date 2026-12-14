@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/printable"
 )
 
 // EventVersion is the version of the Event schema. It changes only when a

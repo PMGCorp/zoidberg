@@ -10,8 +10,8 @@ import (
 	"os/user"
 	"strings"
 
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
-	"github.com/TheLoomLabs/zoidberg/internal/who"
+	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/who"
 )
 
 // Manual is a step a person does by hand. The run prints Instruction and

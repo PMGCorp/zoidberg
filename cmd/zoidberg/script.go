@@ -13,7 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/cli"
 )
 
 // Limits on a script: a hand-written one is far below both.

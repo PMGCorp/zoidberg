@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	whoami "github.com/TheLoomLabs/zoidberg/internal/who"
+	"github.com/PMGCorp/zoidberg/engine"
+	whoami "github.com/PMGCorp/zoidberg/internal/who"
 )
 
 // parkTool is `s r soak`: before, a wait of a day, after.

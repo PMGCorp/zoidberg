@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 func names(ss []Step) []string {

@@ -60,8 +60,8 @@ run_cmds() {
       # Not in the document: the tool's library is this checkout, so that what a change
       # makes `new` write is built against the change. It comes before tidy, which would
       # otherwise take the latest release.
-      echo "+ go mod edit -replace github.com/TheLoomLabs/zoidberg=$REPO   (not in the document: the tool is built against this checkout)"
-      go mod edit -replace "github.com/TheLoomLabs/zoidberg=$REPO"
+      echo "+ go mod edit -replace github.com/PMGCorp/zoidberg=$REPO   (not in the document: the tool is built against this checkout)"
+      go mod edit -replace "github.com/PMGCorp/zoidberg=$REPO"
     fi
     set +e
     eval "$cmd" </dev/null > "$OUT.one" 2>&1
@@ -106,7 +106,7 @@ release)
   doc_run docs/install.md linux-download
   cmp "$curled"/zoidberg_*_linux_amd64.tar.gz "$ghdir"/zoidberg_*_linux_amd64.tar.gz || fail "curl and gh downloaded different archives"
   onpath /usr/local/bin/zoidberg
-  latest=$(gh release view --repo TheLoomLabs/zoidberg --json tagName --jq .tagName)
+  latest=$(gh release view --repo PMGCorp/zoidberg --json tagName --jq .tagName)
   zoidberg --version | grep -qF "${latest#v}" || fail "zoidberg --version doesn't say the latest release, $latest"
   ;;
 

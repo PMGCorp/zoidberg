@@ -1,6 +1,6 @@
 package sqlexec
 
-import "github.com/TheLoomLabs/zoidberg/sqlstep"
+import "github.com/PMGCorp/zoidberg/sqlstep"
 
 // The step types moved to sqlstep, so that MySQL and SQL Server processes
 // don't compile the PostgreSQL driver; the names here are the same types, so

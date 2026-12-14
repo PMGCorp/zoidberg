@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/processtest"
-	"github.com/TheLoomLabs/zoidberg/shell"
-	"github.com/TheLoomLabs/zoidberg/sshexec"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/processtest"
+	"github.com/PMGCorp/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/sshexec"
 )
 
 // cluster is a Kubernetes cluster and its node as the test's fake kubectl and

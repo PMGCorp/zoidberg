@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // dueTool has an action that parks for a day, one that parks on a check, one that

@@ -39,10 +39,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/spf13/cobra"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/secret"
-	"github.com/TheLoomLabs/zoidberg/sqlexec"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/sqlexec"
 )
 
 const (

@@ -135,7 +135,7 @@ server that speaks its API, such as MinIO or Cloudflare R2). Then, across machin
 ### Turn it on
 
 The store is opt-in, so that tools that don't use it don't carry the AWS SDK: add
-`import _ "github.com/TheLoomLabs/zoidberg/s3store"` to the tool's main package, for its effect only.
+`import _ "github.com/PMGCorp/zoidberg/s3store"` to the tool's main package, for its effect only.
 
 The team's targets file says where the bucket is. It is shared with the team already, so keep
 it in the repository; it holds no credential.

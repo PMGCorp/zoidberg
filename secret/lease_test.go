@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/internal/cred"
-	"github.com/TheLoomLabs/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/internal/cred"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 func TestParseLease(t *testing.T) {

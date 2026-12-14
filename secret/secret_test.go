@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 func TestIsRef(t *testing.T) {

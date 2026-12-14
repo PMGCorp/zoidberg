@@ -18,7 +18,7 @@ func TestInitWritesRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg := read(t, dir, ".goreleaser.yaml"); !strings.Contains(cfg, `binary: "ops" #`) ||
-		!strings.Contains(cfg, "-X github.com/TheLoomLabs/zoidberg/cli.Version={{ if .IsSnapshot }}") {
+		!strings.Contains(cfg, "-X github.com/PMGCorp/zoidberg/cli.Version={{ if .IsSnapshot }}") {
 		t.Errorf(".goreleaser.yaml:\n%s", cfg)
 	}
 	if wf := read(t, dir, ".github/workflows/ci.yml"); !strings.Contains(wf, "args: check") || strings.Contains(wf, "release --clean") || !strings.Contains(wf, "- run: go run . lint\n") {
@@ -276,7 +276,7 @@ func TestPrivateAccessStep(t *testing.T) {
 			"https://github.com/acme-consulting/other/info/refs?service=git-upload-pack": auth,
 			"https://github.com/acme-consulting/steps-other":                             "",
 			"https://github.com/acme-consulting/third":                                   "",
-			"https://github.com/TheLoomLabs/zoidberg":                                    "",
+			"https://github.com/PMGCorp/zoidberg":                                        "",
 		} {
 			if got := gitOut("config", "--get-urlmatch", "http.extraheader", url); got != want {
 				t.Errorf("%s: git sends %q to %s, want %q", name, got, url, want)
@@ -470,7 +470,7 @@ func TestReleaseTemplatesUseModulePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(src), "TheLoomLabs") {
+	if strings.Contains(string(src), "PMGCorp") {
 		t.Error("release.go names zoidberg's repository itself; use modulePath")
 	}
 }

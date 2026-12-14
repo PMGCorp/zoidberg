@@ -384,7 +384,7 @@ func TestToolVersionNote(t *testing.T) {
 		}
 		return toolVersionNote(dir, own)
 	}
-	const mod = "github.com/TheLoomLabs/zoidberg"
+	const mod = "github.com/PMGCorp/zoidberg"
 	for _, c := range []struct {
 		name, gomod, own, want string // want is "" for no note, else a substring
 	}{

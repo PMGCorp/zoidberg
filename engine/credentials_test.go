@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/internal/cred"
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/internal/cred"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // vault is a service that makes credentials and revokes them, as the steps

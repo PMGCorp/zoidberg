@@ -17,7 +17,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
-	"github.com/TheLoomLabs/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/secret"
 )
 
 // config is a tool's targets file, JSON such as:

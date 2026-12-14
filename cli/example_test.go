@@ -3,9 +3,9 @@ package cli_test
 import (
 	"os"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/files"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/files"
 )
 
 // A tool is a list of systems, each with resources, each with actions: `site web content publish`

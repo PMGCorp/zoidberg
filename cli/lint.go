@@ -11,8 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/printable"
 )
 
 // The rules lint checks that are about an action as a whole, not about one of
@@ -41,7 +41,7 @@ func isStubStep(s engine.Step) bool {
 }
 
 // lintGuide is where each rule is explained; its anchor is the rule's name.
-const lintGuide = "https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/linting.md"
+const lintGuide = "https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/linting.md"
 
 // A LintIgnore silences one finding of lint, for one action, in the code that
 // the finding is about, with the reason it is fine there: a step that is safe

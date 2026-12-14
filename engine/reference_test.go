@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/internal/docrows"
+	"github.com/PMGCorp/zoidberg/internal/docrows"
 )
 
 // TestAuditLogPage holds docs/reference/audit-log.md to the type a line of the

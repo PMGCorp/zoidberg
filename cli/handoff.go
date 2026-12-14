@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/secret"
 )
 
 // localStateNote is said while a step waits for a person and the state is a

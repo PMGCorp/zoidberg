@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // A Use is an action that other actions are made of: a tool declares it once,

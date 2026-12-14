@@ -16,11 +16,11 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/cli"
 )
 
 const (
-	modulePath = "github.com/TheLoomLabs/zoidberg"
+	modulePath = "github.com/PMGCorp/zoidberg"
 	// goVersion is the go line of zoidberg's own go.mod, the oldest Go a new
 	// project can build with (docs/install.md#go-versions). A test keeps the two
 	// the same.

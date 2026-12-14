@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/printable"
 )
 
 // writeRecord writes r as a Markdown change record, to paste into a ticket,

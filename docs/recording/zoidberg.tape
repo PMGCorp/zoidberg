@@ -23,7 +23,7 @@ Type "cd $(mktemp -d)"
 Enter
 Type "zoidberg init ops >/dev/null && cd ops"
 Enter
-Type "go mod edit -replace github.com/TheLoomLabs/zoidberg=$ZB_SRC && go mod tidy"
+Type "go mod edit -replace github.com/PMGCorp/zoidberg=$ZB_SRC && go mod tidy"
 Enter
 Wait@120s /\$$/
 Type "cp $ZB_SRC/docs/recording/runbook.sh ."

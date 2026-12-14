@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 // clockStep is a step that takes as long as *d, on the test's clock.

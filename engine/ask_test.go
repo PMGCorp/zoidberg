@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // runner returns a Runner with state and audit files in a temp dir.

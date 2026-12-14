@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 var t0 = time.Date(2026, 12, 10, 3, 0, 0, 0, time.UTC)

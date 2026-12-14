@@ -14,7 +14,7 @@ import (
 
 	"encoding/json/v2"
 
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // rules say who may change things on a target, in the targets file:

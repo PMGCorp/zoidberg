@@ -9,7 +9,7 @@ import (
 
 	mssql "github.com/microsoft/go-mssqldb"
 
-	"github.com/TheLoomLabs/zoidberg/sqlstep"
+	"github.com/PMGCorp/zoidberg/sqlstep"
 )
 
 // DB plugs into sqlstep's steps.

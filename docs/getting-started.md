@@ -61,10 +61,10 @@ Replace everything in `app_backup_run_action.go` with this. It makes a `backups`
 package main
 
 import (
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/files"
-	"github.com/TheLoomLabs/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/files"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 // zoidberg:action app backup run

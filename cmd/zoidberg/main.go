@@ -1,5 +1,5 @@
 // Command zoidberg makes a new tool, adds actions to it and sets up its releases.
-// The guide is https://github.com/TheLoomLabs/zoidberg/blob/main/docs/getting-started.md.
+// The guide is https://github.com/PMGCorp/zoidberg/blob/main/docs/getting-started.md.
 // In short:
 //
 //	zoidberg init ops                # create the ops project in ./ops

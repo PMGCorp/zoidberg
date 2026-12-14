@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/internal/docrows"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/docrows"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )

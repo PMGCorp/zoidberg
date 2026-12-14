@@ -9,7 +9,7 @@ You need Go 1.27 or later, the version in zoidberg's `go.mod` ([Go versions](#go
 
 <!-- stranger: go-install -->
 ```sh
-go install github.com/TheLoomLabs/zoidberg/cmd/zoidberg@latest
+go install github.com/PMGCorp/zoidberg/cmd/zoidberg@latest
 ```
 
 ## Without Go
@@ -24,13 +24,13 @@ Each release has an archive for each system, `zoidberg_<version>_<os>_<arch>.tar
 and `LICENSE`.
 
 Download the archive for your system and `checksums.txt` from the [latest
-release](https://github.com/TheLoomLabs/zoidberg/releases/latest). On Linux, `curl` needs no account (this
+release](https://github.com/PMGCorp/zoidberg/releases/latest). On Linux, `curl` needs no account (this
 finds the archive for your machine in `checksums.txt`):
 
 <!-- stranger: linux-curl -->
 ```sh
 arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-base=https://github.com/TheLoomLabs/zoidberg/releases/latest/download
+base=https://github.com/PMGCorp/zoidberg/releases/latest/download
 curl -fsSLO $base/checksums.txt
 archive=$(grep -o "zoidberg_[0-9.]*_linux_${arch}\.tar\.gz\$" checksums.txt)
 curl -fsSLO $base/$archive
@@ -40,14 +40,14 @@ Or with the GitHub CLI, which needs `gh auth login` first even for a public repo
 macOS on Apple silicon:
 
 ```sh
-gh release download --repo TheLoomLabs/zoidberg --pattern '*_darwin_arm64.tar.gz' --pattern checksums.txt
+gh release download --repo PMGCorp/zoidberg --pattern '*_darwin_arm64.tar.gz' --pattern checksums.txt
 ```
 
 and for Linux on amd64 (`*_linux_arm64.tar.gz` for arm64):
 
 <!-- stranger: linux-download -->
 ```sh
-gh release download --repo TheLoomLabs/zoidberg --pattern '*_linux_amd64.tar.gz' --pattern checksums.txt
+gh release download --repo PMGCorp/zoidberg --pattern '*_linux_amd64.tar.gz' --pattern checksums.txt
 ```
 
 Then, in the folder you downloaded to, check the archive against `checksums.txt`, unpack it, and
@@ -75,8 +75,8 @@ repository's release workflow built, verify its build provenance with the GitHub
 v0.11.0 carry it):
 
 ```sh
-gh attestation verify zoidberg_*_darwin_arm64.tar.gz --repo TheLoomLabs/zoidberg \
-  --signer-workflow TheLoomLabs/zoidberg/.github/workflows/release.yml
+gh attestation verify zoidberg_*_darwin_arm64.tar.gz --repo PMGCorp/zoidberg \
+  --signer-workflow PMGCorp/zoidberg/.github/workflows/release.yml
 ```
 
 `gh attestation` needs GitHub CLI 2.49.0 or later (`gh --version`). The `gh` that a Linux distribution packages is
@@ -85,8 +85,8 @@ often older (Ubuntu 24.04 has 2.45.0, which stops with `unknown command "attesta
 
 <!-- stranger: linux-attest -->
 ```sh
-gh attestation verify zoidberg_*_linux_*.tar.gz --repo TheLoomLabs/zoidberg \
-  --signer-workflow TheLoomLabs/zoidberg/.github/workflows/release.yml
+gh attestation verify zoidberg_*_linux_*.tar.gz --repo PMGCorp/zoidberg \
+  --signer-workflow PMGCorp/zoidberg/.github/workflows/release.yml
 ```
 
 `gh attestation verify` needs the GitHub CLI to be signed in, even for a public repository: run `gh auth login` first,

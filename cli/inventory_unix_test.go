@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/internal/testchild"
+	"github.com/PMGCorp/zoidberg/internal/testchild"
 )
 
 // A signal while the inventory command runs stops it and what it started, as its

@@ -22,12 +22,12 @@ import (
 
 	"encoding/json/v2"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/internal/versitytest"
-	"github.com/TheLoomLabs/zoidberg/internal/who"
-	"github.com/TheLoomLabs/zoidberg/s3store"
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/versitytest"
+	"github.com/PMGCorp/zoidberg/internal/who"
+	"github.com/PMGCorp/zoidberg/s3store"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // step counts what is done to it, and can be told to hang or fail.

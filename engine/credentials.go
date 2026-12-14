@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/internal/cred"
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
-	"github.com/TheLoomLabs/zoidberg/internal/redact"
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/internal/cred"
+	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/redact"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // credNote is what the state says of a credential made for the run: its ID,

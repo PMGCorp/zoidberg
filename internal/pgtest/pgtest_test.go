@@ -16,7 +16,7 @@ import (
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 
-	"github.com/TheLoomLabs/zoidberg/internal/testchild"
+	"github.com/PMGCorp/zoidberg/internal/testchild"
 )
 
 func TestFetchFailed(t *testing.T) {

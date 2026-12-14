@@ -23,10 +23,10 @@ import (
 
 	"encoding/json/v2"
 
-	"github.com/TheLoomLabs/zoidberg/internal/versitytest"
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/internal/versitytest"
+	"github.com/PMGCorp/zoidberg/store"
 
-	"github.com/TheLoomLabs/zoidberg/internal/testchild"
+	"github.com/PMGCorp/zoidberg/internal/testchild"
 )
 
 const (

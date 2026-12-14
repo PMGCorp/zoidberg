@@ -6,7 +6,7 @@
 
 package main
 
-import "github.com/TheLoomLabs/zoidberg/cli"
+import "github.com/PMGCorp/zoidberg/cli"
 
 func systems() []cli.System {
 	return []cli.System{

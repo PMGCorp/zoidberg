@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 // cleanHistory makes, under a new state directory, 10 runs of s r a that

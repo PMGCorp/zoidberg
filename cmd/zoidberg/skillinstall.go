@@ -17,8 +17,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/TheLoomLabs/zoidberg/internal/shellquote"
-	"github.com/TheLoomLabs/zoidberg/skills"
+	"github.com/PMGCorp/zoidberg/internal/shellquote"
+	"github.com/PMGCorp/zoidberg/skills"
 )
 
 // markerFile is written into every folder `skill install` makes. A folder

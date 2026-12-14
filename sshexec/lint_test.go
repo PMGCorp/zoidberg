@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 func TestLint(t *testing.T) {

@@ -7,13 +7,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/processtest"
-	"github.com/TheLoomLabs/zoidberg/secret"
-	"github.com/TheLoomLabs/zoidberg/sqlexec"
-	"github.com/TheLoomLabs/zoidberg/sqlstep"
-	"github.com/TheLoomLabs/zoidberg/sshexec"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/processtest"
+	"github.com/PMGCorp/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/sqlexec"
+	"github.com/PMGCorp/zoidberg/sqlstep"
+	"github.com/PMGCorp/zoidberg/sshexec"
 )
 
 const password = "pg-failover-0123456789abcdef"

@@ -3,7 +3,7 @@
 You need Go 1.27 or later and a Unix-like OS (Linux or macOS).
 
 ```sh
-git clone https://github.com/TheLoomLabs/zoidberg.git
+git clone https://github.com/PMGCorp/zoidberg.git
 cd zoidberg
 ```
 

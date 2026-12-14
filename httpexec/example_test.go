@@ -3,8 +3,8 @@ package httpexec_test
 import (
 	"net/http"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/httpexec"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/httpexec"
 )
 
 // A step that creates a DNS record through an API unless it already exists.

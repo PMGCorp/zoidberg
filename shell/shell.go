@@ -18,10 +18,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/internal/limit"
-	"github.com/TheLoomLabs/zoidberg/internal/redact"
-	"github.com/TheLoomLabs/zoidberg/internal/shellquote"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/limit"
+	"github.com/PMGCorp/zoidberg/internal/redact"
+	"github.com/PMGCorp/zoidberg/internal/shellquote"
 )
 
 // Executor runs one command and returns its output.

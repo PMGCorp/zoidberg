@@ -12,14 +12,14 @@ import (
 	"os"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/httpexec"
-	"github.com/TheLoomLabs/zoidberg/mssqlexec"
-	"github.com/TheLoomLabs/zoidberg/mysqlexec"
-	"github.com/TheLoomLabs/zoidberg/shell"
-	"github.com/TheLoomLabs/zoidberg/sqlexec"
-	"github.com/TheLoomLabs/zoidberg/sqlstep"
-	"github.com/TheLoomLabs/zoidberg/sshexec"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/httpexec"
+	"github.com/PMGCorp/zoidberg/mssqlexec"
+	"github.com/PMGCorp/zoidberg/mysqlexec"
+	"github.com/PMGCorp/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/sqlexec"
+	"github.com/PMGCorp/zoidberg/sqlstep"
+	"github.com/PMGCorp/zoidberg/sshexec"
 )
 
 // The steps below show each executor. The guide quotes them and the tests

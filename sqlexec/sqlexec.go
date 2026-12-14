@@ -33,7 +33,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/TheLoomLabs/zoidberg/sqlstep"
+	"github.com/PMGCorp/zoidberg/sqlstep"
 )
 
 // The types below have no PostgreSQL in them: they are the steps and the fake

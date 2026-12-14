@@ -33,7 +33,7 @@ func Open(ctx context.Context, kind string, settings []byte, who string) (Store,
 	open := openers[kind]
 	mu.Unlock()
 	if open == nil {
-		return nil, fmt.Errorf("the targets file keeps state in %q, which this tool wasn't built with: its main package must import github.com/TheLoomLabs/zoidberg/%sstore (as _ \"...\"), then it is built in", kind, kind)
+		return nil, fmt.Errorf("the targets file keeps state in %q, which this tool wasn't built with: its main package must import github.com/PMGCorp/zoidberg/%sstore (as _ \"...\"), then it is built in", kind, kind)
 	}
 	return open(ctx, settings, who)
 }
