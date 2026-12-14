@@ -38,7 +38,7 @@ go test ./...
 
 Releases up to v0.21.1 stay where they are: they can still be installed and imported at the old path (`go install github.com/TheLoomLabs/zoidberg/cmd/zoidberg@v0.21.0`), and a tool that has not moved keeps building against them. v0.21.1 only adds a `Deprecated:` line to the old module's `go.mod`, so that `go get` and `go list -m -u` say where it went. It is tagged in the repository at its new home, so a release built from it is signed there: check it with `--repo PMGCorp/zoidberg`.
 
-To check the download or the attestation of v0.21.0 or an earlier release, name the old repository: `gh attestation verify <file> --repo TheLoomLabs/zoidberg --signer-workflow TheLoomLabs/zoidberg/.github/workflows/release.yml`.
+To check the download or the attestation of v0.21.0 or an earlier release, name the old account: `gh attestation verify <file> --owner TheLoomLabs --signer-workflow TheLoomLabs/zoidberg/.github/workflows/release.yml`. `--repo TheLoomLabs/zoidberg` does not work for them: GitHub now takes that name to be the moved repository.
 
 Releases from v0.22.0 are at `PMGCorp/zoidberg`, as [Install](install.md) says. `zoidberg init` writes the new path. `zoidberg skill install` still works the same, and in a tool that has not moved yet it says so, because the skill it installs writes imports at the new path.
 
