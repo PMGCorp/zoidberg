@@ -1,3 +1,4 @@
+// Deprecated: moved to github.com/PMGCorp/zoidberg
 module github.com/TheLoomLabs/zoidberg
 
 go 1.27.4
