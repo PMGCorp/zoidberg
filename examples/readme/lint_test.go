@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/cli"
 )
 
 // The example is written right: lint, which a team puts in CI, finds nothing,

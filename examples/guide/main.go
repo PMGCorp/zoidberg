@@ -19,10 +19,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/files"
-	"github.com/TheLoomLabs/zoidberg/script"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/files"
+	"github.com/PMGCorp/zoidberg/script"
 )
 
 // stepsDir holds the scripts, relative to the working directory.

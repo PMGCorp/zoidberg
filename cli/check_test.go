@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 // brokenStep's check fails, as a host that is down does.

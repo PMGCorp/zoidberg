@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/internal/ptytest"
+	"github.com/PMGCorp/zoidberg/internal/ptytest"
 )
 
 const orders = `# Restore the orders database

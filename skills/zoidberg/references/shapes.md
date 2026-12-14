@@ -2,7 +2,7 @@
 
 Each block is code from this repository's examples and docs, so it compiles and its fields are real.
 Change names and values, not the shape. In your tool the packages are under
-`github.com/TheLoomLabs/zoidberg/`.
+`github.com/PMGCorp/zoidberg/`.
 
 ## A file or folder: `files`
 

@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/files"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/files"
 )
 
 func Example() {

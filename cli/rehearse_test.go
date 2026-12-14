@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // rehTool is a small system the rehearsal acts on. Each flag is a thing in it,

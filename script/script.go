@@ -55,12 +55,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/internal/limit"
-	"github.com/TheLoomLabs/zoidberg/internal/redact"
-	"github.com/TheLoomLabs/zoidberg/internal/shellquote"
-	"github.com/TheLoomLabs/zoidberg/secret"
-	"github.com/TheLoomLabs/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/limit"
+	"github.com/PMGCorp/zoidberg/internal/redact"
+	"github.com/PMGCorp/zoidberg/internal/shellquote"
+	"github.com/PMGCorp/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 // Step is an engine.Step that runs a script for its check and apply.

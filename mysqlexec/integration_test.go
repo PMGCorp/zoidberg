@@ -17,9 +17,9 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/internal/mytest"
-	"github.com/TheLoomLabs/zoidberg/sqlstep"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/mytest"
+	"github.com/PMGCorp/zoidberg/sqlstep"
 )
 
 // startMySQL starts a throwaway server and returns its port and an open DB

@@ -11,7 +11,7 @@ package main
 import (
 	"os"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/cli"
 )
 
 const name = "nodeupgrade"

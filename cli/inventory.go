@@ -15,9 +15,9 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
-	"github.com/TheLoomLabs/zoidberg/internal/limit"
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
-	"github.com/TheLoomLabs/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/internal/limit"
+	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 // An inventory is a command the team owns whose output lists targets, so a

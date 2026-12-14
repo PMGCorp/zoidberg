@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/processtest"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/processtest"
 )
 
 // siteAction is the notes action called name, working in a new temporary

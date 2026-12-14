@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 // setClock makes the tool's clock say at, and the user's time zone zone.

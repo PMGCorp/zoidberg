@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // unlockStore is the local store whose Dirs can be unlocked, as a shared

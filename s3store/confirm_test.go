@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/cli"
 )
 
 const confirmTargets = `{"prod": {"rules": {"confirm": [{"actions": ["s r promote"], "users": ["alice", "bob"], "other": true}]}}}`

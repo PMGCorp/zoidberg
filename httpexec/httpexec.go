@@ -38,9 +38,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/internal/redact"
-	"github.com/TheLoomLabs/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/redact"
+	"github.com/PMGCorp/zoidberg/secret"
 )
 
 // Executor sends a request. *http.Client is one.

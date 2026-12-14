@@ -12,7 +12,7 @@ release. Every Go snippet below is code from that example or from the zoidberg s
 test checks that it still is. The commands' output is what the tool printed.
 
 The snippets leave out `package` and `import` lines. The packages they use are all under
-`github.com/TheLoomLabs/zoidberg/`: `cli`, `engine`, `files` and `script` here, and the others where a page uses them.
+`github.com/PMGCorp/zoidberg/`: `cli`, `engine`, `files` and `script` here, and the others where a page uses them.
 
 ## Steps: check, then apply
 
@@ -212,7 +212,7 @@ The rest of this page goes through each part; [Parameters and passing
 data](parameters-and-data.md), [Manual steps and gates](manual-steps.md), [Timeouts and
 retries](timeouts-and-retries.md), [Script steps](script-steps.md), [Secrets](secrets.md) and the
 [executors](executors.md) have their own pages. First, see it run. To follow along, clone zoidberg (`git clone
-https://github.com/TheLoomLabs/zoidberg.git && cd zoidberg`); the examples are in its `examples` folder. These commands run from the
+https://github.com/PMGCorp/zoidberg.git && cd zoidberg`); the examples are in its `examples` folder. These commands run from the
 repository root of that clone; the example works in `${TMPDIR:-/tmp}/zoidberg-guide`. A dry run calls only the
 checks:
 

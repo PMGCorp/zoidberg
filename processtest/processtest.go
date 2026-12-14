@@ -43,8 +43,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 // A Tool is one action, run in a temporary state directory.

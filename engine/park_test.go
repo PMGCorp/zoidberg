@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // parkRig runs steps over one state and audit log, on a clock the test moves.

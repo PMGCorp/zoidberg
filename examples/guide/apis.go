@@ -9,9 +9,9 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/httpexec"
-	"github.com/TheLoomLabs/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/httpexec"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 // The steps below show APIs that list in pages, and databases without a

@@ -7,12 +7,12 @@ code is the process and its documentation. Each action is a list of steps that c
 change anything, so a run is safe to repeat, can continue where a failed run stopped, and leaves
 a record.
 
-![A terminal recording: a short bash runbook is shown with cat (its lbctl and deployctl commands are stand-ins for your own load balancer and deploy tool), zoidberg new turns it into an action with --from, a dry run lists the steps, a real run stops at a step that cannot finish yet and the error names the script's line, the cause is fixed and --resume skips the steps already done, and runs lists the record.](https://raw.githubusercontent.com/TheLoomLabs/zoidberg/main/docs/recording/zoidberg.gif)
+![A terminal recording: a short bash runbook is shown with cat (its lbctl and deployctl commands are stand-ins for your own load balancer and deploy tool), zoidberg new turns it into an action with --from, a dry run lists the steps, a real run stops at a step that cannot finish yet and the error names the script's line, the cause is fixed and --resume skips the steps already done, and runs lists the record.](https://raw.githubusercontent.com/PMGCorp/zoidberg/main/docs/recording/zoidberg.gif)
 
 A tool is a small Go program that you own and build: `zoidberg init` writes the project, `zoidberg new` adds an
 action as a Go file, and the steps are Go you write or edit. You don't have to start from nothing: a [shell
-script](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/from-a-script.md) or a
-[runbook](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/from-a-runbook.md) you already have becomes an action.
+script](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/from-a-script.md) or a
+[runbook](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/from-a-runbook.md) you already have becomes an action.
 
 The idea comes from Maximos Nikiforakis's post
 [Process as Code](https://maximosnikiforakis.gr/posts/process-as-code.html).
@@ -63,40 +63,40 @@ applied     publish
 
 Run it again and every check says done, so nothing happens. Every run is recorded: who started
 it, the reason if one was given with `--reason`, and each step's result. A test runs this code
-([`examples/readme/site.go`](https://github.com/TheLoomLabs/zoidberg/blob/main/examples/readme/site.go)) and holds the output above to it; [Try the
-demo](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/try-the-demo.md) runs a finished tool you can try yourself.
+([`examples/readme/site.go`](https://github.com/PMGCorp/zoidberg/blob/main/examples/readme/site.go)) and holds the output above to it; [Try the
+demo](https://github.com/PMGCorp/zoidberg/blob/main/docs/try-the-demo.md) runs a finished tool you can try yourself.
 
 ## What you get
 
 - **Safe to repeat.** A step whose check says it is done is skipped. [Writing
-  actions](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/writing-actions.md)
+  actions](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/writing-actions.md)
 - **Resume, locks and history.** A failed run continues where it stopped, a second run of the
   same action is refused while one is going, and `runs` lists who did what. [Run
-  history](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/run-history.md)
+  history](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/run-history.md)
 - **Manual steps.** Start from a runbook as a list of questions to a person, and automate it one
   step at a time. [Manual
-  steps](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/manual-steps.md)
+  steps](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/manual-steps.md)
 - **Named environments.** One file says what `staging` and `prod` mean, keeps secrets as references, and can ask a
-  question, ask for a reason or call a webhook before a run. [Targets](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/targets.md)
+  question, ask for a reason or call a webhook before a run. [Targets](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/targets.md)
 - **Approvals and maintenance windows.** A change can wait for a plan someone else approved, for a maintenance
   window, and for a person from the right group. [Safe production
-  changes](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/safe-production-changes.md)
+  changes](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/safe-production-changes.md)
 - **Working as a team.** A team keeps run state, locks and history in one shared bucket. [Working in a
-  team](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/teams.md)
+  team](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/teams.md)
 - **Many hosts at once.** One action on forty hosts, a few of them first and a limit on how many may fail. [Fleets and
-  inventories](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/fleets-and-inventories.md)
+  inventories](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/fleets-and-inventories.md)
 - **Undo.** Each step can say how to undo it. [Undoing a
-  run](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/rollback.md)
+  run](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/rollback.md)
 - **Actions that use actions.** One action can run another as part of itself: one plan, one resume, one history.
-  [Composing processes](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/composing-processes.md)
+  [Composing processes](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/composing-processes.md)
 - **Steps for what you run.** Shell commands, scripts you have, SQL, HTTP and SSH. [The
-  executors](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/executors.md)
+  executors](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/executors.md)
 - **Checks for CI and cron.** `check` exits non-zero when a system has moved away from what the process leaves.
-  [CI, cron and bots](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/ci-cron-and-bots.md)
+  [CI, cron and bots](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/ci-cron-and-bots.md)
 - **Tests and a printed runbook.** Run an action in a Go test with no real system, and print the process as a
-  runbook. [Testing](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/testing.md)
+  runbook. [Testing](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/testing.md)
 
-The [guides](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/README.md#guides) have the rest.
+The [guides](https://github.com/PMGCorp/zoidberg/blob/main/docs/README.md#guides) have the rest.
 
 ## Why not Terraform, Ansible or a script?
 
@@ -104,7 +104,7 @@ They are good at other work, and zoidberg works with them. Terraform converges i
 Ansible configures many machines, Rundeck and Temporal run shared jobs and long workflows. zoidberg
 is for the procedure that crosses systems, asks a person, runs a few times a year from a terminal, and
 must be safe to repeat and leave a record. [How zoidberg
-compares](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/comparison.md) says where each is
+compares](https://github.com/PMGCorp/zoidberg/blob/main/docs/comparison.md) says where each is
 better.
 
 ## Install
@@ -112,11 +112,11 @@ better.
 zoidberg runs on Linux and macOS, on amd64 and arm64. With Go 1.27 or later ([Go versions](docs/install.md#go-versions)):
 
 ```sh
-go install github.com/TheLoomLabs/zoidberg/cmd/zoidberg@latest
+go install github.com/PMGCorp/zoidberg/cmd/zoidberg@latest
 ```
 
 Without Go, download the archive for your system from the Releases page and check it against
-`checksums.txt`; the [install page](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/install.md)
+`checksums.txt`; the [install page](https://github.com/PMGCorp/zoidberg/blob/main/docs/install.md)
 has the commands for macOS and Linux. `go install` puts `zoidberg` in `$(go env GOPATH)/bin`; if the
 shell can't find it, add that folder to your `PATH`.
 
@@ -137,25 +137,25 @@ zoidberg new app backup run
 Already have the process as a shell script? Start from it: `zoidberg new app backup run --from backup.sh` makes the
 action from the script, one step for each command, with the variables it reads as parameters; `zoidberg record` makes one
 from a shell session you do. Then you add a check to each step, in the script's own shell, so a run can skip what is done: [Starting from a
-shell script](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/from-a-script.md).
+shell script](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/from-a-script.md).
 
-[Getting started](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/getting-started.md)
+[Getting started](https://github.com/PMGCorp/zoidberg/blob/main/docs/getting-started.md)
 continues from here: it writes the action's steps in the file `zoidberg new` made, then runs them (a
 dry run, a failure, a resume) and reads the history.
 
 ## Documentation
 
-- [Getting started](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/getting-started.md)
-- [Concepts](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/concepts.md): the model in one page
-- [The gallery](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/gallery.md): nine finished processes to start from, each with its diagram
-- [Guides](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/README.md#guides): one page per topic
-- [Reference](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/README.md#reference): commands, exit codes, limitations
-- [Organising your work](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/organising-work.md): one repository or many, shared steps, a team
-- [Upgrading](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/upgrading.md): what each release breaks or needs
-- [Stability](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/stability.md): what zoidberg promises not to break
-- [skills/](https://github.com/TheLoomLabs/zoidberg/blob/main/skills/README.md): a skill for coding assistants that turns a description of a procedure into a tool
-- [All documentation](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/README.md)
-- [Contributing](https://github.com/TheLoomLabs/zoidberg/blob/main/CONTRIBUTING.md) and [reporting a vulnerability](https://github.com/TheLoomLabs/zoidberg/blob/main/SECURITY.md)
+- [Getting started](https://github.com/PMGCorp/zoidberg/blob/main/docs/getting-started.md)
+- [Concepts](https://github.com/PMGCorp/zoidberg/blob/main/docs/concepts.md): the model in one page
+- [The gallery](https://github.com/PMGCorp/zoidberg/blob/main/docs/gallery.md): nine finished processes to start from, each with its diagram
+- [Guides](https://github.com/PMGCorp/zoidberg/blob/main/docs/README.md#guides): one page per topic
+- [Reference](https://github.com/PMGCorp/zoidberg/blob/main/docs/README.md#reference): commands, exit codes, limitations
+- [Organising your work](https://github.com/PMGCorp/zoidberg/blob/main/docs/organising-work.md): one repository or many, shared steps, a team
+- [Upgrading](https://github.com/PMGCorp/zoidberg/blob/main/docs/upgrading.md): what each release breaks or needs
+- [Stability](https://github.com/PMGCorp/zoidberg/blob/main/docs/stability.md): what zoidberg promises not to break
+- [skills/](https://github.com/PMGCorp/zoidberg/blob/main/skills/README.md): a skill for coding assistants that turns a description of a procedure into a tool
+- [All documentation](https://github.com/PMGCorp/zoidberg/blob/main/docs/README.md)
+- [Contributing](https://github.com/PMGCorp/zoidberg/blob/main/CONTRIBUTING.md) and [reporting a vulnerability](https://github.com/PMGCorp/zoidberg/blob/main/SECURITY.md)
 
 ## Status
 
@@ -163,13 +163,13 @@ zoidberg is before 1.0 and young: few people use it yet. Every change is tested 
 including a check that follows these documents as a newcomer would; on macOS the maintainers run the
 tests by hand. It keeps a promise even before 1.0: the Go packages a tool imports, the files it writes and
 a run an older release started keep working across releases, and a break is announced a release before.
-[What zoidberg promises not to break](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/stability.md)
+[What zoidberg promises not to break](https://github.com/PMGCorp/zoidberg/blob/main/docs/stability.md)
 says what that covers and what is still experimental, and
-[Upgrading](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/upgrading.md) says what each release
+[Upgrading](https://github.com/PMGCorp/zoidberg/blob/main/docs/upgrading.md) says what each release
 changes and what to do.
 
 If a runbook of yours doesn't fit, [open an
-issue](https://github.com/TheLoomLabs/zoidberg/issues/new/choose): right now that is the most useful thing
+issue](https://github.com/PMGCorp/zoidberg/issues/new/choose): right now that is the most useful thing
 you can tell us.
 
 ## License

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/internal/docrows"
+	"github.com/PMGCorp/zoidberg/internal/docrows"
 )
 
 // TestSettingsPage holds the table of the state.s3 settings in

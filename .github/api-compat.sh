@@ -10,7 +10,7 @@
 # apidiff exits 0 even when it lists incompatible changes, so this reads its output.
 set -euo pipefail
 
-module=github.com/TheLoomLabs/zoidberg
+module=$(awk '/^module /{print $2}' go.mod)
 base=${1:-$(git tag --list 'v*' --sort=-v:refname | grep -v -- '-' | head -n 1)}
 if [ -z "$base" ]; then
   echo "api-compat: no release tag to compare with (are the tags fetched?)" >&2
@@ -20,6 +20,18 @@ fi
 work=$(mktemp -d)
 trap 'git worktree remove --force "$work/base" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 git worktree add --detach --quiet "$work/base" "$base"
+
+# A release made before the module moved declares the old path, and apidiff
+# reports every type that names another package of the module as changed
+# (engine.Options.Dir: store.Dir at one path, store.Dir at the other). So the
+# base is compared as if it had always had this branch's path: its go.mod and
+# its imports are rewritten, in the temporary worktree only.
+base_module=$(awk '/^module /{print $2}' "$work/base/go.mod")
+if [ "$base_module" != "$module" ]; then
+  echo "api-compat: $base declares the module $base_module; comparing it as $module"
+  grep -rl --include='*.go' --include=go.mod -F "$base_module" "$work/base" |
+    OLD=$base_module NEW=$module xargs perl -pi -e 's#\Q$ENV{OLD}\E#$ENV{NEW}#g'
+fi
 
 # The Unreleased section of docs/upgrading.md: where a deliberate break is said.
 unreleased=$(awk '/^## /{on=($0=="## Unreleased")} on' docs/upgrading.md)

@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/internal/redact"
+	"github.com/PMGCorp/zoidberg/internal/redact"
 )
 
 // ClientCredentials gets an OAuth2 access token with the client

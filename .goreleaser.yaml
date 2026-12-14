@@ -50,9 +50,9 @@ release:
   prerelease: auto
   header: |
     Upgrading from an earlier version? Read what this release breaks or needs in
-    [docs/upgrading.md](https://github.com/TheLoomLabs/zoidberg/blob/{{ .Tag }}/docs/upgrading.md#{{ replace .Tag "." "" }}).
+    [docs/upgrading.md](https://github.com/PMGCorp/zoidberg/blob/{{ .Tag }}/docs/upgrading.md#{{ replace .Tag "." "" }}).
   footer: |
-    All releases' upgrade notes: [docs/upgrading.md](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/upgrading.md).
+    All releases' upgrade notes: [docs/upgrading.md](https://github.com/PMGCorp/zoidberg/blob/main/docs/upgrading.md).
 
 changelog:
   sort: asc

@@ -10,10 +10,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/httpexec"
-	"github.com/TheLoomLabs/zoidberg/processtest"
-	"github.com/TheLoomLabs/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/httpexec"
+	"github.com/PMGCorp/zoidberg/processtest"
+	"github.com/PMGCorp/zoidberg/secret"
 )
 
 const (

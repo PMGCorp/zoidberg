@@ -5,9 +5,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/processtest"
-	"github.com/TheLoomLabs/zoidberg/sshexec"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/processtest"
+	"github.com/PMGCorp/zoidberg/sshexec"
 )
 
 // server is a web server the test talks to in place of ssh: it keeps the

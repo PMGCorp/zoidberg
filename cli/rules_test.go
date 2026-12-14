@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 // people sets who the machine knows and the groups each is in. A user or

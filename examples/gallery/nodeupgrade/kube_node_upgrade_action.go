@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/shell"
-	"github.com/TheLoomLabs/zoidberg/sshexec"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/sshexec"
 )
 
 // zoidberg:action kube node upgrade

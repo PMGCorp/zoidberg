@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/cli"
 )
 
 func greet(t *testing.T, stateDir string, args ...string) (string, error) {

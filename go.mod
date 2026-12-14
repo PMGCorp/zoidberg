@@ -1,4 +1,4 @@
-module github.com/TheLoomLabs/zoidberg
+module github.com/PMGCorp/zoidberg
 
 go 1.27.0
 

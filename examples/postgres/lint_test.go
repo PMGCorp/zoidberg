@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/secret"
-	"github.com/TheLoomLabs/zoidberg/sqlexec"
+	"github.com/PMGCorp/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/sqlexec"
 )
 
 // The example is written right: lint, which a team puts in CI, finds nothing.

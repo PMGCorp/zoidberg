@@ -1,6 +1,6 @@
 # The gallery
 
-Nine finished processes you can start from, each a small tool in [`examples/gallery`](https://github.com/TheLoomLabs/zoidberg/tree/main/examples/gallery) written the way the guides ask: a check on every step, one effect per step, a confirmation before the first change, secrets as references, targets for what differs by environment, and tests that run the real steps against simulated hosts and catch a step made to do nothing.
+Nine finished processes you can start from, each a small tool in [`examples/gallery`](https://github.com/PMGCorp/zoidberg/tree/main/examples/gallery) written the way the guides ask: a check on every step, one effect per step, a confirmation before the first change, secrets as references, targets for what differs by environment, and tests that run the real steps against simulated hosts and catch a step made to do nothing.
 
 Pick the one closest to yours, read its diagram and its README (what each step checks, and what the check can't see), copy it into your own tool and change the names. Each README says how in four lines: copy the action file and its test, run `zoidberg new` to register it, merge the targets, and regenerate the docs. [Writing actions](guides/writing-actions.md) explains the shape they share, and [Testing a process](guides/testing.md) how their tests work.
 
@@ -21,7 +21,7 @@ flowchart TD
     s2 --> s3
 ```
 
-The [README](../examples/gallery/certrotate/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/certrotate/DOCS.md) has every flag and step; the code is in [`examples/gallery/certrotate`](https://github.com/TheLoomLabs/zoidberg/tree/main/examples/gallery/certrotate).
+The [README](../examples/gallery/certrotate/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/certrotate/DOCS.md) has every flag and step; the code is in [`examples/gallery/certrotate`](https://github.com/PMGCorp/zoidberg/tree/main/examples/gallery/certrotate).
 
 ## clientonboard: Onboard a client from a template
 
@@ -50,7 +50,7 @@ flowchart TD
     s8 --> s9
 ```
 
-The [README](../examples/gallery/clientonboard/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/clientonboard/DOCS.md) has every flag and step; the code is in [`examples/gallery/clientonboard`](https://github.com/TheLoomLabs/zoidberg/tree/main/examples/gallery/clientonboard).
+The [README](../examples/gallery/clientonboard/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/clientonboard/DOCS.md) has every flag and step; the code is in [`examples/gallery/clientonboard`](https://github.com/PMGCorp/zoidberg/tree/main/examples/gallery/clientonboard).
 
 ## deployrollback: Roll a service back from a bad deploy
 
@@ -71,7 +71,7 @@ flowchart TD
     s4 --> s5
 ```
 
-The [README](../examples/gallery/deployrollback/README.md) says what each step reads and can't see, and why the question can't show the measured rate; [DOCS.md](../examples/gallery/deployrollback/DOCS.md) has every flag and step; the code is in [`examples/gallery/deployrollback`](https://github.com/TheLoomLabs/zoidberg/tree/main/examples/gallery/deployrollback).
+The [README](../examples/gallery/deployrollback/README.md) says what each step reads and can't see, and why the question can't show the measured rate; [DOCS.md](../examples/gallery/deployrollback/DOCS.md) has every flag and step; the code is in [`examples/gallery/deployrollback`](https://github.com/PMGCorp/zoidberg/tree/main/examples/gallery/deployrollback).
 
 ## dnscutover: Cut a DNS record over to a new address
 
@@ -100,7 +100,7 @@ flowchart TD
     s8 --> s9
 ```
 
-The [README](../examples/gallery/dnscutover/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/dnscutover/DOCS.md) has every flag and step; the code is in [`examples/gallery/dnscutover`](https://github.com/TheLoomLabs/zoidberg/tree/main/examples/gallery/dnscutover).
+The [README](../examples/gallery/dnscutover/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/dnscutover/DOCS.md) has every flag and step; the code is in [`examples/gallery/dnscutover`](https://github.com/PMGCorp/zoidberg/tree/main/examples/gallery/dnscutover).
 
 ## nodeupgrade: Upgrade a Kubernetes worker node's kubelet
 
@@ -131,7 +131,7 @@ flowchart TD
     s9 --> s10
 ```
 
-The [README](../examples/gallery/nodeupgrade/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/nodeupgrade/DOCS.md) has every flag and step; the code is in [`examples/gallery/nodeupgrade`](https://github.com/TheLoomLabs/zoidberg/tree/main/examples/gallery/nodeupgrade).
+The [README](../examples/gallery/nodeupgrade/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/nodeupgrade/DOCS.md) has every flag and step; the code is in [`examples/gallery/nodeupgrade`](https://github.com/PMGCorp/zoidberg/tree/main/examples/gallery/nodeupgrade).
 
 ## offboard: Offboard an employee
 
@@ -156,7 +156,7 @@ flowchart TD
     s6 --> s7
 ```
 
-The [README](../examples/gallery/offboard/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/offboard/DOCS.md) has every flag and step; the code is in [`examples/gallery/offboard`](https://github.com/TheLoomLabs/zoidberg/tree/main/examples/gallery/offboard).
+The [README](../examples/gallery/offboard/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/offboard/DOCS.md) has every flag and step; the code is in [`examples/gallery/offboard`](https://github.com/PMGCorp/zoidberg/tree/main/examples/gallery/offboard).
 
 ## passwordrotate: Rotate a database password with no failed connection
 
@@ -181,7 +181,7 @@ flowchart TD
     s6 --> s7
 ```
 
-The [README](../examples/gallery/passwordrotate/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/passwordrotate/DOCS.md) has every flag and step; the code is in [`examples/gallery/passwordrotate`](https://github.com/TheLoomLabs/zoidberg/tree/main/examples/gallery/passwordrotate).
+The [README](../examples/gallery/passwordrotate/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/passwordrotate/DOCS.md) has every flag and step; the code is in [`examples/gallery/passwordrotate`](https://github.com/PMGCorp/zoidberg/tree/main/examples/gallery/passwordrotate).
 
 ## pgfailover: Fail over to a standby with the old primary fenced
 
@@ -206,7 +206,7 @@ flowchart TD
     s6 --> s7
 ```
 
-The [README](../examples/gallery/pgfailover/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/pgfailover/DOCS.md) has every flag and step; the code is in [`examples/gallery/pgfailover`](https://github.com/TheLoomLabs/zoidberg/tree/main/examples/gallery/pgfailover).
+The [README](../examples/gallery/pgfailover/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/pgfailover/DOCS.md) has every flag and step; the code is in [`examples/gallery/pgfailover`](https://github.com/PMGCorp/zoidberg/tree/main/examples/gallery/pgfailover).
 
 ## restoredrill: Prove a backup restores
 
@@ -233,4 +233,4 @@ flowchart TD
     s7 --> s8
 ```
 
-The [README](../examples/gallery/restoredrill/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/restoredrill/DOCS.md) has every flag and step; the code is in [`examples/gallery/restoredrill`](https://github.com/TheLoomLabs/zoidberg/tree/main/examples/gallery/restoredrill).
+The [README](../examples/gallery/restoredrill/README.md) says what each step reads and can't see; [DOCS.md](../examples/gallery/restoredrill/DOCS.md) has every flag and step; the code is in [`examples/gallery/restoredrill`](https://github.com/PMGCorp/zoidberg/tree/main/examples/gallery/restoredrill).

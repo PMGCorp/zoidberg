@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/httpexec"
-	"github.com/TheLoomLabs/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/httpexec"
+	"github.com/PMGCorp/zoidberg/secret"
 )
 
 // zoidberg:action service deploy rollback

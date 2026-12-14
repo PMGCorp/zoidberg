@@ -9,7 +9,7 @@ change: it needs no targets file and takes no lock, so it is safe in CI and on a
 ```
 
 ```text
-site web upload: sync: no-check: CheckArgv is empty, so the apply runs on every run and a dry run can't tell whether it would change anything (https://github.com/TheLoomLabs/zoidberg/blob/main/docs/guides/linting.md#no-check)
+site web upload: sync: no-check: CheckArgv is empty, so the apply runs on every run and a dry run can't tell whether it would change anything (https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/linting.md#no-check)
 3 actions: 1 finding, 0 not checked
 ```
 

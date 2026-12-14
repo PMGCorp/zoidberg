@@ -5,8 +5,8 @@
 package steps
 
 import (
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 // DumpToFile makes a step that writes what the command prints to dest. It is

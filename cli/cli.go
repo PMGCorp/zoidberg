@@ -1,7 +1,7 @@
 // Package cli makes a command-line tool from the processes you write, as
 // `<tool> {system} {resource} {action}`, each with a dry run, a resume after a
 // failure and an audit log. Start with the guide
-// https://github.com/TheLoomLabs/zoidberg/blob/main/docs/getting-started.md.
+// https://github.com/PMGCorp/zoidberg/blob/main/docs/getting-started.md.
 // `zoidberg init` writes the main below for you.
 //
 // A tool's own main calls New, executes the returned command and exits with
@@ -160,9 +160,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // System groups the resources of one system, such as a database cluster.
@@ -302,7 +302,7 @@ type Values map[string]string
 // Version is what a tool's --version prints. A release build sets it, as
 // the release setup zoidberg init writes does, with
 //
-//	-ldflags "-X github.com/TheLoomLabs/zoidberg/cli.Version=v1.2.0"
+//	-ldflags "-X github.com/PMGCorp/zoidberg/cli.Version=v1.2.0"
 //
 // Left empty, --version prints the version Go recorded in the build: the
 // one go install was given, or one made up from the commit of the checkout

@@ -49,8 +49,8 @@ func TestTidyWithoutPostgresDriver(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			write("go.mod", "module example.com/app\n\ngo "+goVersion+"\n\nrequire github.com/TheLoomLabs/zoidberg v0.0.0\n\nreplace github.com/TheLoomLabs/zoidberg => "+repo+"\n")
-			write("main.go", "package main\n\nimport (\n\t\"github.com/TheLoomLabs/zoidberg/cli\"\n\t\"github.com/TheLoomLabs/zoidberg/httpexec\"\n\t\"github.com/TheLoomLabs/zoidberg/"+c.pkg+"\"\n\t\"github.com/TheLoomLabs/zoidberg/sqlstep\"\n)\n\n"+c.use+"\n\nvar _ = cli.New\n\nvar _ = httpexec.NewClient\n\nfunc main() {}\n")
+			write("go.mod", "module example.com/app\n\ngo "+goVersion+"\n\nrequire github.com/PMGCorp/zoidberg v0.0.0\n\nreplace github.com/PMGCorp/zoidberg => "+repo+"\n")
+			write("main.go", "package main\n\nimport (\n\t\"github.com/PMGCorp/zoidberg/cli\"\n\t\"github.com/PMGCorp/zoidberg/httpexec\"\n\t\"github.com/PMGCorp/zoidberg/"+c.pkg+"\"\n\t\"github.com/PMGCorp/zoidberg/sqlstep\"\n)\n\n"+c.use+"\n\nvar _ = cli.New\n\nvar _ = httpexec.NewClient\n\nfunc main() {}\n")
 			goCmd := func(args ...string) string {
 				t.Helper()
 				cmd := exec.Command("go", args...)

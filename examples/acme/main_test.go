@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/internal/docrows"
+	"github.com/PMGCorp/zoidberg/internal/docrows"
 )
 
 func TestDryRun(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
-	"github.com/TheLoomLabs/zoidberg/sqlstep"
+	"github.com/PMGCorp/zoidberg/sqlstep"
 )
 
 // DB plugs into sqlstep's steps.

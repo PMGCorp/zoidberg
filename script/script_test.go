@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/internal/limit"
-	"github.com/TheLoomLabs/zoidberg/secret"
-	"github.com/TheLoomLabs/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/limit"
+	"github.com/PMGCorp/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 // writeScript writes an executable sh script and returns its path.

@@ -14,10 +14,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/internal/pgtest"
-	"github.com/TheLoomLabs/zoidberg/secret"
-	"github.com/TheLoomLabs/zoidberg/shell"
-	"github.com/TheLoomLabs/zoidberg/sqlexec"
+	"github.com/PMGCorp/zoidberg/internal/pgtest"
+	"github.com/PMGCorp/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/sqlexec"
 )
 
 // server is a test PostgreSQL server plus a pgops state directory.

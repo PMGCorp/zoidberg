@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/internal/ptytest"
+	"github.com/PMGCorp/zoidberg/internal/ptytest"
 )
 
 // recordOnTerminal records a session of bash on a pseudo-terminal, as a person

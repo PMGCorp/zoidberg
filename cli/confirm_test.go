@@ -12,8 +12,8 @@ import (
 
 	"encoding/json/v2"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	whopkg "github.com/TheLoomLabs/zoidberg/internal/who"
+	"github.com/PMGCorp/zoidberg/engine"
+	whopkg "github.com/PMGCorp/zoidberg/internal/who"
 )
 
 // confirmTool is the action s r promote (a manual step between two automated

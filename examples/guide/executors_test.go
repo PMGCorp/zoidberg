@@ -21,13 +21,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/httpexec"
-	"github.com/TheLoomLabs/zoidberg/secret"
-	"github.com/TheLoomLabs/zoidberg/shell"
-	"github.com/TheLoomLabs/zoidberg/sqlexec"
-	"github.com/TheLoomLabs/zoidberg/sqlstep"
-	"github.com/TheLoomLabs/zoidberg/sshexec"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/httpexec"
+	"github.com/PMGCorp/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/sqlexec"
+	"github.com/PMGCorp/zoidberg/sqlstep"
+	"github.com/PMGCorp/zoidberg/sshexec"
 )
 
 func TestArchiveStep(t *testing.T) {

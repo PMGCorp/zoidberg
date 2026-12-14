@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/files"
-	"github.com/TheLoomLabs/zoidberg/httpexec"
-	"github.com/TheLoomLabs/zoidberg/script"
-	"github.com/TheLoomLabs/zoidberg/secret"
-	"github.com/TheLoomLabs/zoidberg/shell"
-	"github.com/TheLoomLabs/zoidberg/sqlstep"
-	"github.com/TheLoomLabs/zoidberg/sshexec"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/files"
+	"github.com/PMGCorp/zoidberg/httpexec"
+	"github.com/PMGCorp/zoidberg/script"
+	"github.com/PMGCorp/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/shell"
+	"github.com/PMGCorp/zoidberg/sqlstep"
+	"github.com/PMGCorp/zoidberg/sshexec"
 )
 
 func docsSystems(built *Values) []System {

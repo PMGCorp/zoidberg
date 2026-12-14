@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 func TestCheckAction(t *testing.T) {
@@ -74,6 +74,29 @@ func TestGoVersionMatchesGoMod(t *testing.T) {
 	}
 }
 
+// The module path zoidberg writes into the tools it makes (their require line,
+// their imports, the releases they link) is the module of this repository, so
+// that a move of the repository can't leave the two apart.
+func TestModulePathMatchesGoMod(t *testing.T) {
+	mod, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mod), "\nmodule "+modulePath+"\n") && !strings.HasPrefix(string(mod), "module "+modulePath+"\n") {
+		t.Errorf("modulePath %s isn't the module line of zoidberg's go.mod: if the repository moved, change modulePath in scaffold.go too, and say so in docs/upgrading.md", modulePath)
+	}
+	dir := filepath.Join(t.TempDir(), "ops")
+	if err := initProject(dir, project{Tool: "ops", Module: "example.com/ops", Version: "v1.2.3"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dir, "go.mod"); !strings.Contains(got, "require "+modulePath+" v1.2.3\n") {
+		t.Errorf("a new tool's go.mod doesn't require %s:\n%s", modulePath, got)
+	}
+	if got := read(t, dir, "main.go"); !strings.Contains(got, `"`+modulePath+`/cli"`) {
+		t.Errorf("a new tool's main.go doesn't import %s/cli:\n%s", modulePath, got)
+	}
+}
+
 func TestInitProject(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ops")
 	if err := initProject(dir, project{Tool: "ops", Module: "example.com/ops", Version: "v1.2.3"}); err != nil {
@@ -85,7 +108,7 @@ func TestInitProject(t *testing.T) {
 		}
 	}
 	mod := read(t, dir, "go.mod")
-	for _, want := range []string{"module example.com/ops\n", "go " + goVersion + "\n", "require github.com/TheLoomLabs/zoidberg v1.2.3\n"} {
+	for _, want := range []string{"module example.com/ops\n", "go " + goVersion + "\n", "require github.com/PMGCorp/zoidberg v1.2.3\n"} {
 		if !strings.Contains(mod, want) {
 			t.Errorf("go.mod:\n%s\nwant %q", mod, want)
 		}
@@ -117,7 +140,7 @@ func TestInitReplace(t *testing.T) {
 		t.Fatal(err)
 	}
 	mod := read(t, dir, "go.mod")
-	for _, want := range []string{"require github.com/TheLoomLabs/zoidberg v0.0.0\n", "replace github.com/TheLoomLabs/zoidberg => \"" + repo + "\"\n"} {
+	for _, want := range []string{"require github.com/PMGCorp/zoidberg v0.0.0\n", "replace github.com/PMGCorp/zoidberg => \"" + repo + "\"\n"} {
 		if !strings.Contains(mod, want) {
 			t.Errorf("go.mod:\n%s\nwant %q", mod, want)
 		}

@@ -17,12 +17,12 @@ The guides ship inside the zoidberg module the tool uses, so they match its vers
 network. From the tool's folder (after `go mod tidy`):
 
 ```sh
-go list -m -f '{{.Dir}}' github.com/TheLoomLabs/zoidberg
+go list -m -f '{{.Dir}}' github.com/PMGCorp/zoidberg
 ```
 
 The links below are relative to this skill inside that folder (`skills/zoidberg/`), so they land in
 the same module. If there is no tool yet, open the same paths at
-`https://github.com/TheLoomLabs/zoidberg/blob/main/`. `examples/` in the module has complete tools:
+`https://github.com/PMGCorp/zoidberg/blob/main/`. `examples/` in the module has complete tools:
 read one before writing your own.
 
 ## Workflow
@@ -43,7 +43,7 @@ read one before writing your own.
    out the code. Anything else you decide yourself and list under "assumed" in the report. Only if
    the tool you run in says it can't ask, build on your defaults and say so in the report. Never make
    a step manual only because you weren't told how to automate it.
-3. **Find where the work goes.** Look for a `go.mod` that requires `github.com/TheLoomLabs/zoidberg`.
+3. **Find where the work goes.** Look for a `go.mod` that requires `github.com/PMGCorp/zoidberg`.
    None: `zoidberg init <name>` (the module path is the name unless it is obvious from the repo or
    the person gives one with `--module`), then `go mod tidy`. A tool exists: add an action to it and
    reuse its targets, settings and secret setup; don't start a second tool, and never remove or
@@ -57,7 +57,7 @@ read one before writing your own.
    No stub may remain: `new` writes a step called `todo` (a `todo("<system> <resource> <action>")` call in the action's file; `todo.go` itself stays), which fails a
    run, and `go vet`, `go test` and `lint` don't notice it.
    If `go run . lint` says `unknown command "lint"`, the tool is on an older zoidberg: run
-   `go get github.com/TheLoomLabs/zoidberg@latest && go mod tidy`, read `docs/upgrading.md` in the new
+   `go get github.com/PMGCorp/zoidberg@latest && go mod tidy`, read `docs/upgrading.md` in the new
    module folder, and go on. If you can't update it, say in the report that lint was not run.
 4. **Write each step with a check and an apply**, and pick the ready-made step that fits
    ([shapes](references/shapes.md)): `files` for files and folders, `shell` for a local command,

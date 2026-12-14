@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/cli"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/events.golden from this run")

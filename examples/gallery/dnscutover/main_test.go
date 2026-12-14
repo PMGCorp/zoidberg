@@ -4,7 +4,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/cli"
 )
 
 // TestDocs fails when DOCS.md no longer matches the code. To update it:

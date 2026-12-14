@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/printable"
 )
 
 // The rollout flags of a fleet run: --canary, --max-failures, and --resume with

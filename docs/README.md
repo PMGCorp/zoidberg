@@ -19,7 +19,7 @@ Looking for a particular job? The guides below are grouped by what you are doing
 ## Guides
 
 Commands in the guides that start with `go run ./examples/...` run in a clone of zoidberg
-(`git clone https://github.com/TheLoomLabs/zoidberg.git`): the example tools are in its `examples` folder.
+(`git clone https://github.com/PMGCorp/zoidberg.git`): the example tools are in its `examples` folder.
 
 Writing a process:
 

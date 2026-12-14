@@ -33,7 +33,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/TheLoomLabs/zoidberg/internal/mdfiles"
+	"github.com/PMGCorp/zoidberg/internal/mdfiles"
 )
 
 func main() {

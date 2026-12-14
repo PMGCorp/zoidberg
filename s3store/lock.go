@@ -12,7 +12,7 @@ import (
 
 	"encoding/json/v2"
 
-	"github.com/TheLoomLabs/zoidberg/store"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // How a lease keeps two runs apart, in numbers (TTL 2 minutes, Renew 30 s, Grace 30 s):

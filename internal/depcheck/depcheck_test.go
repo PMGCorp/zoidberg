@@ -48,7 +48,7 @@ var pgxUsers = map[string]bool{
 // sqlstep, the steps and the fake, has no driver, and nothing but sqlexec and
 // the examples imports sqlexec.
 func TestOnlyPostgresNeedsItsDriver(t *testing.T) {
-	const module = "github.com/TheLoomLabs/zoidberg"
+	const module = "github.com/PMGCorp/zoidberg"
 	out, err := exec.Command("go", "list", module+"/...").CombinedOutput()
 	if err != nil {
 		t.Fatalf("go list: %v\n%s", err, out)

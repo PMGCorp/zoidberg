@@ -22,8 +22,8 @@ import (
 
 	mssql "github.com/microsoft/go-mssqldb"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/sqlstep"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/sqlstep"
 )
 
 // server returns the test server's DSN, or skips the test.

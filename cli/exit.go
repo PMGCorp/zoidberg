@@ -9,9 +9,9 @@ import (
 	"io"
 	"syscall"
 
-	"github.com/TheLoomLabs/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/engine"
 
-	"github.com/TheLoomLabs/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/printable"
 )
 
 // Exit codes. A tool's main passes the error from Execute to ExitCode and

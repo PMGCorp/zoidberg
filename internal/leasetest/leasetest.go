@@ -12,9 +12,9 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/TheLoomLabs/zoidberg/internal/pgtest"
-	"github.com/TheLoomLabs/zoidberg/internal/vaulttest"
-	"github.com/TheLoomLabs/zoidberg/sqlexec"
+	"github.com/PMGCorp/zoidberg/internal/pgtest"
+	"github.com/PMGCorp/zoidberg/internal/vaulttest"
+	"github.com/PMGCorp/zoidberg/sqlexec"
 )
 
 // Path is where the credentials of the role app are made.

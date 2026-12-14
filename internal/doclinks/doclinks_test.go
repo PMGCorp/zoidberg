@@ -15,7 +15,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/TheLoomLabs/zoidberg/internal/mdfiles"
+	"github.com/PMGCorp/zoidberg/internal/mdfiles"
 )
 
 // root is the repository root, seen from this package.
@@ -112,7 +112,7 @@ type link struct {
 // instead of to relative paths, since the release archive holds only the
 // README and the licence; such a link must still name a file of the
 // repository, and a heading of it.
-const blob = "https://github.com/TheLoomLabs/zoidberg/blob/main/"
+const blob = "https://github.com/PMGCorp/zoidberg/blob/main/"
 
 // links returns the links of a document that point into the repository: the
 // relative ones, and those that start with blob, as relative ones. Not those
@@ -271,7 +271,7 @@ func TestSlugAndLinks(t *testing.T) {
 			t.Errorf("slug(%q) = %q, want %q", in, got, want)
 		}
 	}
-	doc := "# A\n\n## B\n```\n## not a heading\n[x](gone.md)\n```\n## B\n[ok](#b-1), `[no](gone.md)`, [web](https://x.example/y), [bad](#c), [here](" + blob + "docs/y.md#h), [issues](https://github.com/TheLoomLabs/zoidberg/issues)\n"
+	doc := "# A\n\n## B\n```\n## not a heading\n[x](gone.md)\n```\n## B\n[ok](#b-1), `[no](gone.md)`, [web](https://x.example/y), [bad](#c), [here](" + blob + "docs/y.md#h), [issues](https://github.com/PMGCorp/zoidberg/issues)\n"
 	a := anchors(doc)
 	if !a["a"] || !a["b"] || !a["b-1"] || a["not-a-heading"] {
 		t.Errorf("anchors = %v", a)

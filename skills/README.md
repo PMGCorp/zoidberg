@@ -10,7 +10,7 @@ for you to run.
 
 ## Use it
 
-Install the [`zoidberg` command](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/install.md), then:
+Install the [`zoidberg` command](https://github.com/PMGCorp/zoidberg/blob/main/docs/install.md), then:
 
 ```sh
 zoidberg skill install
@@ -27,7 +27,7 @@ zoidberg the tool uses:
 
 ```sh
 go mod download
-go list -m -f '{{.Dir}}' github.com/TheLoomLabs/zoidberg
+go list -m -f '{{.Dir}}' github.com/PMGCorp/zoidberg
 ```
 
 The skill is in `skills/zoidberg` under the folder that prints. Most assistants take a folder of skills, or
@@ -36,7 +36,7 @@ a copy keeps teaching the version it was taken from, which is why `zoidberg skil
 it copied.
 
 The folder is in the module only for a zoidberg version that has the skill: if there is no `skills/`
-under it, the tool is on an older zoidberg, and `go get github.com/TheLoomLabs/zoidberg@latest` brings
+under it, the tool is on an older zoidberg, and `go get github.com/PMGCorp/zoidberg@latest` brings
 it up to date.
 
 Then ask in plain words, with a tool in the folder or in an empty one. The assistant starts a tool with

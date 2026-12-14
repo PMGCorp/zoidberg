@@ -1,8 +1,8 @@
 package sshexec_test
 
 import (
-	"github.com/TheLoomLabs/zoidberg/engine"
-	"github.com/TheLoomLabs/zoidberg/sshexec"
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/sshexec"
 )
 
 // A step that enables a service on a remote host unless it is already
