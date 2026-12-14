@@ -1,0 +1,4 @@
+{"time":"2026-12-14T19:29:07.539953Z","run_id":"74e6ce14-45fe-400b-afe5-79402677173f","run":"start","user":"ops","process":"435c322f3a28dc97"}
+{"time":"2026-12-14T19:29:07.540338Z","run_id":"74e6ce14-45fe-400b-afe5-79402677173f","step":"create-role","result":"applied","process":"435c322f3a28dc97"}
+{"time":"2026-12-14T19:29:07.550823Z","run_id":"74e6ce14-45fe-400b-afe5-79402677173f","step":"grant","result":"failed","error":"boom","process":"435c322f3a28dc97"}
+{"time":"2026-12-14T19:29:07.550841Z","run_id":"74e6ce14-45fe-400b-afe5-79402677173f","result":"failed","error":"step \"grant\": apply: boom","run":"end","process":"435c322f3a28dc97"}

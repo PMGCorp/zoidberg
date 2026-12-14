@@ -55,6 +55,12 @@ To try a change to zoidberg itself in a new tool, install the command from your 
 (`go install ./cmd/zoidberg`) and make the tool with `zoidberg init ops --replace /path/to/your/clone`; that
 puts the clone's path in the tool's `go.mod`, so don't share it.
 
+A change to the exported API of a stable package ([Stability](docs/stability.md)) is checked by the
+`api-compat` job, which you can run with `go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261211212107-2c960c75c82f`
+and `.github/api-compat.sh` in a clone that has the release tags. It fails on a removed or changed
+name unless it was marked `Deprecated:` in the last release and a `**Breaking:**` line in
+[Upgrading](docs/upgrading.md) says it goes; the failure says what to do. Add to an API, don't change it.
+
 The documentation is tested too: every link and anchor in it, every Go block (it must be code that
 is in this repository), and the tables in the reference pages, which must match the code. The skill
 in `skills/` is held to the code the same way: `cmd/zoidberg/skill_test.go` checks its format, the

@@ -1,0 +1,10 @@
+{"v":1,"event":"start","run_id":"RUN","process":"8c79514df305a81a","params":{"env":"prod"}}
+{"v":1,"event":"step-start","step":"create-role"}
+{"v":1,"event":"step","step":"create-role","result":"applied"}
+{"v":1,"event":"step-start","step":"already"}
+{"v":1,"event":"step","step":"already","result":"skipped"}
+{"v":1,"event":"step-start","step":"go"}
+{"v":1,"event":"step","step":"go","result":"confirmed"}
+{"v":1,"event":"step-start","step":"grant"}
+{"v":1,"event":"step","step":"grant","result":"failed","error":"boom"}
+{"v":1,"event":"end","result":"failed","exit_code":1,"error":"step \"grant\": apply: boom"}

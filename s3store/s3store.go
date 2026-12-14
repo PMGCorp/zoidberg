@@ -3,6 +3,9 @@
 // target at once, and each sees the other's runs. It works with AWS S3 and with
 // servers that speak its API, such as MinIO, Cloudflare R2 and versitygw.
 //
+// Experimental: this package may change in any minor release, with a note in
+// docs/upgrading.md (docs/stability.md says what is stable and what is not).
+//
 // A tool turns it on by importing this package and giving the cli its
 // [New]; tools that don't import it download none of the AWS SDK.
 //

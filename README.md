@@ -152,6 +152,7 @@ dry run, a failure, a resume) and reads the history.
 - [Reference](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/README.md#reference): commands, exit codes, limitations
 - [Organising your work](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/organising-work.md): one repository or many, shared steps, a team
 - [Upgrading](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/upgrading.md): what each release breaks or needs
+- [Stability](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/stability.md): what zoidberg promises not to break
 - [skills/](https://github.com/TheLoomLabs/zoidberg/blob/main/skills/README.md): a skill for coding assistants that turns a description of a procedure into a tool
 - [All documentation](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/README.md)
 - [Contributing](https://github.com/TheLoomLabs/zoidberg/blob/main/CONTRIBUTING.md) and [reporting a vulnerability](https://github.com/TheLoomLabs/zoidberg/blob/main/SECURITY.md)
@@ -160,9 +161,12 @@ dry run, a failure, a resume) and reads the history.
 
 zoidberg is before 1.0 and young: few people use it yet. Every change is tested on Linux in CI,
 including a check that follows these documents as a newcomer would; on macOS the maintainers run the
-tests by hand. A run started by an older release can still be resumed after you upgrade, except where
-[Upgrading](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/upgrading.md) says otherwise. The Go
-API can change between releases, and Upgrading says what each release changes and what to do.
+tests by hand. It keeps a promise even before 1.0: the Go packages a tool imports, the files it writes and
+a run an older release started keep working across releases, and a break is announced a release before.
+[What zoidberg promises not to break](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/stability.md)
+says what that covers and what is still experimental, and
+[Upgrading](https://github.com/TheLoomLabs/zoidberg/blob/main/docs/upgrading.md) says what each release
+changes and what to do.
 
 If a runbook of yours doesn't fit, [open an
 issue](https://github.com/TheLoomLabs/zoidberg/issues/new/choose): right now that is the most useful thing

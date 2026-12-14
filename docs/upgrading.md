@@ -14,9 +14,12 @@ go test ./...
 
 Runs that a tool started before an upgrade can be continued with `--resume` after it: every
 release so far reads the state and audit files the earlier ones wrote. The exceptions are
-listed below.
+listed below. What zoidberg promises not to break, and how a break is announced
+(`**Breaking:**` below), is in [Stability](stability.md).
 
 ## Unreleased
+
+**Changed:** [Stability](stability.md) says what zoidberg promises not to break before 1.0: the Go API of thirteen packages, the files and output a tool writes, and that a run an older release started resumes. `store` and `s3store` are experimental. A new CI job, `api-compat`, fails a change that breaks a stable package's API without the notice the page describes; a removal that the maintainer decided on is said here, on a line that starts `**Breaking:**` (or `**Breaking, no deprecation:**`) and names the symbol. Nothing breaks: no behaviour changed. The README no longer says the Go API can change between releases: before this release it had not changed incompatibly since v0.10.0.
 
 **Changed:** zoidberg and the tools `zoidberg init` makes now ask for Go 1.27.0, not 1.27.4: the `go` line is the minor release, with no patch pin, so a team on an earlier 1.27 patch no longer has to upgrade Go to build. Nothing breaks: a tool with `go 1.27.4` still builds. Tools that were made earlier keep their own `go` line; lower it to `go 1.27.0` by hand if you want (zoidberg itself no longer needs more). The policy is in [Go versions](install.md#go-versions): zoidberg supports the two newest Go minor releases, and when a new one comes out the oldest is dropped in the next minor release, said here. Today the floor is Go 1.27 because zoidberg uses `encoding/json/v2` and the standard `uuid` package: Go 1.26 has `encoding/json/v2` only behind an experiment and has no `uuid` package. A dependency update that raises the `go` line above the floor now fails the unit tests (`TestGoVersionMatchesGoMod`), with a message that says what to do.
 
