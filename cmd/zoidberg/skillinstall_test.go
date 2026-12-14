@@ -385,6 +385,10 @@ func TestToolVersionNote(t *testing.T) {
 		return toolVersionNote(dir, own)
 	}
 	const mod = "github.com/PMGCorp/zoidberg"
+	const oldMod = "github.com/TheLoomLabs/zoidberg" // spelled out: the tests must not follow a typo in oldModulePath
+	if oldModulePath != oldMod {
+		t.Fatalf("oldModulePath = %q, want %q", oldModulePath, oldMod)
+	}
 	for _, c := range []struct {
 		name, gomod, own, want string // want is "" for no note, else a substring
 	}{
