@@ -195,3 +195,23 @@ jobs:
             jq -e '[.creationInfo.creators[] | select(. == "Tool: syft-v1.57.2")] | length == 1' "$a.sbom.json" > /dev/null
           done
           sha256sum -c checksums.txt
+
+  # The exported API of the stable packages (docs/stability.md) against the newest
+  # release tag. Not one of the required checks: see docs/stability.md.
+  # apidiff is a tool, not a dependency: it is not in go.mod. Its version is
+  # pinned here, and is not updated by Dependabot.
+  api-compat:
+    name: api-compat
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the release tags
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - run: go version
+      - run: go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261211212107-2c960c75c82f
+      - run: .github/api-compat.sh

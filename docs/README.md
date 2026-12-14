@@ -66,3 +66,4 @@ Running it:
 - [Inventory output](reference/inventory-output.md): what an inventory command prints.
 - [Known limitations](reference/limitations.md): the systems it runs on, what an interrupt does, and its other limits.
 - [Upgrading](upgrading.md): what each release breaks or needs.
+- [Stability](stability.md): what zoidberg promises not to break, and what is experimental.

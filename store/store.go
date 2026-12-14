@@ -10,6 +10,9 @@
 // directories of files under a base directory, and is what a tool uses unless
 // it is given another.
 //
+// Experimental: this package may change in any minor release, with a note in
+// docs/upgrading.md (docs/stability.md says what is stable and what is not).
+//
 // A store is shared by whoever uses it, so the cli and engine rely on only
 // these promises, which a store must keep:
 //
