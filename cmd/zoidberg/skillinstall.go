@@ -367,6 +367,10 @@ func ownSkill() skillSource {
 	return skillSource{files: sub, version: displayVersion()}
 }
 
+// oldModulePath is where zoidberg was before it moved to modulePath: releases
+// up to v0.21.1 are there, and a tool that has not moved still requires it.
+const oldModulePath = "github.com/TheLoomLabs/zoidberg"
+
 // lastWithoutSkillInstall is the newest release that has no `skill install`:
 // v0.13.0 is the latest tag and this command came after it. A tool on that
 // version or older has no command to run for its skill.
@@ -382,7 +386,7 @@ func toolVersionNote(dir, own string) string {
 	if err != nil {
 		return ""
 	}
-	var tool string
+	var tool, oldTool string
 	replaced := false
 	for line := range strings.SplitSeq(string(mod), "\n") {
 		f := strings.Fields(line)
@@ -390,11 +394,22 @@ func toolVersionNote(dir, own string) string {
 			f = f[1:]
 		}
 		switch {
-		case len(f) >= 2 && f[0] == modulePath && strings.Contains(line, "=>"):
+		case len(f) >= 2 && (f[0] == modulePath || f[0] == oldModulePath) && strings.Contains(line, "=>"):
 			replaced = true
 		case len(f) >= 2 && f[0] == modulePath:
 			tool = f[1]
+		case len(f) >= 2 && f[0] == oldModulePath:
+			oldTool = f[1]
 		}
+	}
+	// A tool that has not moved yet: its zoidberg is at the old path, where
+	// the skill of this command (which writes the new path) does not build.
+	if tool == "" && oldTool != "" && !replaced {
+		t, tok := parseVersion(oldTool)
+		if tok && slices.Compare(t[:], lastWithoutSkillInstall[:]) <= 0 {
+			return fmt.Sprintf("The tool here imports zoidberg at its old path %s (%s), which is older than this command and has no `skill install`. This is the skill of %s, and it writes imports at %s, which that tool does not build with: move the tool first (docs/upgrading.md).", oldModulePath, oldTool, own, modulePath)
+		}
+		return fmt.Sprintf("The tool here imports zoidberg at its old path %s (%s). This is the skill of %s, and it writes imports at %s, which that tool does not build with. Move the tool first (docs/upgrading.md), or install the skill of its version:\n  go run %s/cmd/zoidberg@%s skill install --project", oldModulePath, oldTool, own, modulePath, oldModulePath, oldTool)
 	}
 	// A tool that builds zoidberg from a local folder has no version to name.
 	if tool == "" || tool == own || replaced {

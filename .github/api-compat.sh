@@ -26,6 +26,7 @@ git worktree add --detach --quiet "$work/base" "$base"
 # (engine.Options.Dir: store.Dir at one path, store.Dir at the other). So the
 # base is compared as if it had always had this branch's path: its go.mod and
 # its imports are rewritten, in the temporary worktree only.
+# This is temporary: remove it once the newest release tag is at the new path.
 base_module=$(awk '/^module /{print $2}' "$work/base/go.mod")
 if [ "$base_module" != "$module" ]; then
   echo "api-compat: $base declares the module $base_module; comparing it as $module"
