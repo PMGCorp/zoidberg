@@ -67,6 +67,8 @@ func (w *world) fake(argv []string) ([]byte, []byte, error) {
 				return ok("deployment.apps/web")
 			}
 			return ok("")
+		case args[0] == "get" && strings.Contains(strings.Join(args, " "), "containers[0].name"):
+			return ok("pause")
 		case args[0] == "get" && strings.Contains(strings.Join(args, " "), "containers[0].image"):
 			if w.deployed {
 				return ok(w.image)
@@ -89,7 +91,8 @@ func (w *world) fake(argv []string) ([]byte, []byte, error) {
 			w.did("create")
 			return ok("deployment.apps/web created")
 		case args[0] == "set":
-			w.image, w.notAvailable = strings.TrimPrefix(args[len(args)-1], "*="), 2
+			_, w.image, _ = strings.Cut(args[len(args)-1], "=")
+			w.notAvailable = 2
 			w.did("set image")
 			return ok("deployment.apps/web image updated")
 		}
@@ -122,12 +125,14 @@ func (w *world) fake(argv []string) ([]byte, []byte, error) {
 				return fail("ERROR: (gcloud.pubsub.topics.list) PERMISSION_DENIED: The caller does not have permission")
 			}
 			want := strings.TrimPrefix(args[3], "--filter=name=")
+			// A filter may match more than the one name (a pattern, a prefix).
+			var found []string
 			for _, t := range w.topics {
-				if t == want {
-					return ok(t)
+				if strings.HasPrefix(t, want) {
+					found = append(found, t)
 				}
 			}
-			return ok("")
+			return ok(strings.Join(found, "\n"))
 		case args[2] == "create":
 			w.topics = append(w.topics, "projects/"+argv[2]+"/topics/"+args[3])
 			w.did("create topic")
@@ -297,6 +302,15 @@ func TestGcloudTopicIsCreatedOnceAndAFailedListIsNotAbsent(t *testing.T) {
 			t.Errorf("a call that does not start with the project: %v", c)
 		}
 	}
+
+	// A topic whose name only starts like it is not it: the whole line is compared.
+	w = &world{topics: []string{"projects/acme-staging/topics/releases-old"}}
+	use(t, w)
+	processtest.New(t, gcloudTopicCreate()).Run(gcloudValues).AssertSteps("topic applied")
+	// ... and the topic itself, with another that matches, is found.
+	w = &world{topics: []string{"projects/acme-staging/topics/releases-old", "projects/acme-staging/topics/releases"}}
+	use(t, w)
+	processtest.New(t, gcloudTopicCreate()).Run(gcloudValues).AssertSteps("topic skipped")
 
 	w = &world{listError: true}
 	use(t, w)

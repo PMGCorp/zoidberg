@@ -164,7 +164,7 @@ A Deployment
 
 #### kube deployment roll
 
-Make a Deployment run an image, creating it if it is not there, and wait until its pods are available
+Make a Deployment's first container run an image, creating the Deployment if it is not there, and wait until its pods are available
 
 Drawn from the steps as built for the command below.
 
@@ -186,7 +186,7 @@ cloud kube deployment roll --context <context> --name <name> --image <image>
 | `--context` | string | yes |  | the kubectl context of the cluster; from the target |
 | `--namespace` | string | no | `default` | the namespace of the Deployment |
 | `--name` | string | yes |  | the Deployment's name |
-| `--image` | string | yes |  | the image every container of the Deployment runs, such as registry.k8s.io/pause:3.10 |
+| `--image` | string | yes |  | the image of the Deployment's first container, such as registry.k8s.io/pause:3.10 |
 
 Examples:
 

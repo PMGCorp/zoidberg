@@ -25,12 +25,12 @@ var (
 func kubeDeploymentRoll() cli.Action {
 	return cli.Action{
 		Name:  "roll",
-		Short: "Make a Deployment run an image, creating it if it is not there, and wait until its pods are available",
+		Short: "Make a Deployment's first container run an image, creating the Deployment if it is not there, and wait until its pods are available",
 		Params: []cli.Param{
 			{Name: "context", Usage: "the kubectl context of the cluster; from the target", Required: true, Validate: checkWord},
 			{Name: "namespace", Usage: "the namespace of the Deployment", Default: "default", Validate: checkWord},
 			{Name: "name", Usage: "the Deployment's name", Required: true, Validate: checkWord},
-			{Name: "image", Usage: "the image every container of the Deployment runs, such as registry.k8s.io/pause:3.10", Required: true, Validate: checkImage},
+			{Name: "image", Usage: "the image of the Deployment's first container, such as registry.k8s.io/pause:3.10", Required: true, Validate: checkImage},
 		},
 		Examples: []cli.Example{
 			{Args: "--context staging --name web --image registry.k8s.io/pause:3.10 --dry-run", Text: "See what would change"},
@@ -59,7 +59,12 @@ func kubeDeploymentRoll() cli.Action {
 						if found == "" {
 							_, err = k.out(ctx, "create", "deployment", name, "--image", image)
 						} else {
-							_, err = k.out(ctx, "set", "image", "deployment/"+name, "*="+image)
+							// The first container, by its name: the one the check reads. "*="
+							// would also overwrite a sidecar's image.
+							var container string
+							if container, err = k.out(ctx, "get", "deployment", name, "-o", "jsonpath={.spec.template.spec.containers[0].name}"); err == nil {
+								_, err = k.out(ctx, "set", "image", "deployment/"+name, container+"="+image)
+							}
 						}
 						return err
 					},
@@ -88,8 +93,9 @@ func kubeDeploymentRoll() cli.Action {
 
 // rolledOut reads "generation observedGeneration replicas updated available
 // total", where a count kubectl leaves out (zero pods) is read as 0. The
-// rollout is done when the controller has seen the latest spec and every
-// wanted replica is updated and available, and no old one is left.
+// rollout is done when the controller has seen the latest spec, every wanted
+// replica is updated and available, and the old replicas have been told to
+// stop: a pod that is shutting down is not counted, so it may still be running.
 func rolledOut(line string) (bool, error) {
 	f := strings.Split(line, " ")
 	if len(f) != 6 {
