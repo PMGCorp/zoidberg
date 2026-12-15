@@ -64,8 +64,19 @@ func TestKindDeploymentRollOnARealCluster(t *testing.T) {
 	available := func() string {
 		return kubectlRead(t, kubeContext, "get", "deployment", name, "-o", "jsonpath={.status.availableReplicas}")
 	}
+	// The images of the pods that are not on their way out: a pod being deleted
+	// (it has a deletionTimestamp) is not in the Deployment's counts, so the
+	// rollout is done while it is still Terminating.
 	podImages := func() string {
-		return kubectlRead(t, kubeContext, "get", "pods", "-l", "app="+name, "-o", "jsonpath={.items[*].spec.containers[0].image}")
+		out := kubectlRead(t, kubeContext, "get", "pods", "-l", "app="+name, "-o",
+			`jsonpath={range .items[*]}{.metadata.deletionTimestamp}{"|"}{.spec.containers[0].image}{"\n"}{end}`)
+		var images []string
+		for line := range strings.SplitSeq(out, "\n") {
+			if ts, image, _ := strings.Cut(line, "|"); ts == "" && image != "" {
+				images = append(images, image)
+			}
+		}
+		return strings.Join(images, " ")
 	}
 
 	const first, second = "registry.k8s.io/pause:3.10", "registry.k8s.io/pause:3.9"
@@ -97,8 +108,8 @@ func TestKindDeploymentRollOnARealCluster(t *testing.T) {
 	res.AssertOK()
 	res.AssertSteps("deployment skipped", "rollout skipped")
 
-	// Another image is a change of the same Deployment, and the old pod is gone
-	// when the run returns.
+	// Another image is a change of the same Deployment, and no pod of the old
+	// image is left running when the run returns.
 	res = tool.Run(values(second))
 	res.AssertOK()
 	res.AssertSteps("deployment applied", "rollout waiting", "rollout waited")
@@ -106,7 +117,7 @@ func TestKindDeploymentRollOnARealCluster(t *testing.T) {
 		t.Fatalf("the Deployment's image is %q, want %q", got, second)
 	}
 	if got := podImages(); got != second {
-		t.Fatalf("the pods run %q, want %q: the run returned before the old pod was gone", got, second)
+		t.Fatalf("the pods run %q, want %q: the run returned while a pod of the old image was still running", got, second)
 	}
 
 	// And that is also done on the second look.

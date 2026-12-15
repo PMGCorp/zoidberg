@@ -87,7 +87,12 @@ apply creates the Deployment, or changes the image of the one that is there:
 		if found == "" {
 			_, err = k.out(ctx, "create", "deployment", name, "--image", image)
 		} else {
-			_, err = k.out(ctx, "set", "image", "deployment/"+name, "*="+image)
+			// The first container, by its name: the one the check reads. "*="
+			// would also overwrite a sidecar's image.
+			var container string
+			if container, err = k.out(ctx, "get", "deployment", name, "-o", "jsonpath={.spec.template.spec.containers[0].name}"); err == nil {
+				_, err = k.out(ctx, "set", "image", "deployment/"+name, container+"="+image)
+			}
 		}
 		return err
 	},
@@ -96,7 +101,9 @@ apply creates the Deployment, or changes the image of the one that is there:
 
 That is the Deployment, and the pods are another thing. The next step reads the counts the
 Deployment's controller keeps, and says the rollout is done when it has seen the latest spec and every
-wanted replica is updated and available and no old one is left. It has no apply: with `Poll` and
+wanted replica is updated and available, and the old replicas have been told to stop (a pod that is
+shutting down is not counted, so it may be running still: wait for it yourself if the next step
+needs the old version gone). It has no apply: with `Poll` and
 `Within` the run waits for it, and fails if it takes too long ([Timeouts and
 retries](timeouts-and-retries.md)):
 
@@ -122,7 +129,9 @@ engine.Limit(&cloudStep{
 
 `kubectl rollout status` does the same in one blocking command, and that is why it isn't used:
 its exit code doesn't say whether it timed out or the rollout failed, and the run can't show its
-progress or stop it.
+progress or stop it. A rollout that is stuck (an image that can't be pulled, a pod that crashes)
+fails the step with "not done after 5m" and no reason: `kubectl describe deployment NAME` and
+`kubectl get pods` say why.
 
 ## aws: the versioning of a bucket
 
@@ -171,7 +180,7 @@ nothing for "not there" and fails for anything else:
 		// would have to read the words of the error to tell them apart.
 		full := "projects/" + project + "/topics/" + topic
 		got, err := g.out(ctx, "pubsub", "topics", "list", "--filter=name="+full, "--format=value(name)")
-		return got == full, err
+		return slices.Contains(strings.Split(got, "\n"), full), err
 	},
 	apply: func(ctx context.Context) error {
 		_, err := g.out(ctx, "pubsub", "topics", "create", topic, "--quiet")

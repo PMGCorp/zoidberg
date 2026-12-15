@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/PMGCorp/zoidberg/cli"
 	"github.com/PMGCorp/zoidberg/engine"
@@ -40,7 +42,7 @@ func gcloudTopicCreate() cli.Action {
 						// would have to read the words of the error to tell them apart.
 						full := "projects/" + project + "/topics/" + topic
 						got, err := g.out(ctx, "pubsub", "topics", "list", "--filter=name="+full, "--format=value(name)")
-						return got == full, err
+						return slices.Contains(strings.Split(got, "\n"), full), err
 					},
 					apply: func(ctx context.Context) error {
 						_, err := g.out(ctx, "pubsub", "topics", "create", topic, "--quiet")
