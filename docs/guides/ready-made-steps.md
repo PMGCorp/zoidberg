@@ -41,3 +41,6 @@ its `Apply` would change, one line each, and the dry run shows it under the step
 `Check`, it must only read, and it must not show content that may be secret: say that it
 changes instead. The postgres example's `createUser` describes the user it would create and
 says the password isn't shown.
+
+For the cloud CLIs there is no ready-made step: [Kubernetes, AWS and Google Cloud](cloud-clis.md)
+shows how to write one whose check reads the real state.

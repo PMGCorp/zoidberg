@@ -33,6 +33,7 @@ Writing a process:
 - [Timeouts and retries](guides/timeouts-and-retries.md): give a step a timeout, retries, or both.
 - [Script steps](guides/script-steps.md): a script you already have, in any language, as a step.
 - [Secrets](guides/secrets.md): a process holds a reference to a secret, never the secret.
+- [Kubernetes, AWS and Google Cloud](guides/cloud-clis.md): `kubectl`, `aws` and `gcloud` as steps whose checks read the real state, and the one proved on a real cluster.
 - [Ready-made steps](guides/ready-made-steps.md): files and PostgreSQL steps in a line each.
 - [The executors](guides/executors.md): shell commands; then [SQL and other databases](guides/sql.md), [HTTP](guides/http.md) and [SSH](guides/ssh.md).
 - [Composing processes](guides/composing-processes.md): an action made of other actions, as one run.
