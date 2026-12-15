@@ -24,8 +24,9 @@ type world struct {
 
 	// the Deployment
 	deployed      bool
-	image         string
-	notAvailable  int // rollout reads that say "not yet" after a change
+	image         string // the first container, named pause
+	sidecar       string // a second container, named side, when set
+	notAvailable  int    // rollout reads that say "not yet" after a change
 	unreachable   bool
 	rolloutReads  int
 	generation    int
@@ -91,7 +92,14 @@ func (w *world) fake(argv []string) ([]byte, []byte, error) {
 			w.did("create")
 			return ok("deployment.apps/web created")
 		case args[0] == "set":
-			_, w.image, _ = strings.Cut(args[len(args)-1], "=")
+			// CONTAINER=IMAGE changes that container, and "*" changes them all.
+			container, image, _ := strings.Cut(args[len(args)-1], "=")
+			if container == "pause" || container == "*" {
+				w.image = image
+			}
+			if w.sidecar != "" && (container == "side" || container == "*") {
+				w.sidecar = image
+			}
 			w.notAvailable = 2
 			w.did("set image")
 			return ok("deployment.apps/web image updated")
@@ -194,6 +202,18 @@ func TestKubeDeploymentWithAnotherImageIsUpdatedNotCreated(t *testing.T) {
 	res.AssertOK()
 	if !slices.Equal(w.log, []string{"set image"}) || w.image != kubeValues["image"] {
 		t.Errorf("after the run: changes %v, image %q", w.log, w.image)
+	}
+}
+
+// The check reads the first container, so the apply changes that one by its
+// name, and a sidecar keeps its own image.
+func TestKubeDeploymentUpdateLeavesASidecarAlone(t *testing.T) {
+	const sidecar = "registry.k8s.io/pause:3.8"
+	w := &world{deployed: true, image: "registry.k8s.io/pause:3.9", sidecar: sidecar}
+	use(t, w)
+	processtest.New(t, kubeDeploymentRoll()).Run(kubeValues).AssertOK()
+	if w.image != kubeValues["image"] || w.sidecar != sidecar {
+		t.Errorf("after the run: first container %q, sidecar %q, want %q and %q", w.image, w.sidecar, kubeValues["image"], sidecar)
 	}
 }
 
