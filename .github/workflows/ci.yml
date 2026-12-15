@@ -215,3 +215,31 @@ jobs:
       - run: go version
       - run: go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261211212107-2c960c75c82f
       - run: .github/api-compat.sh
+
+  # The kubectl example of docs/guides/cloud-clis.md run against a real Kubernetes
+  # API server: a kind cluster in Docker. Not one of the required checks: it needs
+  # to pull images from registries, so a registry outage is not a reason to hold a
+  # merge. It proves a cluster kind runs, and not a managed one (EKS, GKE, AKS).
+  # kind is a tool, not a dependency: it is not in go.mod. Its version is pinned
+  # here (it also pins the Kubernetes version of the cluster), and is not updated
+  # by Dependabot.
+  kubernetes:
+    name: kubernetes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go install sigs.k8s.io/kind@v0.33.0
+      - run: docker version --format 'docker {{.Server.Version}}' && kind version && kubectl version --client
+      - name: Start a cluster
+        run: kind create cluster --name zoidberg --wait 120s
+      - name: Run the Deployment action against it
+        run: ZOIDBERG_KUBE_CONTEXT=kind-zoidberg go test -tags kind -count=1 -v -run Kind ./examples/cloud
+      - name: Delete the cluster
+        if: always()
+        run: kind delete cluster --name zoidberg

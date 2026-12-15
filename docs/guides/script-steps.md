@@ -84,3 +84,6 @@ left its process tree, such as a daemon.
 
 [`examples/script`](../../examples/script) has a second example, with two scripts that pass an
 output from one to the other.
+
+To run `kubectl`, `aws` or `gcloud` and read what they print, see [Kubernetes, AWS and Google
+Cloud](cloud-clis.md): a check that reads the real state needs more than a script that exits 0.
