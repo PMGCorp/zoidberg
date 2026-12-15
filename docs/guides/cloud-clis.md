@@ -232,13 +232,23 @@ audit log.
   ```sh
   kind create cluster --name zoidberg
   ZOIDBERG_KUBE_CONTEXT=kind-zoidberg go test -tags kind -run Kind ./examples/cloud
-  kind delete cluster --name zoidberg
   ```
 
-  The action itself, with `--dry-run` first, on a cluster whose context is `kind-zoidberg`:
+  The action itself, with `--dry-run` first, on the cluster you just made (its context is
+  `kind-zoidberg`). A dry run still runs `kubectl` against that context, to read what is there; it
+  changes nothing, and it needs a cluster:
 
   ```sh
   go run ./examples/cloud kube deployment roll --context kind-zoidberg --name web --image registry.k8s.io/pause:3.10 --dry-run
+  ```
+
+  A dry run says what a run would do from what it reads now: for a new image on a Deployment that
+  is already rolled out it says `would-apply deployment` and `would-skip rollout`, because it
+  can't know the rollout will start until the apply has been made, and a real run waits for it.
+  When you are done with the cluster:
+
+  ```sh
+  kind delete cluster --name zoidberg
   ```
 
 - **aws and gcloud: fakes only.** The tests in `cloud_test.go` run the steps against a fake that keeps state
