@@ -771,7 +771,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	for _, n := range g.observeNotes(tgt) {
 		fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(n))
 	}
-	for _, n := range g.identityNotes(tgt, strings.Join(path, " ")) {
+	for _, n := range g.identityNotes(tgt, strings.Join(path, " "), outsideWindow) {
 		fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(n))
 	}
 	if n := g.identityNote(); n != "" {

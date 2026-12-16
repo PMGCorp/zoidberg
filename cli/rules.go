@@ -328,6 +328,19 @@ func (a access) label(t *target) string {
 	return a.name
 }
 
+// describe says who is asking, for the lines of rules explain: the principal and
+// the groups of the policy it is in when the rules are about it, else the login
+// name.
+func (a access) describe(t *target) string {
+	if t == nil || t.Rules == nil || t.Rules.ids == nil || a.id == nil {
+		return a.name
+	}
+	if len(a.id.groups) == 0 {
+		return a.id.id.ARN + " (in no group of the policy's principals)"
+	}
+	return a.id.id.ARN + " (in principals group " + strings.Join(a.id.groups, ", ") + ")"
+}
+
 // undecided is the message of a rule that is about the principal when
 // AWS could not say who it is.
 func (a access) undecided(t *target, rule string) string {

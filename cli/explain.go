@@ -196,7 +196,7 @@ func explainOne(g *globals, tgt *target, it checkItem, me access, at time.Time, 
 		case tgt.Rules == nil || tgt.Rules.Run == nil:
 			add("run", "ok", fmt.Sprintf("rules.run of target %s doesn't limit who runs actions: anyone may run %s", tgt.name, action), 0)
 		default:
-			add("run", "ok", fmt.Sprintf("rules.run of target %s lets %s run %s: it allows %s", tgt.name, me.name, action, a.WhoMayRun), 0)
+			add("run", "ok", fmt.Sprintf("rules.run of target %s lets %s run %s: it allows %s", tgt.name, me.describe(tgt), action, a.WhoMayRun), 0)
 		}
 	}
 	if tgt != nil && tgt.MinBuild != "" && !has("min_build") {
@@ -228,7 +228,7 @@ func explainOne(g *globals, tgt *target, it checkItem, me access, at time.Time, 
 			case tgt.Rules == nil || tgt.Rules.OverrideWindow == nil:
 				add("override_window", "ok", "anyone may run outside the window, giving --outside-window and --reason", 0)
 			case mayOverride:
-				add("override_window", "ok", fmt.Sprintf("%s may run outside the window, giving --outside-window and --reason: rules.override_window of target %s allows %s", me.name, tgt.name, tgt.Rules.OverrideWindow), 0)
+				add("override_window", "ok", fmt.Sprintf("%s may run outside the window, giving --outside-window and --reason: rules.override_window of target %s allows %s", me.describe(tgt), tgt.name, tgt.Rules.OverrideWindow), 0)
 			default:
 				for _, s := range viaStops {
 					switch {
@@ -528,6 +528,9 @@ can't be told, else 0.`,
 				who := me.name
 				if len(me.groups) > 0 {
 					who += " (groups " + strings.Join(me.groups, ", ") + ")"
+				}
+				if me.id != nil {
+					who += "; where a target's rules are about who AWS says is asking, " + me.id.id.ARN + " is who counts, not the login name or these groups"
 				}
 				if me.groupsErr != nil {
 					who += fmt.Sprintf(", whose groups aren't known on this machine: %v", me.groupsErr)
