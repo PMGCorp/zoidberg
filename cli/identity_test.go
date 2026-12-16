@@ -257,6 +257,7 @@ func TestPrincipalsPolicyMembers(t *testing.T) {
 		"a user that is a login name":   `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"run": [{"users": ["alice"]}]}}}}`,
 		"rules.approve":                 `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"approve": {"groups": ["ops"]}}}}}`,
 		"rules.confirm":                 `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"confirm": [{"groups": ["ops"]}]}}}}`,
+		"require_plan":                  `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"require_plan": true}}}`,
 		"empty principals":              `{"identity": "sts", "principals": {}, "targets": {"prod": {}}}`,
 	} {
 		t.Run(name, func(t *testing.T) {

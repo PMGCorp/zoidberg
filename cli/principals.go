@@ -35,6 +35,9 @@ type principals struct {
 // would match nobody.
 var awsID = regexp.MustCompile(`^[A-Z0-9]+$`)
 
+// accountNumber is an AWS account's number, which is not a role's ID.
+var accountNumber = regexp.MustCompile(`^[0-9]{12}$`)
+
 // A pattern matches a whole UserId, case-sensitively, with no regular
 // expressions. "*" stands for any run of characters, none included, that has
 // no ":" and no "/"; every other character stands for itself.
@@ -71,6 +74,9 @@ func (p *principals) check() error {
 		return errors.New("principals is empty: name the groups the rules mean, or leave it out")
 	}
 	for _, r := range p.pinned {
+		if accountNumber.MatchString(r) {
+			return fmt.Errorf("pinned_roles: %q is an account number, not a role's ID", r)
+		}
 		if !awsID.MatchString(r) {
 			return fmt.Errorf("pinned_roles: %q isn't a role's ID (write the part before the colon, such as AROAEXAMPLE)", r)
 		}
@@ -101,6 +107,8 @@ func (p *principals) checkPattern(pat string) error {
 	switch {
 	case !awsID.MatchString(role):
 		return fmt.Errorf("%q: the part before the colon is a role's own ID or an IAM user's, written out (capital letters and digits, such as AROAEXAMPLE), not a login name", pat)
+	case accountNumber.MatchString(role):
+		return fmt.Errorf("%q: %s is an account number, which a federated user's ID also starts with and whose name the caller chooses; write a role's or an IAM user's own ID", pat, role)
 	case !hasSession || session == "*" || slices.Contains(p.pinned, role):
 		return nil
 	}

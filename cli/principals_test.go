@@ -61,6 +61,9 @@ func TestPrincipalsCheck(t *testing.T) {
 	bad("a space", &principals{groups: map[string][]string{"ops": {"AROAEXAMPLE:a b"}}})
 	bad("a group name that is not one", &principals{groups: map[string][]string{"Ops": {"AROAEXAMPLE:*"}}})
 	bad("a pinned role with a colon", &principals{groups: map[string][]string{"ops": {"AROAEXAMPLE:*"}}, pinned: []string{"AROAEXAMPLE:x"}})
+	bad("an account number as the role", &principals{groups: map[string][]string{"ops": {"123456789012:*"}}})
+	bad("an account number as an IAM user", &principals{groups: map[string][]string{"ops": {"123456789012"}}})
+	bad("an account number pinned", &principals{groups: map[string][]string{"ops": {"AROAEXAMPLE:*"}}, pinned: []string{"123456789012"}})
 	bad("a pinned login name", &principals{groups: map[string][]string{"ops": {"AROAEXAMPLE:*"}}, pinned: []string{"alice"}})
 }
 
