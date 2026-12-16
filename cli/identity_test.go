@@ -311,6 +311,21 @@ func TestPrincipalsObserve(t *testing.T) {
 	}
 }
 
+// A run outside the window under observe says where the policy's override_window,
+// asked as the identity AWS gave, would decide differently from the file's.
+func TestPrincipalsObserveOverrideWindow(t *testing.T) {
+	useSharedPolicy(t, `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"], "other": ["AROAOTHER:*"]},
+ "targets": {"prod": {"rules": {"override_window": {"groups": ["other"]}}}}}`)
+	SharedPolicy.Observe = true
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}, "windows": [{"days": "mon-sun", "from": "03:00", "to": "03:01", "zone": "UTC"}], "rules": {"override_window": {"users": ["alice"]}}}}`, teamState)
+	asBuild(t, "v1.0.0")
+	rt := newReasonTool()
+	_, errOut, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy", "--outside-window", "--reason", "x")
+	if err != nil || steps(rt) == 0 || !strings.Contains(errOut, "would refuse this run outside the window") {
+		t.Errorf("%v (steps %d)\n%s", err, steps(rt), errOut)
+	}
+}
+
 // rules explain can't be asked about someone else where the rules are about who
 // AWS says is asking, and says who it is for you.
 func TestPrincipalsExplain(t *testing.T) {
@@ -323,6 +338,12 @@ func TestPrincipalsExplain(t *testing.T) {
 	out, _, err := policyRun(t, newReasonTool().systems(), cfg, "--target", "staging", "rules", "explain", "s", "r", "deploy")
 	if ExitCode(err) != 0 && ExitCode(err) != ExitNotAllowed || !strings.Contains(out, "staging") {
 		t.Errorf("explain: exit %d\n%s", ExitCode(err), out)
+	}
+	// Where the rule allows, the line names who AWS says, and the groups of
+	// the policy it is in, not the login name; the header says who counts.
+	out, _, err = policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "rules", "explain", "s", "r", "deploy")
+	if err != nil || !strings.Contains(out, "lets arn:aws:sts::123456789012:assumed-role/ops/alice (in principals group ops) run") || !strings.Contains(out, "is who counts, not the login name") {
+		t.Errorf("explain prod: %v\n%s", err, out)
 	}
 }
 

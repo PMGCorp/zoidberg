@@ -376,7 +376,7 @@ func (g *globals) observeNotes(t *target) []string {
 // when enforcing a policy with principals would decide differently from the
 // targets file's rules about login names: the rules of the target in the policy
 // are asked as the identity AWS gave, and the file's as the login name.
-func (g *globals) identityNotes(t *target, action string) []string {
+func (g *globals) identityNotes(t *target, action string, outsideWindow bool) []string {
 	p := g.sharedPolicy()
 	if p == nil || !p.observe || p.err != nil || p.principals == nil || t == nil || t.observed == nil {
 		return nil
@@ -385,14 +385,22 @@ func (g *globals) identityNotes(t *target, action string) []string {
 	if pt == nil || pt.Rules == nil {
 		return nil
 	}
-	would, now := g.whoAmI().run(pt, action), whoAmI().run(t, action)
-	if (would == "") == (now == "") {
-		return nil
+	ids, names := g.whoAmI(), whoAmI()
+	checks := []struct{ what, would, now string }{{"this run", ids.run(pt, action), names.run(t, action)}}
+	if outsideWindow {
+		checks = append(checks, struct{ what, would, now string }{"this run outside the window", ids.override(pt), names.override(t)})
 	}
-	if would != "" {
-		return []string{fmt.Sprintf("target %s: enforcing the shared policy would refuse this run: %s", t.name, would)}
+	var notes []string
+	for _, c := range checks {
+		switch {
+		case (c.would == "") == (c.now == ""):
+		case c.would != "":
+			notes = append(notes, fmt.Sprintf("target %s: enforcing the shared policy would refuse %s: %s", t.name, c.what, c.would))
+		default:
+			notes = append(notes, fmt.Sprintf("target %s: enforcing the shared policy would allow %s, which the targets file's rules refuse: %s", t.name, c.what, c.now))
+		}
 	}
-	return []string{fmt.Sprintf("target %s: enforcing the shared policy would allow this run, which the targets file's rules refuse: %s", t.name, now)}
+	return notes
 }
 
 // stateWould says that enforcing the policy would refuse a target's runs for where
