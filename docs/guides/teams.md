@@ -171,6 +171,37 @@ cli.SharedPolicy = &cli.PolicyLocation{
   A dry run, `--plan`, `check`, `rules explain` and `config show` still work from the file, with a line saying the
   policy was not read. Nothing is cached on disk, as a copy would be a file an engineer can edit.
 - **Which policy ran.** The `start` line of each run records `policy`: the object's version ID and a short hash.
+- **A policy that is too big, or the bucket that isn't there.** An object over 1 MiB is refused as "not a policy",
+  with exit code 14, without being read whole. The policy's refusals are decided before the state is opened, so with
+  the bucket down or wrong a run is still refused for the policy with 14 when the policy is what's wrong (it can't be
+  read, or the run's state isn't the team's). When the policy is fine and the target isn't governed, a store that
+  can't be opened is the store's error, exit code 2.
+- **A policy that names an action this build doesn't have** is not an error: that entry can't apply to the build, so
+  it is skipped. One policy is shared by every build in use.
+
+### Moving to a shared policy
+
+A team that runs the tool today has its rules in a targets file on each machine. Moving them doesn't need writing
+the policy by hand, and doesn't need to lock anyone out on the day:
+
+1. **Export.** `pgops policy export` prints the policy the targets file already means: for each target (the file's and
+   its inventories'), the guarding members, in the shape the tool reads. Settings, secrets, the default target, state
+   and inventories stay out, and so does a target with no guard members. `--closed` adds `"closed": true`. Nothing is
+   written anywhere: the person who keeps the policy reviews the output and uploads it as `policy.json`.
+2. **Compare.** `pgops policy diff` says, for each target and member, what the file has and what the policy has. It
+   only reads, so a CI job can run it: the exit code is 0 when nothing differs, 5 when something does, 14 when the
+   policy can't be read. Run it on each machine's file, since each may differ. With a closed policy a target the policy
+   doesn't list is a difference (a run against it would be refused); a target only the policy has is said, and is not
+   one.
+3. **Observe.** Build the tool with `Observe: true` in `cli.PolicyLocation`. It reads the policy and uses the targets
+   file as before, nothing is governed or refused, and each run, `check`, `rules explain` and `config show` say where
+   the policy differs ("target prod: require_reason: the targets file has nothing, the shared policy has true"). An
+   unreadable policy is a note too. `Observe` is in the build, like the address, so a targets file can't set it. The
+   audit line's `policy` says `observed <version>`.
+4. **Enforce.** Build without `Observe`. From then on the policy wins, as described above.
+
+Run `policy diff` again after the policy changes; a file that keeps rules the policy now holds is ignored, and
+`config show` names which.
 
 ### Making it read-only
 
@@ -190,12 +221,41 @@ The tool needs no more than `GetObject` there (and `GetObjectVersion` if you rea
 pull request, so a change has two people on it, turn on bucket versioning so old versions can't be quietly replaced,
 and CloudTrail data events for the prefix.
 
+### The rest of the bucket
+
+The policy prefix is the part engineers only read. The rest of the setup is what keeps the audit and the state from
+being rewritten by the people they record:
+
+- **A prefix for each.** Keep the policy, the state (and its audit) under prefixes of their own, and not one inside
+  the other: `pgops-policy/` and `pgops/` above, not `pgops/policy/`. The team role's policy above names `pgops/*` and
+  nothing near `pgops-policy/`.
+- **Audit write-once.** The audit lines are objects under `<state prefix>/…/audit/…`, and each is written once. Turn on
+  S3 Object Lock for the bucket (versioning comes with it) with a default retention, in compliance mode if you want
+  nobody to be able to shorten it, or governance mode and keep `s3:BypassGovernanceRetention` away from the team's
+  role. Then deny engineers `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:PutObjectRetention` and
+  `s3:BypassGovernanceRetention` on `arn:aws:s3:::acme-ops-state/pgops/*/audit/*` (a wildcard matches slashes), and
+  leave them `s3:PutObject` there, which the tool needs to add a line. The locks and `state.json` keep the delete and
+  overwrite rights the tool uses for them, so the deny is on the `audit/` keys only.
+- **Versioning and CloudTrail.** Versioning on the whole bucket, so an overwritten or deleted object has its earlier
+  version; CloudTrail data events on the bucket, so who did what to it is recorded where the team's role can't reach.
+- **Read the policy with its own role or the team's.** If the policy and the state share a bucket, the team's role is
+  the one policy above plus `s3:GetObject` on `pgops-policy/*`; the Deny keeps it from anything else there.
+
+This setup has not been run against a real AWS account by the people who wrote it; test it in a scratch bucket before
+you rely on it, with an engineer's role: try to overwrite the policy, to delete an audit line, and to delete a version.
+
 ### What it does not stop
 
 It stops `--config` and edits of the file; it does not stop someone who builds their own tool, or points
 `AWS_ENDPOINT_URL` or `AWS_PROFILE` at a server they run. Open mode leaves a new target name unguarded. Whoever holds
 the policy-admin role changes the rules, and every engineer can read them. The real wall for the rest is credentials
 that only a CI role holds. See [limitations](../reference/limitations.md).
+
+A laptop that has these rights can still do this much: read the policy and every object under the state prefix,
+including `state.json`, which holds the outputs of the steps of a run that is still active; write and delete locks and
+`state.json` under the state prefix (so it can break a lock, or change what a `--resume` continues); and add audit
+lines. It can't change the policy, or delete or shorten an audit line, with the setup above. It can still run a tool it
+built itself, one built without the policy, or one pointed at another endpoint.
 
 ## Asking before you try
 

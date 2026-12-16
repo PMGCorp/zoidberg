@@ -514,9 +514,15 @@ func (p *policyReader) ReadPolicy(ctx context.Context) ([]byte, string, error) {
 		return nil, "", err
 	}
 	defer out.Body.Close()
-	data, err := io.ReadAll(out.Body)
+	if aws.ToInt64(out.ContentLength) > store.MaxPolicySize {
+		return nil, "", store.ErrPolicyTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(out.Body, store.MaxPolicySize+1))
 	if err != nil {
 		return nil, "", err
+	}
+	if len(data) > store.MaxPolicySize {
+		return nil, "", store.ErrPolicyTooLarge
 	}
 	return data, aws.ToString(out.VersionId), nil
 }

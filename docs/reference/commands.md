@@ -21,6 +21,9 @@ the name of one of the tool's systems.
 | `plan show` | Show a plan: what was planned, by whom, and what the steps would do. |
 | `rehearse` | Run the actions that set `Rehearse` on a target that isn't production, unattended, and say which broke: [Rehearsing on staging](../guides/ci-cron-and-bots.md#rehearsing-on-staging). Exits 2 when it isn't allowed to start: a production target, a target the file doesn't name, or no target marked production. |
 | `rot` | Say which processes may have rotted, from their history: [Which processes may have rotted](../guides/run-history.md#which-processes-may-have-rotted). Exits 2 when the report can't be made: a bad flag, a store that can't be opened, a targets file that is wrong. |
+| `policy` | Move the targets file's rules to a shared policy, and see how they differ. |
+| `policy diff` | Say where the targets file's guard differs from the shared policy: [Moving to a shared policy](../guides/teams.md#moving-to-a-shared-policy). |
+| `policy export` | Print the shared policy that this targets file means, for whoever keeps the policy to upload: [Moving to a shared policy](../guides/teams.md#moving-to-a-shared-policy). |
 | `rules` | Ask what the targets' rules allow. |
 | `rules explain` | Say who may run an action on a target, and which rule stops whom, before anyone tries: [Asking before you try](../guides/teams.md#asking-before-you-try). |
 | `runs` | List recent runs, newest first. |
@@ -40,7 +43,7 @@ the name of one of the tool's systems.
 A system, a resource or an action can't be named like a command the tool already has at that level: `zoidberg new` refuses the
 name, and a tool that registers one stops at start.
 
-- A **system** can't be `help`, `completion`, `docs`, `runs`, `check`, `lint`, `rot`, `rehearse`, `plan`, `apply` or `rules`.
+- A **system** can't be `help`, `completion`, `docs`, `runs`, `check`, `lint`, `rot`, `rehearse`, `plan`, `apply`, `rules` or `policy`.
 - A **resource** can't be `config`.
 - An action's parameter can't be named like one of [the flags every action takes](#flags-of-an-action).
 
@@ -110,6 +113,8 @@ Every action takes these, besides its own parameters. A parameter can't have one
 | `rot --exit-code` | Exit with code 11 when any process is listed, 0 when none is. |
 | `rot --older-than` | A process whose last successful run ended longer ago than this is listed: a [length of time](#lengths-of-time) such as `30d`, `2w` or `12h`. `30d` when left out. |
 | `rot --output` | `text`, or `json` for one JSON object per process and a summary. |
+| `policy diff --output` | `text`, or `json` for one JSON object per difference. |
+| `policy export --closed` | Write `"closed": true`, so a run against a target the policy doesn't list is refused. |
 | `rules explain --exit-code` | For one action on one target, exit with the code a run would give at its first stop (9, 8, 7 or 2); for more, 9 when any is stopped, then 6 when any can't be told. 0 when it answers, without this flag. |
 | `rules explain --groups` | With `--user`: the groups that user is in, as `a,b`, for a user the machine doesn't know. |
 | `rules explain --output` | `text`, or `json` for one JSON object per answer. |

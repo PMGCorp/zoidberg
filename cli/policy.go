@@ -41,6 +41,11 @@ type PolicyLocation struct {
 	State string
 	// Policy is where the policy is: the object policy.json in the store.
 	Policy string
+	// Observe makes the tool read the policy and only say where the targets
+	// file's guard differs from it: nothing is governed or refused. It is for
+	// the weeks before a team turns the policy on, and it is set here, in the
+	// build, so that a targets file can't switch the policy off.
+	Observe bool
 }
 
 // SharedPolicy is the team's shared policy, or nil for a tool that has none,
@@ -52,6 +57,7 @@ type sharedPolicy struct {
 	where   string // where it was read from, for a message
 	version string // the store's version of the object and a short hash of its text; "" when not read
 	closed  bool   // every target must be in the policy
+	observe bool   // read, not enforced
 	targets map[string]*target
 	err     error // why it wasn't read, or isn't a policy
 }
@@ -80,7 +86,7 @@ type policyCache struct {
 }
 
 func readPolicy(ctx context.Context, where string, params map[string]bool, actions map[string][]Param) *sharedPolicy {
-	p := &sharedPolicy{where: where}
+	p := &sharedPolicy{where: where, observe: SharedPolicy != nil && SharedPolicy.Observe}
 	kind, settings, err := oneStore(where)
 	if err != nil {
 		p.err = fmt.Errorf("the tool's built-in policy location: %w", err)
@@ -99,6 +105,10 @@ func readPolicy(ctx context.Context, where string, params map[string]bool, actio
 		return p
 	case err != nil:
 		p.err = err
+		return p
+	}
+	if len(data) > store.MaxPolicySize {
+		p.err = fmt.Errorf("it isn't a policy: %w", store.ErrPolicyTooLarge)
 		return p
 	}
 	var f struct {
@@ -193,7 +203,12 @@ func (c *config) applyPolicy(p *sharedPolicy) {
 	}
 	for name, pt := range p.targets {
 		local := c.Targets[name]
-		if local == nil || local.policy != nil {
+		if local == nil || local.policy != nil || local.observed != nil {
+			continue
+		}
+		if p.observe {
+			local.observed = p
+			local.differs = differences(name, local, pt)
 			continue
 		}
 		merged := *pt
@@ -239,6 +254,70 @@ func ignoredGuard(local, policy *target) []string {
 	return names
 }
 
+// differences says, for each guard member, where the local target is not what the
+// policy has: what enforcing the policy would change for it.
+func differences(name string, local, policy *target) []string {
+	var lines []string
+	for _, d := range guardDiffs(name, local, policy) {
+		lines = append(lines, d.String())
+	}
+	return lines
+}
+
+// guardValue is a guard member's value for a message.
+func guardValue(v any) string {
+	if reflect.ValueOf(v).IsZero() {
+		return "nothing"
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	var x any
+	if json.Unmarshal(b, &x) != nil {
+		return string(b)
+	}
+	if x = prune(x); x == nil {
+		return "nothing"
+	}
+	b, err = json.Marshal(x, json.Deterministic(true))
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
+}
+
+// observeNotes are the lines a command says about a target when the tool only
+// observes its shared policy: where enforcing would change the target's guard,
+// and that the target is not in a closed policy.
+func (g *globals) observeNotes(t *target) []string {
+	p := g.sharedPolicy()
+	if p == nil || !p.observe {
+		return nil
+	}
+	if p.err != nil {
+		return []string{policyUnreadable(p)}
+	}
+	switch {
+	case t == nil:
+		return nil
+	case t.observed != nil:
+		return t.differs
+	case p.closed:
+		return []string{fmt.Sprintf("target %s is not in the shared policy (%s), which is closed: enforcing it would refuse runs against it", t.name, p.where)}
+	}
+	return nil
+}
+
+// policyUnreadable says the policy could not be read, and what that means.
+func policyUnreadable(p *sharedPolicy) string {
+	s := fmt.Sprintf("the shared policy at %s could not be read (%s)", p.where, p.err)
+	if p.observe {
+		return s + "; the tool only observes it, so the targets file is used"
+	}
+	return s + "; a run that changes something is refused until it can be read"
+}
+
 // policyNote says, for config show and rules explain, that the target's guard is
 // the shared policy's.
 func (t *target) policyNote() string {
@@ -254,10 +333,15 @@ func (t *target) policyNote() string {
 
 // policyVersion is the version of the shared policy that governs the target, "" if none does.
 func (t *target) policyVersion() string {
-	if t == nil || t.policy == nil {
+	switch {
+	case t == nil:
 		return ""
+	case t.policy != nil:
+		return t.policy.version
+	case t.observed != nil:
+		return "observed " + t.observed.version
 	}
-	return t.policy.version
+	return ""
 }
 
 // policyGate is what the policy says about a run, for runStops.
@@ -282,6 +366,9 @@ func policyStops(in *policyGate, t *target) []stop {
 		return nil
 	}
 	p := in.p
+	if p.observe {
+		return nil
+	}
 	switch {
 	case p.err != nil:
 		return []stop{{ExitPolicy, "policy", fmt.Sprintf("the shared policy at %s can't be used: %v; runs that change something are refused until it can be read (a dry run, check and the commands that only read are not)", p.where, p.err), false}}

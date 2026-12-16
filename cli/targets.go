@@ -117,6 +117,11 @@ type target struct {
 	// the file's; ignored names the file's own guard members that it replaced.
 	policy  *sharedPolicy
 	ignored []string
+	// observed is the shared policy, for a target that it lists when the tool only
+	// observes it: the file's guard is kept, and differs says where the policy's
+	// is not the same.
+	observed *sharedPolicy
+	differs  []string
 }
 
 // targetName is what a target may be called. It names a state directory,
@@ -178,6 +183,18 @@ func homeRelative(path string) string {
 // loadConfig reads the targets file. A missing file is no targets, unless
 // it was named with --config.
 func loadConfig(g *globals) (*config, error) {
+	c, err := loadConfigFile(g)
+	if err != nil {
+		return nil, err
+	}
+	c.pol = g.sharedPolicy()
+	c.applyPolicy(c.pol)
+	return c, nil
+}
+
+// loadConfigFile is the targets file as it is, with no shared policy applied: the
+// file's own guard, for policy export and policy diff.
+func loadConfigFile(g *globals) (*config, error) {
 	path, given, err := configPath(g.tool, *g.config)
 	if err != nil {
 		return nil, err
@@ -196,8 +213,6 @@ func loadConfig(g *globals) (*config, error) {
 	if err := c.check(g.params, g.actions); err != nil {
 		return nil, fmt.Errorf("%s: %w", homeRelative(path), err)
 	}
-	c.pol = g.sharedPolicy()
-	c.applyPolicy(c.pol)
 	return c, nil
 }
 

@@ -366,7 +366,7 @@ func New(tool string, systems ...System) *cobra.Command {
 	g.target = root.PersistentFlags().String("target", "",
 		"the target to run against, from the targets file (default: its default target, if any)")
 
-	sysNames := names(tool, "help", "completion", "docs", "runs", "check", "lint", "rot", "rehearse", "plan", "apply", "rules") // cobra adds help and completion
+	sysNames := names(tool, "help", "completion", "docs", "runs", "check", "lint", "rot", "rehearse", "plan", "apply", "rules", "policy") // cobra adds help and completion
 	root.AddCommand(docsCmd(tool, systems))
 	root.AddCommand(runsCmd(g))
 	root.AddCommand(checkCmd(g))
@@ -376,6 +376,7 @@ func New(tool string, systems ...System) *cobra.Command {
 	root.AddCommand(planCmd(g))
 	root.AddCommand(applyCmd(g))
 	root.AddCommand(rulesCmd(g))
+	root.AddCommand(policyCmd(g))
 	for _, sys := range systems {
 		sysNames.add(sys.Name)
 		sysCmd := group(sys.Name, orSaid(printable.Line(sys.Short), "Commands for "+sys.Name))
@@ -615,6 +616,14 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		}
 		return withCode(ExitUsage, err)
 	}
+	// What the policy refuses needs no store, and is said before one is opened:
+	// with the bucket down or wrong, the run is still refused for the policy,
+	// not for the store.
+	if !dryRun && !o.unlock && !o.abandon {
+		if ps := policyStops(g.policyGate(), tgt); len(ps) > 0 {
+			return withCode(ps[0].Code, errors.New(ps[0].message(tgt)))
+		}
+	}
 	st, err := g.openStore(cmd.Context())
 	if err != nil {
 		if errors.Is(err, store.ErrNotAnswering) {
@@ -753,9 +762,12 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		}
 	}
 	if dryRun {
-		if pg := g.policyGate(); pg != nil && pg.p.err != nil {
-			fmt.Fprintf(env.Prompt, "note: the shared policy at %s could not be read (%s), so this dry run uses the targets file alone; a run that changes something is refused until it can be read\n", printable.Line(pg.p.where), printable.Line(pg.p.err.Error()))
+		if pg := g.policyGate(); pg != nil && pg.p.err != nil && !pg.p.observe {
+			fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(policyUnreadable(pg.p)))
 		}
+	}
+	for _, n := range g.observeNotes(tgt) {
+		fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(n))
 	}
 	revertID := ""
 	if reverting != nil {
@@ -1223,6 +1235,9 @@ func configCmd(g *globals, sys System) *cobra.Command {
 				if note := t.policyNote(); note != "" {
 					fmt.Fprintf(out, "    %s\n", printable.Line(note))
 				}
+				for _, d := range t.differs {
+					fmt.Fprintf(out, "    observed: %s\n", printable.Line(d))
+				}
 				for _, line := range t.Rules.show() {
 					fmt.Fprintf(out, "    rule, %s\n", printable.Line(line))
 				}
@@ -1231,7 +1246,7 @@ func configCmd(g *globals, sys System) *cobra.Command {
 				}
 			}
 			if c.pol != nil && c.pol.err != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: the shared policy at %s could not be read (%s): the targets above are the file's own, and a run that changes something is refused until it can be read\n", printable.Line(c.pol.where), printable.Line(c.pol.err.Error()))
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s; the targets above are the file's own\n", printable.Line(policyUnreadable(c.pol)))
 			}
 			if inventoryErr != nil {
 				return withCode(ExitUsage, inventoryErr)

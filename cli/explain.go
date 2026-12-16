@@ -208,6 +208,11 @@ func explainOne(g *globals, tgt *target, it checkItem, me access, at time.Time, 
 	if pg := gate.policy; pg != nil && pg.p.err != nil {
 		add("policy", "note", "the shared policy could not be read ("+pg.p.err.Error()+"), so this answer is from the targets file alone and may not be what a run is held to", 0)
 	}
+	if tgt != nil && tgt.observed != nil {
+		for _, d := range tgt.differs {
+			add("policy", "note", "observed only: "+d, 0)
+		}
+	}
 	if tgt != nil && len(tgt.Windows) > 0 {
 		if open, _, _ := tgt.windowOpen(at); open {
 			add("window", "ok", fmt.Sprintf("target %s is inside its maintenance window now (%s)", tgt.name, tgt.windowList()), 0)
