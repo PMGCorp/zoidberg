@@ -16,7 +16,7 @@ Every action checks each step before changing anything, and takes these flags:
 | `--plan FILE` | Do a dry run and save what would happen to FILE, as a plan for someone else to approve (`plan approve`) and carry out (`apply`). |
 | `--revert RUN` | Undo what a run changed, in reverse order, with each step's declared undo (`engine.Undo`): RUN is an ID from `runs`, or the start of one, and the target and values are the run's. With `--dry-run` it shows what would be undone, with `--resume` it continues that revert, and with `--plan FILE` it is planned like any change. |
 | `--unlock` | Break the lock held on this action and target, for a run that crashed or a machine that is gone, in a store that several machines share. It starts no run, needs `--reason`, and the history records who broke whose lock. A local state directory has nothing to unlock. |
-| `--abandon` | End the parked run of this action and target (see [parking a run](../guides/timeouts-and-retries.md#parking-a-run-for-hours-or-days)): it can't be resumed, and a new run may start. It starts no run, needs `--reason`, refuses while a process holds the lock, and the history records who ended it, and why. |
+| `--abandon` | End the parked run of this action and target (see [parking a run](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/timeouts-and-retries.md#parking-a-run-for-hours-or-days)): it can't be resumed, and a new run may start. It starts no run, needs `--reason`, refuses while a process holds the lock, and the history records who ended it, and why. |
 | `--targets` | Run the action on each of these targets, one run apiece, and print a summary of how each ended. Give names and patterns separated by commas, such as `web-1,web-2` or `'web-*'`; a name or pattern that matches no target is refused. Each target's run is the run `--target` makes, with its own lock, state, history and rules, and a target that fails or is refused doesn't stop the others. Not with `--target`, `--plan`, `--revert`, `--unlock`, `--abandon` or `--exit-code`; `--resume` needs `--fleet`. |
 | `--canary` | With `--targets`, run these targets first, and the rest only if every one of them succeeded: a number is the first that many in name order (always a count; name a target called 2 as the pattern `[2]`), anything else is names and patterns from the selection, such as `web-1,web-2`. A canary that fails, is refused, is locked or needs a person stops the fleet, and the rest are `not-started`. |
 | `--max-failures` | With `--targets`, stop starting targets once more than this many failed; `0` stops at the first failure. A number, or a percentage of the selected targets rounded down, so `10%` of fewer than ten targets is `0`. Targets already running finish. A target the rules, window or plan requirement refused doesn't count, but a refused canary still stops the fleet. |
@@ -114,7 +114,7 @@ clientonboard client account onboard --client <client> --host <host> --admin-pas
 | `--zone` | string | yes |  | the DNS zone, such as example.invalid; from the target |
 | `--address` | string | yes |  | the IPv4 address the client's name points at; from the target |
 | `--ttl` | int | no | `3600` | the record's TTL in seconds (60 to 86400) |
-| `--config-url` | string | yes |  | where the config repository serves its files, such as https://git.example.invalid/raw/config/clients: the client's entry is <client>.yaml there; from the target |
+| `--config-url` | string | yes |  | where the config repository serves its files, such as https://git.example.invalid/raw/config/clients: the client's entry is \<client>.yaml there; from the target |
 | `--config-token` | string | yes |  | a secret reference to a token that reads the config repository; from the target |
 
 Examples:
@@ -138,8 +138,8 @@ Steps, as built for the command above:
 
 2. `confirm-onboarding`, a confirmation: the run asks before going on, after showing:
 
-   Onboard the client <client>: create the role and database client_<client> on <host>, the folder <clients-dir>/<client> on <folder-host>, and the DNS name <client>.<zone> pointing at <address>.
-   A person then merges the client's entry in the config repository (<config-url>/<client>.yaml) and sends the welcome.
+   Onboard the client \<client>: create the role and database client_\<client> on \<host>, the folder \<clients-dir>/\<client> on \<folder-host>, and the DNS name \<client>.\<zone> pointing at \<address>.
+   A person then merges the client's entry in the config repository (\<config-url>/\<client>.yaml) and sends the welcome.
 
 3. `create-role`: the owner of everything the client has, which nobody can log in as
 
@@ -178,9 +178,9 @@ Steps, as built for the command above:
 
 8. `add-to-config-repo`, by hand: the run waits for the operator to confirm it is done.
 
-   Add <client>.yaml to the config repository (open a pull request with the client's entry and merge it).
-   The run goes on when <config-url>/<client>.yaml can be read.
+   Add \<client>.yaml to the config repository (open a pull request with the client's entry and merge it).
+   The run goes on when \<config-url>/\<client>.yaml can be read.
 
 9. `welcome-the-client`, by hand: the run waits for the operator to confirm it is done.
 
-   Send <client> the welcome: the address <client>.<zone>, how to get their login for the database client_<client>, and who to ask for help.
+   Send \<client> the welcome: the address \<client>.\<zone>, how to get their login for the database client_\<client>, and who to ask for help.
