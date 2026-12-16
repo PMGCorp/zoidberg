@@ -76,6 +76,11 @@ type target struct {
 	// required.
 	ChangePattern string `json:"change_pattern"`
 	changeRE      *regexp.Regexp
+	// MinBuild is the oldest build of the tool that may run against the target
+	// something that changes it: a version such as v1.4.0, compared with the
+	// tool's --version. An older build, one with no version, and one made from
+	// a checkout with changes, are refused with exit code 13.
+	MinBuild string `json:"min_build"`
 	// Webhook is a secret reference to a URL that gets a JSON message when
 	// a run against the target starts and when it ends. The URL is a secret:
 	// for most chat services, whoever has it can post.
@@ -237,6 +242,11 @@ func checkTarget(name string, t *target, params map[string]bool, actions map[str
 			return fmt.Errorf("target %s: change_pattern %q is not a regular expression: %v", name, t.ChangePattern, err)
 		}
 		t.changeRE = re
+	}
+	if t.MinBuild != "" {
+		if _, ok := parseSemver(t.MinBuild); !ok || strings.Contains(t.MinBuild, "+") {
+			return fmt.Errorf("target %s: min_build %q is not a version such as \"v1.4.0\"", name, t.MinBuild)
+		}
 	}
 	for _, a := range t.Standard {
 		if a == "" || a != strings.Join(strings.Fields(a), " ") {

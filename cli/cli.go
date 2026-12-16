@@ -623,7 +623,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	// What the target's rules and settings say about starting: the rules' stops
 	// come first, before anything else that could start or change something.
 	stops, outside, err := runStops(gateIn{me: whoAmI(), tool: g.tool, tgt: tgt, path: path, act: act, apply: o.apply, dryRun: dryRun,
-		outsideWindow: outsideWindow, given: given, reason: reason, change: change, planning: o.plan != "", at: now(), zone: userZone()})
+		outsideWindow: outsideWindow, given: given, reason: reason, change: change, planning: o.plan != "", build: toolVersion(), at: now(), zone: userZone()})
 	if err != nil {
 		return withCode(ExitUsage, err)
 	}
@@ -745,7 +745,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if reverting != nil {
 		revertID = reverting.id
 	}
-	opts := engine.Options{Params: values, Target: targetName, Version: act.Version, Reverts: revertID, Dir: dir}
+	opts := engine.Options{Params: values, Target: targetName, Version: act.Version, Build: toolVersion(), Reverts: revertID, Dir: dir}
 	if o.apply != nil {
 		// Before anything is changed: the steps are the plan's, and what it
 		// found done still is.
@@ -821,6 +821,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		Params:           values,
 		Target:           targetName,
 		Version:          act.Version,
+		Build:            toolVersion(),
 		AllowChanged:     allowChanged,
 		Reason:           reason,
 		Change:           change,

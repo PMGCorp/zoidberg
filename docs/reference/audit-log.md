@@ -36,6 +36,8 @@ of the same shape: see [JSON events](json-events.md).
 | `target` | The target the run was against. |
 | `run` | `start` or `end`, on the line each invocation of a run writes first and last. |
 | `resume` | `true` on the `start` line of a resumed run. |
+| `build` | The build of the tool that made the invocation (its `--version`), on a `start` line. |
+| `started_by_build` | On the `start` line of a resume by another build than the one that started the run: the build that started it. The resume also prints a warning. Runs started before builds were recorded have none, and say nothing. |
 | `reason` | Why the run was started (`--reason`), on a `start` line. |
 | `change` | The change ticket the invocation was made under (`--change`), on a `start` line, and on the line of a `--unlock` or `--abandon` given one. |
 | `recovery_time` | The objective the target set for the action when the invocation started, as written (`"30m"`), on a `start` line. The run is judged by the first start line's. |

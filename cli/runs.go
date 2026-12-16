@@ -95,6 +95,11 @@ type auditLine struct {
 	// Process is the fingerprint of the steps that ran. Logs from before it
 	// was recorded lack it.
 	Process string `json:"process,omitempty"`
+	// Build is on a start line: the build of the tool that made the invocation.
+	// StartedBy is on the start line of a resume by another build: the build
+	// that started the run.
+	Build     string `json:"build,omitempty"`
+	StartedBy string `json:"started_by_build,omitempty"`
 	// Scope and ScopePath are on the lines of a step of an action that another
 	// action uses: the name of the use, and the used action's command path.
 	Scope     string `json:"scope,omitempty"`

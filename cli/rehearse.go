@@ -430,6 +430,8 @@ func skipReason(code int, err error) string {
 		return "the target needs an approved plan, or a plan can't be used: " + err.Error()
 	case ExitNotAllowed:
 		return "the target's rules don't let this user run it: " + err.Error()
+	case ExitOldBuild:
+		return "this build is too old for the target: " + err.Error()
 	case ExitParked:
 		return "parked: a rehearsal doesn't wait for a time, so it stopped at the park and left the run parked, neither passed nor broken (" + err.Error() + ")"
 	}

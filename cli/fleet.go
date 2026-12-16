@@ -69,10 +69,10 @@ func stoppedCode(code int) bool {
 	return code == ExitInterrupted || code == ExitTerminated || code == ExitHangup
 }
 
-// refusedCodes are the codes of a run that the target's rules, window or plan
-// requirement refused to start.
+// refusedCodes are the codes of a run that the target's rules, window, plan
+// requirement or minimum build refused to start.
 func refusedCode(code int) bool {
-	return code == ExitOutsideWindow || code == ExitPlanRefused || code == ExitNotAllowed
+	return code == ExitOutsideWindow || code == ExitPlanRefused || code == ExitNotAllowed || code == ExitOldBuild
 }
 
 // selectTargets returns the targets --targets names, in name order, each

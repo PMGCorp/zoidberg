@@ -82,6 +82,42 @@ name is the operating system's word, and the check a guard rail. Real access con
 roles, the cloud's policies, and a [Vault](secrets.md#secrets-in-vault) policy per path, which decide what
 a person can actually reach.
 
+## Keeping builds up to date
+
+Each team builds its own tool, so an engineer can run a build from months ago against production.
+A target can say how old a build may be:
+
+```json
+{"targets": {"prod": {"min_build": "v1.4.0", "settings": {"host": "db.prod"}}}}
+```
+
+A run that changes `prod` by an older build stops before any step, with exit code 13:
+
+```text
+pgops is build v1.3.9, which is older; target prod needs build v1.4.0 or later (min_build in the targets file): update the tool (install the latest release, or rebuild it from the current source) and run it again
+```
+
+- **What is compared.** `pgops --version` against `min_build`, as semantic versions. A tool gets its
+  version from `cli.Version`, which `zoidberg release-setup` sets from the release tag; a tool
+  installed with `go install` of a tagged version has it too. A build of a commit after `v1.4.0`
+  counts as newer, and a release candidate as older.
+- **Development builds are refused.** A tool built from a checkout has no version, or has
+  local changes, and can't show it is new enough, so it can't change a target with `min_build`.
+  Build from a clean checkout of a tagged version, or install a release. There is no flag that
+  lets a development build through. Targets without `min_build` are not affected.
+- **What is held to it.** A run, `--resume`, `--revert`, `apply` and each target of a fleet. A dry run,
+  `--plan`, `check` and the commands that only read are not, so an old build can still show what it
+  would do. `rules explain` says whether this build is new enough.
+- **It is in the targets file.** Whoever can pass `--config` another file can take it out; it keeps
+  an honest mistake from reaching production, and doesn't stop someone who works around it. See
+  [limitations](../reference/limitations.md).
+
+A `--resume` by another build than the one that started the run prints a warning naming both, and
+records them on the `start` line of the [audit log](../reference/audit-log.md). It doesn't refuse: with the same steps and
+`Version` the author says the process is the same, and a release should not strand a run that is parked
+for days. When a step's code changes in a way that makes completed steps wrong, change `Version`
+and the resume is refused, as before (`--allow-changed` goes through).
+
 ## Asking before you try
 
 `<tool> rules explain` says what the rules and settings of a target say, without running anything:

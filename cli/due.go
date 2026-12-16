@@ -495,7 +495,7 @@ func resumeDueRun(cmd *cobra.Command, g *globals, cfg *config, r *runInfo, reaso
 		res.Outcome, res.Error = dueWindow, text
 	case res.ExitCode == ExitNeedsPerson:
 		res.Outcome, res.Error, res.output = dueNeedsPerson, err.Error(), tailLines(buf.String(), 8)
-	case res.ExitCode == ExitNotAllowed, res.ExitCode == ExitPlanRefused, res.ExitCode == ExitUsage:
+	case res.ExitCode == ExitNotAllowed, res.ExitCode == ExitPlanRefused, res.ExitCode == ExitOldBuild, res.ExitCode == ExitUsage:
 		res.Outcome, res.Error = dueRefused, err.Error()
 	default:
 		res.Outcome, res.Error, res.output = dueFailed, err.Error(), tailLines(buf.String(), 8)

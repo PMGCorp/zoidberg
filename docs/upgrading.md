@@ -17,6 +17,12 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+**New, nothing to change:** a target can set `min_build`, and a run by an older build, one with no version or one made with local changes is refused on it with the new exit code 13 (`old-build`). A target without it is unchanged. A script that treats an unknown exit code as a failure needs nothing; one that lists codes can add 13. See [keeping builds up to date](guides/teams.md#keeping-builds-up-to-date).
+
+**Behaviour:** a `--resume` by another build than the one that started the run prints a warning, and the audit log's `start` line has `build` and, on that resume, `started_by_build`. Runs started before this release record no build, so their resume says nothing.
+
 ## v0.22.0
 
 **Breaking, no deprecation:** the module path is now `github.com/PMGCorp/zoidberg`; it was `github.com/TheLoomLabs/zoidberg`. The project moved to a new account, and a Go module's path is its address, so every tool that imports zoidberg must change its imports to move to this release. Nothing else changes: the code, the files and the command line are the same. This is decided by the maintainer and is not preceded by a deprecation, because the address itself changed.
