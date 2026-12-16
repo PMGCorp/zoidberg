@@ -50,6 +50,11 @@ type auditLine struct {
 	// outside its target's maintenance window, with --outside-window.
 	OutsideWindow bool   `json:"outside_window,omitzero"`
 	User          string `json:"user,omitempty"`
+	// Identity, UserID and Account are on a start line and on the line of an
+	// answer: who the service behind the store says the credentials belong to.
+	Identity string `json:"identity,omitempty"`
+	UserID   string `json:"userid,omitempty"`
+	Account  string `json:"account,omitempty"`
 	// Note is on a start line: how the invocation was allowed to start, when
 	// that isn't a reason (see engine.Options.Note).
 	Note string `json:"note,omitempty"`

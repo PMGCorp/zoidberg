@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -59,8 +61,12 @@ type sharedPolicy struct {
 	version string // the store's version of the object and a short hash of its text; "" when not read
 	closed  bool   // every target must be in the policy
 	observe bool   // read, not enforced
-	targets map[string]*target
-	err     error // why it wasn't read, or isn't a policy
+	// identity is set when the policy asks the runs it governs to record who AWS
+	// says they are; stsEndpoint is where to ask, or "" for the regional one.
+	identity    bool
+	stsEndpoint string
+	targets     map[string]*target
+	err         error // why it wasn't read, or isn't a policy
 }
 
 // policyTimeout is how long reading the policy may take.
@@ -113,10 +119,16 @@ func readPolicy(ctx context.Context, where string, params map[string]bool, actio
 		return p
 	}
 	var f struct {
-		Closed  bool               `json:"closed"`
-		Targets map[string]*target `json:"targets"`
+		Closed      bool               `json:"closed"`
+		Identity    string             `json:"identity"`
+		STSEndpoint string             `json:"sts_endpoint"`
+		Targets     map[string]*target `json:"targets"`
 	}
 	if err := json.Unmarshal(data, &f, json.RejectUnknownMembers(true)); err != nil {
+		p.err = fmt.Errorf("it isn't a policy: %w", err)
+		return p
+	}
+	if err := checkIdentity(f.Identity, f.STSEndpoint); err != nil {
 		p.err = fmt.Errorf("it isn't a policy: %w", err)
 		return p
 	}
@@ -143,7 +155,28 @@ func readPolicy(ctx context.Context, where string, params map[string]bool, actio
 		p.version = version + " " + p.version
 	}
 	p.closed, p.targets = f.Closed, f.Targets
+	p.identity, p.stsEndpoint = f.Identity == "sts", f.STSEndpoint
 	return p
+}
+
+// checkIdentity refuses an identity member that can't mean what it says: only
+// "sts" is known, and the endpoint to ask is an address that is asked over TLS,
+// since a name given over a plain connection can be made up on the way.
+func checkIdentity(identity, endpoint string) error {
+	switch {
+	case identity != "" && identity != "sts":
+		return fmt.Errorf("identity %q: the only way to find who someone is so far is \"sts\"", identity)
+	case endpoint != "" && identity == "":
+		return errors.New("sts_endpoint is given without \"identity\": \"sts\"")
+	case endpoint == "":
+		return nil
+	}
+	u, err := url.Parse(endpoint)
+	switch {
+	case err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "":
+		return fmt.Errorf("sts_endpoint %q: give an https address, such as https://vpce-0abc.sts.eu-west-1.vpce.amazonaws.com; the answer says who someone is, so it is asked over TLS", endpoint)
+	}
+	return nil
 }
 
 // withNamed is actions with each action path the policy names for the target
@@ -358,6 +391,9 @@ func (t *target) policyVersion() string {
 // policyGate is what the policy says about a run, for runStops.
 type policyGate struct {
 	p *sharedPolicy
+	// idErr is why AWS could not say who the run's credentials are, when the
+	// policy asks for it.
+	idErr error
 	// stateWhy is why the run's state wouldn't be kept in the team's store, "" when it would.
 	stateWhy string
 }
@@ -368,7 +404,9 @@ func (g *globals) policyGate() *policyGate {
 	if SharedPolicy == nil {
 		return nil
 	}
-	return &policyGate{p: g.sharedPolicy(), stateWhy: g.stateMismatch()}
+	pg := &policyGate{p: g.sharedPolicy(), stateWhy: g.stateMismatch()}
+	_, pg.idErr = g.caller()
+	return pg
 }
 
 // policyStops are what the shared policy keeps a run that changes something from.
@@ -389,8 +427,61 @@ func policyStops(in *policyGate, t *target) []stop {
 		return []stop{{ExitPolicy, "policy", fmt.Sprintf("target %s is not in the shared policy (%s), which is closed: every target must be in it, so ask whoever keeps the policy to add it", t.name, p.where), false}}
 	case t != nil && t.policy != nil && in.stateWhy != "":
 		return []stop{{ExitPolicy, "policy", fmt.Sprintf("target %s is governed by the shared policy, which needs its runs kept in the team's store: %s", t.name, in.stateWhy), false}}
+	case t != nil && t.policy != nil && in.idErr != nil:
+		return []stop{{ExitPolicy, "policy", fmt.Sprintf("target %s is governed by the shared policy, which records who runs it, and AWS could not say who this is: %v; runs that change something are refused until it can (a dry run, check and the commands that only read are not)", t.name, in.idErr), false}}
 	}
 	return nil
+}
+
+// callerCache holds who AWS says the tool's credentials are, asked once.
+type callerCache struct {
+	once sync.Once
+	id   *store.CallerIdentity
+	err  error
+}
+
+// identityTimeout is how long asking AWS who this is may take.
+const identityTimeout = 30 * time.Second
+
+// caller is who AWS says the credentials of the team's store are, when the
+// shared policy asks for it and could be read; nil with no error when it
+// doesn't. It asks once. The credentials are the ones the state's store uses,
+// from the address the tool was built with, not from the targets file.
+func (g *globals) caller() (*store.CallerIdentity, error) {
+	p := g.sharedPolicy()
+	if p == nil || p.err != nil || !p.identity {
+		return nil, nil
+	}
+	c := g.callers
+	c.once.Do(func() {
+		kind, settings, err := oneStore(SharedPolicy.State)
+		if err != nil {
+			c.err = fmt.Errorf("the tool's built-in state location: %w", err)
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), identityTimeout)
+		defer cancel()
+		id, err := store.FindIdentity(ctx, kind, settings, p.stsEndpoint)
+		if err != nil {
+			c.err = err
+			return
+		}
+		c.id = &id
+	})
+	if c.err == nil && c.id != nil {
+		engine.SetCaller(engine.Caller{Identity: c.id.ARN, UserID: c.id.UserID, Account: c.id.Account})
+	}
+	return c.id, c.err
+}
+
+// identityNote says that the policy asks who runs the tool and AWS could not
+// say, for the commands that carry on without it: a run that changes something
+// of a governed target is refused for it, and the others are told.
+func (g *globals) identityNote() string {
+	if _, err := g.caller(); err != nil {
+		return fmt.Sprintf("the shared policy records who runs the tool, and AWS could not say who this is: %v; a run that changes something of a target it governs is refused until it can", err)
+	}
+	return ""
 }
 
 // stateMismatch says why a run's state wouldn't be kept in the store the tool

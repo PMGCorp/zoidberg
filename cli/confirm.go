@@ -251,6 +251,9 @@ func answerRun(cmd *cobra.Command, g *globals, runArg, step string, decline, yes
 		Time: now(), RunID: r.ID, Step: step, Result: "confirmed", User: me.name, Via: "confirm",
 		Kind: aw.Kind, Params: r.Params, Target: tgt.name, Process: aw.Process, Reason: reason,
 	}
+	if id, _ := g.caller(); id != nil {
+		line.Identity, line.UserID, line.Account = id.ARN, id.UserID, id.Account
+	}
 	// The groups of the rule that this machine finds the person in, so a run on
 	// a machine that doesn't know them can see it.
 	for _, g := range rule.Groups {

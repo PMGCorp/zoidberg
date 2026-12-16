@@ -510,3 +510,32 @@ func TestGateAsksAgainNameEscaped(t *testing.T) {
 		t.Errorf("prompt has a raw control character: %q", prompt.String())
 	}
 }
+
+// A gate passed with --yes and a manual step answered by typing both record who
+// the credentials belong to beside the login name, when the process knows; and
+// nothing when it doesn't.
+func TestAnswersCarryTheCaller(t *testing.T) {
+	SetCaller(Caller{Identity: "arn:aws:sts::123456789012:assumed-role/ops/alice", UserID: "AROAEXAMPLE:alice", Account: "123456789012"})
+	t.Cleanup(func() { SetCaller(Caller{}) })
+	r := runner(t, &Gate{StepName: "go"}, &Manual{StepName: "by-hand"})
+	if err := r.Run(t.Context(), &Env{Yes: true, In: strings.NewReader("yes\n")}); err != nil {
+		t.Fatal(err)
+	}
+	recs := wantResults(t, r, Confirmed, Confirmed)
+	for _, rec := range recs {
+		if rec.Identity != "arn:aws:sts::123456789012:assumed-role/ops/alice" || rec.UserID != "AROAEXAMPLE:alice" || rec.Account != "123456789012" || rec.User != Operator() {
+			t.Errorf("%s: %+v", rec.Step, rec)
+		}
+	}
+
+	SetCaller(Caller{})
+	r = runner(t, &Gate{StepName: "go"}, &Manual{StepName: "by-hand"})
+	if err := r.Run(t.Context(), &Env{Yes: true, In: strings.NewReader("yes\n")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, rec := range readAudit(t, r.AuditPath) {
+		if rec.Identity != "" || rec.UserID != "" || rec.Account != "" {
+			t.Errorf("%s records an identity nobody gave: %+v", rec.Step, rec)
+		}
+	}
+}

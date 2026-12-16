@@ -360,7 +360,7 @@ func New(tool string, systems ...System) *cobra.Command {
 	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) { g.errOut = cmd.ErrOrStderr() }
 	stateDir := root.PersistentFlags().String("state-dir", "",
 		"directory for run state and audit logs (default $XDG_STATE_HOME/"+tool+")")
-	g = &globals{tool: tool, stateDir: stateDir, params: map[string]bool{}, actions: map[string][]Param{}, policy: &policyCache{}}
+	g = &globals{tool: tool, stateDir: stateDir, params: map[string]bool{}, actions: map[string][]Param{}, policy: &policyCache{}, callers: &callerCache{}}
 	g.config = root.PersistentFlags().String("config", "",
 		"targets file (default $XDG_CONFIG_HOME/"+tool+"/targets.json)")
 	g.target = root.PersistentFlags().String("target", "",
@@ -425,6 +425,8 @@ type globals struct {
 	// policy is the shared policy, read once, when the tool has one.
 	// (a pointer, so that the copies fleets and resume-due make share the one read.)
 	policy *policyCache
+	// callers is who AWS says the credentials of the team's store are.
+	callers *callerCache
 }
 
 // runOpts are what one run of an action is asked to do: the flags of its
@@ -767,6 +769,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		}
 	}
 	for _, n := range g.observeNotes(tgt) {
+		fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(n))
+	}
+	if n := g.identityNote(); n != "" {
 		fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(n))
 	}
 	revertID := ""

@@ -158,6 +158,9 @@ run is in progress can't be checked, because its steps are half done.`,
 			for _, n := range g.observeNotes(tgt) {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s\n", printable.Line(n))
 			}
+			if n := g.identityNote(); n != "" {
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s\n", printable.Line(n))
+			}
 			st, err := g.openStore(cmd.Context())
 			if err != nil {
 				return withCode(ExitUsage, err)

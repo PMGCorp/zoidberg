@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // policyCmd is `policy export` and `policy diff`: how a team that runs the
@@ -141,7 +143,44 @@ one JSON object per difference.`,
 	}
 	diff.Flags().StringVar(&output, "output", "text", "text, or json for one JSON object per difference")
 
-	pol.AddCommand(export, diff)
+	identity := &cobra.Command{
+		Use:   "identity",
+		Short: "Print who AWS says your credentials are, for whoever writes the policy",
+		Long: `Ask AWS (STS GetCallerIdentity) who the credentials of the team's store are, the
+way a run does when the shared policy has "identity": "sts", and print the
+principal's name, its own identifier (userid) and its account. The identifier is
+what AWS assigns, and nobody can retype it; for a role session it is the role's
+ID, a colon and the session name. Nothing is changed. It uses the credentials the
+state's store uses, and the policy's sts_endpoint when it names one.
+
+It works whether or not the policy asks for identity yet, so whoever keeps the
+policy can see what a run would record before turning it on. It exits 1 when AWS
+can't say.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if SharedPolicy == nil {
+				return withCode(ExitUsage, errors.New("this tool has no shared policy, so its credentials are not the team's to ask about"))
+			}
+			kind, settings, err := oneStore(SharedPolicy.State)
+			if err != nil {
+				return withCode(ExitUsage, fmt.Errorf("the tool's built-in state location: %w", err))
+			}
+			endpoint := ""
+			if p := g.sharedPolicy(); p != nil && p.err == nil {
+				endpoint = p.stsEndpoint
+			}
+			ctx, cancel := context.WithTimeout(cmd.Context(), identityTimeout)
+			defer cancel()
+			id, err := store.FindIdentity(ctx, kind, settings, endpoint)
+			if err != nil {
+				return withCode(ExitFailed, err)
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "identity  %s\nuserid    %s\naccount   %s\n", printable.Line(id.ARN), printable.Line(id.UserID), printable.Line(id.Account))
+			return nil
+		},
+	}
+	pol.AddCommand(export, diff, identity)
 	return pol
 }
 

@@ -23,6 +23,7 @@ the name of one of the tool's systems.
 | `rot` | Say which processes may have rotted, from their history: [Which processes may have rotted](../guides/run-history.md#which-processes-may-have-rotted). Exits 2 when the report can't be made: a bad flag, a store that can't be opened, a targets file that is wrong. |
 | `policy` | Move the targets file's rules to a shared policy, and see how they differ. |
 | `policy diff` | Say where the targets file's guard differs from the shared policy: [Moving to a shared policy](../guides/teams.md#moving-to-a-shared-policy). |
+| `policy identity` | Print who AWS says the credentials of the team's store are (name, `userid`, account), for whoever writes the policy: [Recording who ran it](../guides/teams.md#recording-who-ran-it). |
 | `policy export` | Print the shared policy that this targets file means, for whoever keeps the policy to upload: [Moving to a shared policy](../guides/teams.md#moving-to-a-shared-policy). |
 | `rules` | Ask what the targets' rules allow. |
 | `rules explain` | Say who may run an action on a target, and which rule stops whom, before anyone tries: [Asking before you try](../guides/teams.md#asking-before-you-try). |
