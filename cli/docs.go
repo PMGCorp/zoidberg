@@ -440,7 +440,7 @@ const guideURL = "https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/"
 
 // prose makes text that is shown as Markdown (not in a code span or block) show
 // as written: a "<" that starts a name, such as <host>, would be read as an HTML
-// tag and vanish, so it gets a backslash. A code span in the text is left as it is.
+// tag and vanish, so it gets a backslash, unless it already has one. A code span in the text is left as it is.
 func prose(s string) string {
 	if !strings.Contains(s, "<") {
 		return s
@@ -463,7 +463,11 @@ func prose(s string) string {
 			b.WriteString(s[i : i+n+end+n])
 			i += n + end + n
 		case c == '<' && i+1 < len(s) && (s[i+1] >= 'a' && s[i+1] <= 'z' || s[i+1] >= 'A' && s[i+1] <= 'Z' || s[i+1] == '/' || s[i+1] == '!' || s[i+1] == '?'):
-			b.WriteString(`\<`)
+			if backslashes(s[:i])%2 == 1 { // already escaped by its author
+				b.WriteByte('<')
+			} else {
+				b.WriteString(`\<`)
+			}
 			i++
 		default:
 			b.WriteByte(c)
@@ -471,6 +475,11 @@ func prose(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// backslashes counts the backslashes at the end of s.
+func backslashes(s string) int {
+	return len(s) - len(strings.TrimRight(s, `\`))
 }
 
 // cell makes s safe inside a Markdown table cell.
