@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/user"
 	"strings"
+	"sync/atomic"
 
 	"github.com/PMGCorp/zoidberg/internal/printable"
 	"github.com/PMGCorp/zoidberg/internal/who"
@@ -184,6 +185,7 @@ func ask(ctx context.Context, env *Env, prompt io.Writer, in *answers, q questio
 	rec := auditRecord{Step: q.Name(), Result: Failed, Kind: kind}
 	if gate && env.Yes {
 		rec.Result, rec.User, rec.Yes = Confirmed, Operator(), true
+		rec.Identity, rec.UserID, rec.Account = callerNow().Identity, callerNow().UserID, callerNow().Account
 		return rec, nil
 	}
 	// The plan runs the following steps' checks, which may resolve secrets
@@ -218,6 +220,7 @@ func ask(ctx context.Context, env *Env, prompt io.Writer, in *answers, q questio
 		return rec, err
 	}
 	rec.User = Operator()
+	rec.Identity, rec.UserID, rec.Account = callerNow().Identity, callerNow().UserID, callerNow().Account
 	if !confirmed(line) {
 		rec.Result = Refused
 		return rec, ErrRefused
@@ -261,6 +264,29 @@ func plan(ctx context.Context, env *Env, rest []Step) string {
 		}
 	}
 	return strings.TrimSuffix(out.String(), "\n")
+}
+
+// A Caller is who the credentials of the run's store belong to, as the service
+// that issued them says: the principal's name, its own identifier and its
+// account. It is what the audit records next to the login name; nothing in the
+// engine decides anything by it.
+type Caller struct {
+	Identity string
+	UserID   string
+	Account  string
+}
+
+var caller atomic.Pointer[Caller]
+
+// SetCaller sets who the audit lines of this process say ran them, in addition
+// to the operating system's user. The zero Caller says nothing.
+func SetCaller(c Caller) { caller.Store(&c) }
+
+func callerNow() Caller {
+	if c := caller.Load(); c != nil {
+		return *c
+	}
+	return Caller{}
 }
 
 // Operator names the OS user running the program, as the audit log

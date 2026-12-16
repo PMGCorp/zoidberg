@@ -49,6 +49,9 @@ of the same shape: see [JSON events](json-events.md).
 | `fleet` | The fleet run this run is one target of, on a `start` line. |
 | `fleet_targets` | The targets a fleet run selected, on a `start` line, so `--resume --fleet` can tell a different selection. |
 | `user` | The operating system user who answered a manual step or gate, and on a `start` line who started the run. |
+| `identity` | On a `start` line, and on the line of each answer, when the [shared policy](../guides/teams.md#recording-who-ran-it) has `"identity": "sts"`: the name (ARN) AWS gave the credentials of the team's store, such as `arn:aws:sts::123456789012:assumed-role/ops/alice`. It is what the tool saw, written beside `user`, which is still the login name. It is not proof: whoever may write to the state prefix can write another name, so CloudTrail is the check. No rule uses it yet. |
+| `userid` | Beside `identity`: the identifier AWS assigns the principal, which nobody can retype. For a role session it is the role's ID, a colon and the session name, such as `AROAEXAMPLE:alice`. |
+| `account` | Beside `identity`: the AWS account, such as `123456789012`. |
 | `yes` | `true` when `--yes` passed a gate without asking. |
 | `kind` | `manual` or `gate`, on the line of a manual step or gate that asked or would have. Logs from before it was written lack it. |
 | `who` | On the `awaiting` line of a step [handed to another person](../guides/second-person.md): who may confirm it. |

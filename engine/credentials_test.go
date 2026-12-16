@@ -799,3 +799,19 @@ func TestTheStepErrorOfAFailedRunDoesNotCarryTheCredential(t *testing.T) {
 		t.Errorf("StepError.Err = %v", se.Err)
 	}
 }
+
+// The start line of a dry run that made a credential says who the credentials
+// of the store belong to, as a real run's does.
+func TestADryRunStartLineCarriesTheCaller(t *testing.T) {
+	SetCaller(Caller{Identity: "arn:aws:sts::123456789012:assumed-role/ops/alice", UserID: "AROAEXAMPLE:alice", Account: "123456789012"})
+	t.Cleanup(func() { SetCaller(Caller{}) })
+	r, step, out := credRun(t, &vault{}, nil)
+	step.inCheck = true
+	if err := r.Run(t.Context(), &Env{Out: out, Prompt: out, DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	start := readAuditAll(t, r.AuditPath)[0]
+	if !start.DryRun || start.Identity != "arn:aws:sts::123456789012:assumed-role/ops/alice" || start.UserID != "AROAEXAMPLE:alice" || start.Account != "123456789012" {
+		t.Errorf("start %+v", start)
+	}
+}

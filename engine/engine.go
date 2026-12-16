@@ -445,6 +445,13 @@ type auditRecord struct {
 	// User is the OS user who answered a manual step or gate, or, on a
 	// start line, who started the run.
 	User string `json:"user,omitempty"`
+	// Identity, UserID and Account are beside User on a start line and on the
+	// line of an answer: who the service that issued the credentials of the
+	// run's store says they belong to (see SetCaller). They are what the tool
+	// was told, not proof: whoever may write to the history can write others.
+	Identity string `json:"identity,omitempty"`
+	UserID   string `json:"userid,omitempty"`
+	Account  string `json:"account,omitempty"`
 	// Yes means Env.Yes passed a gate without asking.
 	Yes bool `json:"yes,omitzero"`
 	// Kind is "manual" or "gate" on the line of a manual step or gate that
@@ -795,7 +802,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	if audit != nil {
 		// The start and end lines let a reader of the log tell who ran
 		// it and how each invocation ended.
-		if err := appendAudit(auditRecord{Time: startAt, Run: "start", User: Operator(), Resume: r.Resume, Build: r.Build, StartedBy: otherBuild, Policy: r.Policy, Reason: r.Reason, Change: r.Change, Standard: r.Standard, RecoveryTime: r.recoveryTime(), Note: r.Note, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet, FleetTargets: r.FleetTargets}); err != nil {
+		if err := appendAudit(auditRecord{Time: startAt, Run: "start", User: Operator(), Identity: callerNow().Identity, UserID: callerNow().UserID, Account: callerNow().Account, Resume: r.Resume, Build: r.Build, StartedBy: otherBuild, Policy: r.Policy, Reason: r.Reason, Change: r.Change, Standard: r.Standard, RecoveryTime: r.recoveryTime(), Note: r.Note, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet, FleetTargets: r.FleetTargets}); err != nil {
 			return err
 		}
 		defer func() {

@@ -27,6 +27,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **New, nothing to change:** a tool with a shared policy has `policy export` (prints the policy its targets file means) and `policy diff` (says where the file's guard differs, exit 0, 5 or 14), and `cli.PolicyLocation` has `Observe`, which reads the policy and only says where it differs. A policy object over 1 MiB is refused (exit 14), a policy that names an action the build doesn't have is skipped, and a run the policy refuses says 14 before an unreachable state store says 2. `policy` is now a command name a system can't use. See [moving to a shared policy](guides/teams.md#moving-to-a-shared-policy).
 
+**New, nothing to change:** a shared policy can ask for `"identity": "sts"` (and name an `sts_endpoint`), and the tool then asks AWS who the credentials of the team's store are and records `identity`, `userid` and `account` on each `start` line and each answer. Nothing decides anything by them yet, and tools and policies without it are unchanged. A policy that asks and can't be answered for a run that changes something of a governed target gives 14. `policy identity` prints what a run would record. See [recording who ran it](guides/teams.md#recording-who-ran-it).
+
 ## v0.22.0
 
 **Breaking, no deprecation:** the module path is now `github.com/PMGCorp/zoidberg`; it was `github.com/TheLoomLabs/zoidberg`. The project moved to a new account, and a Go module's path is its address, so every tool that imports zoidberg must change its imports to move to this release. Nothing else changes: the code, the files and the command line are the same. This is decided by the maintainer and is not preceded by a deprecation, because the address itself changed.

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -27,6 +28,12 @@ var (
 	fakeOnce   sync.Once
 	fakeReads  int
 	fakeStateK = "fakestate"
+
+	// Who the fake STS says the credentials are, and what it was asked.
+	fakeID         store.CallerIdentity
+	fakeIDErr      error
+	fakeIDEndpoint string
+	fakeIDCalls    int
 )
 
 type fakeReader struct{}
@@ -53,6 +60,13 @@ func useSharedPolicy(t *testing.T, text string) (stateDir string) {
 	t.Helper()
 	fakeOnce.Do(func() {
 		store.RegisterPolicy("fakestate", func(context.Context, []byte) (store.PolicyReader, error) { return fakeReader{}, nil })
+		store.RegisterIdentity("fakestate", func(_ context.Context, _ []byte, endpoint string) (store.CallerIdentity, error) {
+			fakeMu.Lock()
+			defer fakeMu.Unlock()
+			fakeIDCalls++
+			fakeIDEndpoint = endpoint
+			return fakeID, fakeIDErr
+		})
 		store.Register(fakeStateK, func(_ context.Context, settings []byte, _ string) (store.Store, error) {
 			fakeMu.Lock()
 			defer fakeMu.Unlock()
@@ -65,7 +79,10 @@ func useSharedPolicy(t *testing.T, text string) (stateDir string) {
 	dir := t.TempDir()
 	fakeMu.Lock()
 	fakeText, fakeVer, fakeErr, fakeDir, fakeSet, fakeReads = text, "v7", nil, dir, nil, 0
+	fakeID, fakeIDErr, fakeIDEndpoint, fakeIDCalls = store.CallerIdentity{ARN: "arn:aws:sts::123456789012:assumed-role/ops/alice", UserID: "AROAEXAMPLE:alice", Account: "123456789012"}, nil, "", 0
 	fakeMu.Unlock()
+	engine.SetCaller(engine.Caller{})
+	t.Cleanup(func() { engine.SetCaller(engine.Caller{}) })
 	old := SharedPolicy
 	SharedPolicy = &PolicyLocation{State: teamState, Policy: teamPolicy}
 	t.Cleanup(func() { SharedPolicy = old })

@@ -205,6 +205,21 @@ the policy by hand, and doesn't need to lock anyone out on the day:
 Run `policy diff` again after the policy changes; a file that keeps rules the policy now holds is ignored, and
 `config show` names which.
 
+### Recording who ran it
+
+The audit's `user` is the machine's login name, which whoever can change it can set. A team on S3 can add `"identity": "sts"` to the policy:
+
+```text
+{"identity": "sts", "targets": {"prod": {}}}
+```
+
+The tool then asks AWS who the credentials of the team's store are (STS `GetCallerIdentity`, which needs no permission) and writes `identity` (the ARN), `userid` and `account` on each `start` line and each answer, beside `user`. `pgops policy identity` prints the three, with or without the member in the policy, so whoever keeps the policy can see what a run would record. Under `Observe` the lookup is made and recorded and nothing is refused.
+
+- **What it is.** What the tool saw: a record, with CloudTrail as the proof. No rule uses it yet; a rule that did would be decided on the live answer, not on a line in the bucket that anyone with `PutObject` could write.
+- **Where it asks.** The regional STS address of the store's region. `AWS_ENDPOINT_URL_STS`, `AWS_ENDPOINT_URL`, a profile's `endpoint_url` and `AWS_CA_BUNDLE` are not read for it. A team that needs another address (a VPC endpoint) names it in the policy with `"sts_endpoint"`, which must be an `https` address; anything else makes the policy not a policy (exit 14).
+- **When AWS can't say.** A run that changes something of a target the policy governs gives exit 14, as an unreadable policy does. A dry run, `check` and `rules explain` go on and say so. A target the policy doesn't govern is told, and runs.
+- **One person, two roles** are two principals. See [limitations](../reference/limitations.md).
+
 ### Making it read-only
 
 Give engineers `s3:GetObject` on the policy prefix, and deny everyone but one role every other action there, even if
