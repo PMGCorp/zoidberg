@@ -201,3 +201,145 @@ func TestPolicyIdentityCommand(t *testing.T) {
 		t.Errorf("no shared policy: exit %d (%v)", ExitCode(err), err)
 	}
 }
+
+const principalsPolicy = `{"identity": "sts",
+ "principals": {"ops": ["AROAEXAMPLE:*"], "other": ["AROAOTHER:*"]},
+ "targets": {"prod": {"rules": {"run": [{"groups": ["ops"]}]}}, "staging": {"rules": {"run": [{"groups": ["other"]}]}}}}`
+
+// With principals, the policy's rules are about who AWS says runs the tool: the
+// login name and the machine's groups (alice is a dba here) mean nothing.
+func TestPrincipalsDecideWhoMayRun(t *testing.T) {
+	useSharedPolicy(t, principalsPolicy)
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}}, "staging": {"settings": {"host": "s"}}}`, teamState)
+
+	rt := newReasonTool()
+	if _, _, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy"); err != nil || steps(rt) == 0 {
+		t.Errorf("a principal of group ops was refused: %v (steps %d)", err, steps(rt))
+	}
+	rt = newReasonTool()
+	_, _, err := policyRun(t, rt.systems(), cfg, "--target", "staging", "s", "r", "deploy")
+	if ExitCode(err) != ExitNotAllowed || steps(rt) != 0 || !strings.Contains(err.Error(), "arn:aws:sts::123456789012:assumed-role/ops/alice") {
+		t.Errorf("a principal of another role ran: exit %d (%v), steps %d", ExitCode(err), err, steps(rt))
+	}
+	// Another role, same login name and machine groups.
+	fakeMu.Lock()
+	fakeID.UserID, fakeID.ARN = "AROAOTHER:alice", "arn:aws:sts::123456789012:assumed-role/other/alice"
+	fakeMu.Unlock()
+	rt = newReasonTool()
+	if _, _, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy"); ExitCode(err) != ExitNotAllowed || steps(rt) != 0 {
+		t.Errorf("another role ran on prod: exit %d (%v)", ExitCode(err), err)
+	}
+}
+
+// A user entry is a pattern on the identifier, and the policy's `users` under
+// principals can't be a login name.
+func TestPrincipalsUsersAndOverride(t *testing.T) {
+	useSharedPolicy(t, `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]},
+ "targets": {"prod": {"windows": [{"days": "mon-sun", "from": "03:00", "to": "03:01", "zone": "UTC"}],
+   "rules": {"run": [{"users": ["AROAEXAMPLE:*"]}], "override_window": {"users": ["AROAOTHER:*"]}}}}}`)
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}}}`, teamState)
+	asBuild(t, "v1.0.0")
+	rt := newReasonTool()
+	_, _, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy", "--outside-window", "--reason", "x")
+	if ExitCode(err) != ExitNotAllowed || steps(rt) != 0 || !strings.Contains(err.Error(), "override_window") {
+		t.Errorf("outside the window by a principal override_window doesn't allow: exit %d (%v)", ExitCode(err), err)
+	}
+}
+
+// Policies that principals can't make sense of are not policies.
+func TestPrincipalsPolicyMembers(t *testing.T) {
+	for name, text := range map[string]string{
+		"without identity":              `{"principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {}}}`,
+		"pinned_roles alone":            `{"identity": "sts", "pinned_roles": ["AROAEXAMPLE"], "targets": {"prod": {}}}`,
+		"a session of an unpinned role": `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:alice"]}, "targets": {"prod": {}}}`,
+		"a login name":                  `{"identity": "sts", "principals": {"ops": ["alice"]}, "targets": {"prod": {}}}`,
+		"a group not in principals":     `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"run": [{"groups": ["dba"]}]}}}}`,
+		"a user that is a login name":   `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"run": [{"users": ["alice"]}]}}}}`,
+		"rules.approve":                 `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"approve": {"groups": ["ops"]}}}}}`,
+		"rules.confirm":                 `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"confirm": [{"groups": ["ops"]}]}}}}`,
+		"empty principals":              `{"identity": "sts", "principals": {}, "targets": {"prod": {}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			useSharedPolicy(t, text)
+			cfg := policyConfig(t, looseTargets, teamState)
+			rt := newReasonTool()
+			_, _, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy")
+			if ExitCode(err) != ExitPolicy || steps(rt) != 0 {
+				t.Errorf("exit %d (%v), steps %d", ExitCode(err), err, steps(rt))
+			}
+		})
+	}
+	// A session of a pinned role is a policy.
+	useSharedPolicy(t, `{"identity": "sts", "principals": {"leads": ["AROAPIN:carol@acme.example"]}, "pinned_roles": ["AROAPIN"], "targets": {"prod": {}}}`)
+	if _, _, err := policyRun(t, newReasonTool().systems(), policyConfig(t, looseTargets, teamState), "--target", "prod", "s", "r", "deploy"); err != nil {
+		t.Errorf("pinned: %v", err)
+	}
+}
+
+// Without principals the rules are as before: login names and the machine's groups.
+func TestWithoutPrincipalsRulesAreLoginNames(t *testing.T) {
+	useSharedPolicy(t, `{"identity": "sts", "targets": {"prod": {"rules": {"run": [{"groups": ["dba"]}]}}}}`)
+	rt := newReasonTool()
+	if _, _, err := policyRun(t, rt.systems(), policyConfig(t, looseTargets, teamState), "--target", "prod", "s", "r", "deploy"); err != nil || steps(rt) == 0 {
+		t.Errorf("alice, a dba here, was refused: %v", err)
+	}
+}
+
+// Under observe the identity rules are said, not applied: the targets file's
+// rules (about login names) decide, and the run and policy diff say where they
+// would differ.
+func TestPrincipalsObserve(t *testing.T) {
+	useSharedPolicy(t, principalsPolicy)
+	SharedPolicy.Observe = true
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}}, "staging": {"settings": {"host": "s"}, "rules": {"run": [{"users": ["alice"]}]}}}`, teamState)
+	// staging: the file lets alice run; the policy, by role, would not.
+	rt := newReasonTool()
+	_, errOut, err := policyRun(t, rt.systems(), cfg, "--target", "staging", "s", "r", "deploy")
+	if err != nil || steps(rt) == 0 || !strings.Contains(errOut, "enforcing the shared policy would refuse this run") {
+		t.Errorf("staging: %v (steps %d)\n%s", err, steps(rt), errOut)
+	}
+	// prod: the file has no rule; the policy allows the role; nothing to say.
+	rt = newReasonTool()
+	_, errOut, err = policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy")
+	if err != nil || strings.Contains(errOut, "would refuse") || strings.Contains(errOut, "would allow") {
+		t.Errorf("prod: %v\n%s", err, errOut)
+	}
+	out, _, err := policyRun(t, newReasonTool().systems(), cfg, "policy", "diff")
+	if ExitCode(err) != ExitWouldChange || !strings.Contains(out, "who AWS says is asking") {
+		t.Errorf("policy diff: exit %d\n%s", ExitCode(err), out)
+	}
+}
+
+// rules explain can't be asked about someone else where the rules are about who
+// AWS says is asking, and says who it is for you.
+func TestPrincipalsExplain(t *testing.T) {
+	useSharedPolicy(t, principalsPolicy)
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}}, "staging": {"settings": {"host": "s"}}}`, teamState)
+	_, _, err := policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "rules", "explain", "--user", "bob", "s", "r", "deploy")
+	if ExitCode(err) != ExitUsage {
+		t.Errorf("--user: exit %d (%v)", ExitCode(err), err)
+	}
+	out, _, err := policyRun(t, newReasonTool().systems(), cfg, "--target", "staging", "rules", "explain", "s", "r", "deploy")
+	if ExitCode(err) != 0 && ExitCode(err) != ExitNotAllowed || !strings.Contains(out, "staging") {
+		t.Errorf("explain: exit %d\n%s", ExitCode(err), out)
+	}
+}
+
+// When AWS can't say, the principal's rules refuse: nobody is in no group.
+func TestPrincipalsWhenAWSCantSay(t *testing.T) {
+	useSharedPolicy(t, principalsPolicy)
+	fakeMu.Lock()
+	fakeIDErr = errors.New("no route")
+	fakeMu.Unlock()
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}}}`, teamState)
+	rt := newReasonTool()
+	_, _, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy")
+	if ExitCode(err) != ExitPolicy || steps(rt) != 0 {
+		t.Errorf("exit %d (%v)", ExitCode(err), err)
+	}
+	// explain still answers, and says it can't be told.
+	out, _, _ := policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "rules", "explain", "s", "r", "deploy")
+	if !strings.Contains(out, "is decided by who AWS says you are") {
+		t.Errorf("explain:\n%s", out)
+	}
+}

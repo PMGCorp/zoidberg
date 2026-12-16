@@ -220,6 +220,28 @@ The tool then asks AWS who the credentials of the team's store are (STS `GetCall
 - **When AWS can't say.** A run that changes something of a target the policy governs gives exit 14, as an unreadable policy does. A dry run, `check` and `rules explain` go on and say so. A target the policy doesn't govern is told, and runs.
 - **One person, two roles** are two principals. See [limitations](../reference/limitations.md).
 
+### Deciding by who AWS says it is
+
+With `principals` in the policy, the rules of the targets it governs are about the identity AWS gave, and not about login names or the machine's groups:
+
+```text
+{"identity": "sts",
+ "principals": {"ops":   ["AROAEXAMPLE:*"],
+                "leads": ["AIDAEXAMPLE", "AROAPINNED:carol@acme.example"]},
+ "pinned_roles": ["AROAPINNED"],
+ "targets": {"prod": {"rules": {"run": [{"groups": ["ops", "leads"]}],
+                                "override_window": {"groups": ["leads"]}}}}}
+```
+
+`pgops policy identity` prints the `userid` to copy.
+
+- **What a pattern is.** `principals` maps a group name to patterns on the `userid`: for a role session the role's own ID, a colon and the session name. The role's ID is assigned by AWS and nobody can retype it, so it is written out (capital letters and digits). A `*` stands for any run of characters that has no `:` and no `/`; the whole `userid` must match, capitals and lower case are different, and there are no regular expressions. `AROAEXAMPLE:*` does not match another role's ID, or a longer one that starts the same.
+- **Sessions.** Whoever assumes a role names the session (`aws sts assume-role --role-session-name alice`), unless the role's trust policy fixes it, as AWS SSO's does. So a pattern may name a session only of a role listed in `pinned_roles`; for any other role it is `ROLE:*`, and every session of the role is in. Otherwise the policy is not a policy (exit 14).
+- **In the rules.** `groups` are names in `principals`; `users` are patterns of the same kind, and a login name is refused. The machine's groups and the groups a line says are never used. A person AWS can't identify is in no group: the rule refuses them, and a run that changes something is refused with 14 anyway.
+- **What it covers so far.** `rules.run` and `rules.override_window` of the targets the policy governs. `rules.approve` and `rules.confirm` are answered by someone else, whose name in a line is only its writer's word, so a policy with `principals` can't have them yet. A target the policy doesn't govern keeps the targets file's rules, by login name.
+- **Another person.** Where a rule wants another person, two sessions of a role anyone may assume are one person, and two roles are two, even when one human holds both. Only a pinned role's sessions are told apart.
+- **Moving to it.** Under `Observe` the targets file's rules decide as before, and a run says where the policy's rules would decide differently; `policy diff` says that the policy's rules are about the identity. `rules explain` answers for who you are now, and can't be asked about another user (`--user`) for such a target.
+
 ### Making it read-only
 
 Give engineers `s3:GetObject` on the policy prefix, and deny everyone but one role every other action there, even if

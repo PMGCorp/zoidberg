@@ -483,8 +483,13 @@ can't be told, else 0.`,
 				return withCode(ExitUsage, errors.New("this tool has no actions"))
 			}
 
-			me := whoAmI()
+			me := g.whoAmI()
 			if user != "" {
+				for _, t := range targets {
+					if t.Rules != nil && t.Rules.ids != nil {
+						return withCode(ExitUsage, fmt.Errorf("the rules of target %s are about who AWS says is asking, so --user and --groups can't stand in for them: run it without", t.name))
+					}
+				}
 				me = access{name: user}
 				me.groups, me.groupsErr = groupsOf(user)
 				if groupsFlag != "" {

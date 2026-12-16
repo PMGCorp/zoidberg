@@ -44,6 +44,10 @@ type rules struct {
 	// one that a rule names, for someone the rule allows to confirm it from their
 	// own terminal. The first rule that names a step decides.
 	Confirm []confirmRule `json:"confirm"`
+
+	// ids is set on the rules of a shared policy that has principals: the
+	// names in them are then the policy's, and who is asking is who AWS says.
+	ids *principals
 }
 
 // confirmRule says who answers the manual steps and gates it names, for the
@@ -114,8 +118,16 @@ func (r *rules) check(actions map[string][]Param) (warnings map[string][]string,
 		return nil, nil
 	}
 	warnings = map[string][]string{}
+	if r.ids != nil {
+		if err := r.ids.checkRules(r); err != nil {
+			return nil, err
+		}
+	}
 	// note records, under the rule, the names the machine doesn't know.
 	note := func(rule string, users, groups []string) {
+		if r.ids != nil {
+			return
+		}
 		seen := map[string]bool{}
 		for _, u := range users {
 			if !seen["u:"+u] {
@@ -139,7 +151,7 @@ func (r *rules) check(actions map[string][]Param) (warnings map[string][]string,
 	}
 	for i, g := range r.Run {
 		where := fmt.Sprintf("rules.run[%d]", i+1)
-		if err := checkNames(where, g.Users, g.Groups); err != nil {
+		if err := checkNames(where, g.Users, g.Groups); err != nil && r.ids == nil {
 			return nil, err
 		}
 		for _, a := range g.Actions {
@@ -185,7 +197,7 @@ func (r *rules) check(actions map[string][]Param) (warnings map[string][]string,
 		if w == nil {
 			continue
 		}
-		if err := checkNames("rules."+rule, w.Users, w.Groups); err != nil {
+		if err := checkNames("rules."+rule, w.Users, w.Groups); err != nil && r.ids == nil {
 			return nil, err
 		}
 		note(rule, w.Users, w.Groups)
@@ -239,12 +251,6 @@ func (w who) String() string {
 	return strings.Join(parts, " and ")
 }
 
-// allows reports whether a grant lets name, a member of groups, run the
-// action, a command path.
-func (g grant) allows(name string, groups []string, action string) bool {
-	return g.covers(action) && who{g.Users, g.Groups}.has(name, groups)
-}
-
 // covers reports whether the grant is for the action: it names none, so every
 // action, or one that the action is, or is under.
 func (g grant) covers(action string) bool {
@@ -275,6 +281,9 @@ type access struct {
 	t      *target
 	name   string
 	groups []string
+	// id is who AWS says this is, when the tool's shared policy has principals;
+	// the rules of a target that it governs are about this, not the login name.
+	id *principal
 	// groupsErr is why the groups couldn't be read, which only matters when a
 	// rule names a group.
 	groupsErr error
@@ -285,6 +294,47 @@ func whoAmI() access {
 	a := access{name: operator()}
 	a.groups, a.groupsErr = groupsOf(a.name)
 	return a
+}
+
+// whoAmI finds out who is asking: the user and their groups, and, when the
+// shared policy has principals and AWS can say, who it says.
+func (g *globals) whoAmI() access {
+	a := whoAmI()
+	if p := g.sharedPolicy(); p != nil && p.principals != nil {
+		if id, err := g.caller(); err == nil && id != nil {
+			a.id = &principal{id: *id, groups: p.principals.of(id.UserID)}
+		}
+	}
+	return a
+}
+
+// in reports whether the one asking is in who, for the rules of t: by the login
+// name and the machine's groups, or, for rules that the shared policy's
+// principals govern, by the identity AWS gave, which is nobody's when it
+// couldn't.
+func (a access) in(t *target, w who) bool {
+	if t != nil && t.Rules != nil && t.Rules.ids != nil {
+		return a.id != nil && a.id.allows(w)
+	}
+	return w.has(a.name, a.groups)
+}
+
+// label says who is asking, for a message: the principal's name when the rules
+// are about it, else the login name.
+func (a access) label(t *target) string {
+	if t != nil && t.Rules != nil && t.Rules.ids != nil && a.id != nil {
+		return a.id.id.ARN
+	}
+	return a.name
+}
+
+// undecided is the message of a rule that is about the principal when
+// AWS could not say who it is.
+func (a access) undecided(t *target, rule string) string {
+	if t == nil || t.Rules == nil || t.Rules.ids == nil || a.id != nil {
+		return ""
+	}
+	return fmt.Sprintf("rules.%s of target %s is decided by who AWS says you are, and it could not say", rule, t.name)
 }
 
 func (a access) unread(n int) string {
@@ -299,8 +349,11 @@ func (a access) run(t *target, action string) string {
 	if t == nil || t.Rules == nil || t.Rules.Run == nil {
 		return ""
 	}
+	if why := a.undecided(t, "run"); why != "" {
+		return why
+	}
 	for _, g := range t.Rules.Run {
-		if g.allows(a.name, a.groups, action) {
+		if g.covers(action) && a.in(t, who{g.Users, g.Groups}) {
 			return ""
 		}
 	}
@@ -308,7 +361,7 @@ func (a access) run(t *target, action string) string {
 	if len(allowed) == 0 {
 		return fmt.Sprintf("rules.run of target %s lets nobody run %s: no grant covers that action", t.name, action)
 	}
-	return fmt.Sprintf("rules.run of target %s doesn't let %s run %s: it allows %s%s", t.name, a.name, action, strings.Join(allowed, "; "), a.unread(needGroups))
+	return fmt.Sprintf("rules.run of target %s doesn't let %s run %s: it allows %s%s", t.name, a.label(t), action, strings.Join(allowed, "; "), a.unread(needGroups))
 }
 
 // approve is why a may not approve a plan on t, or "".
@@ -321,10 +374,16 @@ func (a access) approve(t *target) string {
 
 // override is why a may not run outside the window of t, or "".
 func (a access) override(t *target) string {
-	if t == nil || t.Rules == nil || t.Rules.OverrideWindow == nil || t.Rules.OverrideWindow.has(a.name, a.groups) {
+	if t == nil || t.Rules == nil || t.Rules.OverrideWindow == nil {
 		return ""
 	}
-	return fmt.Sprintf("rules.override_window of target %s doesn't let %s run outside the maintenance window: it allows %s%s", t.name, a.name, t.Rules.OverrideWindow, a.unread(len(t.Rules.OverrideWindow.Groups)))
+	if why := a.undecided(t, "override_window"); why != "" {
+		return why
+	}
+	if a.in(t, *t.Rules.OverrideWindow) {
+		return ""
+	}
+	return fmt.Sprintf("rules.override_window of target %s doesn't let %s run outside the maintenance window: it allows %s%s", t.name, a.label(t), t.Rules.OverrideWindow, a.unread(len(t.Rules.OverrideWindow.Groups)))
 }
 
 // approvedBy is why the approval of a plan no longer stands: its

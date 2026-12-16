@@ -14,7 +14,8 @@
   [a policy engineers can't edit](../guides/teams.md#a-policy-engineers-cant-edit).
 - **The recorded identity is what the tool saw.** With `"identity": "sts"` in the shared policy, a run records the name AWS gives its credentials. That is the tool's own answer, written to a place anyone who may write the state prefix can also write, so it is a record and not proof; CloudTrail is the proof. Nothing decides who may do what by it yet.
   - The tool asks the regional STS address and ignores `AWS_ENDPOINT_URL_STS`, `AWS_ENDPOINT_URL` and a profile's `endpoint_url`, and it ignores `AWS_CA_BUNDLE` and `ca_bundle` for that call. It trusts the system's root certificates. Someone who installs a root CA of their own on their machine and sends the traffic through `HTTPS_PROXY` can still fake the answer, and so what a run says about who ran it. On Linux Go's system roots also read `SSL_CERT_FILE` and `SSL_CERT_DIR`, so those two variables are the same hole: the tool has no fixed set of CAs. This is the same class as someone who builds their own tool.
-  - One person who holds two roles is two principals: a record, and later an approval, can't tell them apart.
+  - One person who holds two roles is two principals: a record, and later an approval, can't tell them apart. With `principals` in the policy, a rule that wants another person counts two sessions of one role as one person, and two roles as two.
+  - `principals` in the policy decides who may run on what AWS answers to the tool on the machine, so what is said above about faking that answer holds for it too. It is a guard rail, not a boundary against someone who controls their own machine.
 - **Linux and macOS only.** Other systems aren't supported or tested: the run lock uses
   `flock`, and commands and scripts run through a Unix shell.
 - **Interrupts.** The first SIGINT (Ctrl-C), SIGTERM or SIGHUP (a dropped ssh session) cancels

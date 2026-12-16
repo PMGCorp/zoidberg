@@ -224,6 +224,9 @@ func policyDiff(cfg *config, p *sharedPolicy, stateWhy string) (diffs []guardDif
 		switch {
 		case pt != nil:
 			diffs = append(diffs, guardDiffs(name, cfg.Targets[name], pt)...)
+			if pt.Rules != nil && pt.Rules.ids != nil {
+				diffs = append(diffs, guardDiff{Target: name, Why: "the shared policy's rules are about who AWS says is asking (principals), and the targets file's are about login names, so who may run it changes when it is enforced"})
+			}
 			if stateWhy != "" {
 				diffs = append(diffs, guardDiff{Target: name, Why: "enforcing the shared policy would refuse its runs: " + stateWhy})
 			}
