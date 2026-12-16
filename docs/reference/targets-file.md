@@ -30,6 +30,10 @@ page is an error, not something ignored, so a misspelled key can't quietly do no
 | `state` | Where the tool keeps its state, locks and run history when that isn't the state directory: one store, by kind. The kind `s3` is [below](#the-s3-state); the tool must be built with that store. |
 | `inventories` | Commands whose output lists more targets, by name. See [An inventory](#an-inventory). |
 
+## A shared policy
+
+A tool built with a [shared policy](../guides/teams.md#a-policy-engineers-cant-edit) takes the guarding members of a target from it: `production`, `confirm`, `require_reason`, `require_change`, `change_pattern`, `require_plan`, `min_build`, `standard`, `recovery_time`, `plan_expires_after`, `windows`, `rules` and `webhook`. For a target the policy lists, the file's own value of them is ignored (`config show` and `rules explain` say so); `settings`, `secrets`, `default`, `inventories` and `state` stay in the file. The policy is one JSON object, `policy.json`, with `closed` (`true`: every target must be listed) and `targets` (each as a target with only those members; settings or secrets in it are an error).
+
 ## A target
 
 | Field | Meaning |

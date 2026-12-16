@@ -258,6 +258,9 @@ type Options struct {
 	// start line of every invocation records its own, and a resume by
 	// another build says so. Empty means the caller doesn't say.
 	Build string
+	// Policy names the shared policy that governed this run, such as its version.
+	// The start line of every invocation records it. Empty means none did.
+	Policy string
 	// AllowChanged resumes a run even though the process fingerprint
 	// changed since it started. Without it, Resume fails with ErrChanged.
 	AllowChanged bool
@@ -435,6 +438,8 @@ type auditRecord struct {
 	// started the run.
 	Build     string `json:"build,omitempty"`
 	StartedBy string `json:"started_by_build,omitempty"`
+	// Policy is on a start line: the shared policy that governed the run.
+	Policy string `json:"policy,omitempty"`
 	// FleetTargets are the targets the fleet run selected, on a start line.
 	FleetTargets []string `json:"fleet_targets,omitempty"`
 	// User is the OS user who answered a manual step or gate, or, on a
@@ -790,7 +795,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	if audit != nil {
 		// The start and end lines let a reader of the log tell who ran
 		// it and how each invocation ended.
-		if err := appendAudit(auditRecord{Time: startAt, Run: "start", User: Operator(), Resume: r.Resume, Build: r.Build, StartedBy: otherBuild, Reason: r.Reason, Change: r.Change, Standard: r.Standard, RecoveryTime: r.recoveryTime(), Note: r.Note, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet, FleetTargets: r.FleetTargets}); err != nil {
+		if err := appendAudit(auditRecord{Time: startAt, Run: "start", User: Operator(), Resume: r.Resume, Build: r.Build, StartedBy: otherBuild, Policy: r.Policy, Reason: r.Reason, Change: r.Change, Standard: r.Standard, RecoveryTime: r.recoveryTime(), Note: r.Note, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet, FleetTargets: r.FleetTargets}); err != nil {
 			return err
 		}
 		defer func() {

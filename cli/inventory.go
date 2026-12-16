@@ -196,6 +196,7 @@ func (c *config) runInventories(ctx context.Context) error {
 		c.Targets = map[string]*target{} // a file that is only inventories
 	}
 	maps.Copy(c.Targets, added)
+	c.applyPolicy(c.pol) // the targets an inventory gave are governed too
 	return nil
 }
 

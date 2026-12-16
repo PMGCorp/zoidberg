@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"encoding/json/v2"
 
@@ -1183,5 +1184,41 @@ func TestCtrlCCutsAWaitingLine(t *testing.T) {
 	ap3, _ := slow.Dir("s/r/c").Audit().Appender(t.Context(), "run")
 	if err := ap3.Append([]byte("{}")); err != nil {
 		t.Errorf("a slow line: %v", err)
+	}
+}
+
+// The shared policy is one object, read with its version and with no right to
+// list the bucket; a missing one is ErrNotExist.
+func TestPolicyReader(t *testing.T) {
+	srv, bucket := setup(t)
+	t.Setenv("AWS_ACCESS_KEY_ID", versitytest.AccessKey)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", versitytest.SecretKey)
+	settings := fmt.Sprintf(`{"bucket": %q, "prefix": "team/policy/", "endpoint": %q, "path_style": true, "region": "us-east-1"}`, bucket, srv.Endpoint)
+	r, err := store.OpenPolicy(t.Context(), "s3", []byte(settings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "s3://" + bucket + "/team/policy/policy.json"; r.String() != want {
+		t.Errorf("String() = %q, want %q", r.String(), want)
+	}
+	if _, _, err := r.ReadPolicy(t.Context()); !errors.Is(err, store.ErrNotExist) {
+		t.Errorf("no object: %v, want ErrNotExist", err)
+	}
+	c, err := newClient(t.Context(), Config{Bucket: bucket, Endpoint: srv.Endpoint, PathStyle: true, Region: "us-east-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, body := "team/policy/policy.json", `{"closed": true}`
+	if _, err := c.PutObject(t.Context(), &s3.PutObjectInput{Bucket: &bucket, Key: &key, Body: strings.NewReader(body)}); err != nil {
+		t.Fatal(err)
+	}
+	data, _, err := r.ReadPolicy(t.Context())
+	if err != nil || string(data) != body {
+		t.Errorf("ReadPolicy = %q, %v", data, err)
+	}
+	for _, bad := range []string{`{"bucket": ""}`, `{"bucket": "b", "prefix": "../x"}`, `{"bucket": "b", "nope": 1}`} {
+		if _, err := store.OpenPolicy(t.Context(), "s3", []byte(bad)); err == nil {
+			t.Errorf("settings %s were accepted", bad)
+		}
 	}
 }

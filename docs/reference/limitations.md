@@ -1,8 +1,17 @@
 # Known limitations
 
 - **`min_build` is in the targets file.** A person who can run the tool with another `--config`
-  can leave it out, so it stops an out-of-date build, not someone who works around it. Rules have the same limit.
+  can leave it out, so it stops an out-of-date build, not someone who works around it. Rules have the same limit,
+  unless the tool is built with a [shared policy](../guides/teams.md#a-policy-engineers-cant-edit), which takes them from the team's bucket.
   The minimum is compared as a version, so a build with no version (`go run`, or a build made without git information) is refused on a target that sets it.
+- **A shared policy can be gone around.** It makes the honest path the only easy one: it does not make a determined
+  engineer powerless. It does not stop someone who builds their own tool without the built-in address, or who sets
+  `AWS_ENDPOINT_URL` or `AWS_PROFILE` so the tool reads a policy from a server they run. In open mode (not `closed`) a
+  new target name that is not in the policy has none of its rules, so someone who also has production's settings and
+  credentials can run against it under a new name; `closed` fixes that, and credentials only a CI role holds fix it fully.
+  Whoever holds the policy-admin role changes the rules, so a change is as safe as the review of its pull request.
+  Every engineer can read the policy. `--unlock` and `--abandon` are not held to it. See
+  [a policy engineers can't edit](../guides/teams.md#a-policy-engineers-cant-edit).
 - **Linux and macOS only.** Other systems aren't supported or tested: the run lock uses
   `flock`, and commands and scripts run through a Unix shell.
 - **Interrupts.** The first SIGINT (Ctrl-C), SIGTERM or SIGHUP (a dropped ssh session) cancels

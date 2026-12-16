@@ -360,7 +360,7 @@ func New(tool string, systems ...System) *cobra.Command {
 	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) { g.errOut = cmd.ErrOrStderr() }
 	stateDir := root.PersistentFlags().String("state-dir", "",
 		"directory for run state and audit logs (default $XDG_STATE_HOME/"+tool+")")
-	g = &globals{tool: tool, stateDir: stateDir, params: map[string]bool{}, actions: map[string][]Param{}}
+	g = &globals{tool: tool, stateDir: stateDir, params: map[string]bool{}, actions: map[string][]Param{}, policy: &policyCache{}}
 	g.config = root.PersistentFlags().String("config", "",
 		"targets file (default $XDG_CONFIG_HOME/"+tool+"/targets.json)")
 	g.target = root.PersistentFlags().String("target", "",
@@ -421,6 +421,9 @@ type globals struct {
 	// --state-dir has been given.
 	errOut      io.Writer
 	warnedState bool
+	// policy is the shared policy, read once, when the tool has one.
+	// (a pointer, so that the copies fleets and resume-due make share the one read.)
+	policy *policyCache
 }
 
 // runOpts are what one run of an action is asked to do: the flags of its
@@ -623,7 +626,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	// What the target's rules and settings say about starting: the rules' stops
 	// come first, before anything else that could start or change something.
 	stops, outside, err := runStops(gateIn{me: whoAmI(), tool: g.tool, tgt: tgt, path: path, act: act, apply: o.apply, dryRun: dryRun,
-		outsideWindow: outsideWindow, given: given, reason: reason, change: change, planning: o.plan != "", build: toolVersion(), at: now(), zone: userZone()})
+		outsideWindow: outsideWindow, given: given, reason: reason, change: change, planning: o.plan != "", build: toolVersion(), at: now(), zone: userZone(), policy: g.policyGate()})
 	if err != nil {
 		return withCode(ExitUsage, err)
 	}
@@ -728,6 +731,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		targetName = tgt.name
 		name += " on target " + tgt.name
 		fmt.Fprintf(env.Out, "on target %s\n", printable.Line(tgt.name))
+		if dryRun {
+			if note := tgt.policyNote(); note != "" {
+				fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(note))
+			}
+		}
 		if tgt.Confirm {
 			// The person sees what they approve: the target's
 			// values, with references as references, and the plan.
@@ -739,6 +747,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				summary += ": " + values
 			}
 			steps = append([]engine.Step{&engine.Gate{StepName: "target " + tgt.name, Summary: summary, Plan: true}}, steps...)
+		}
+	}
+	if dryRun {
+		if pg := g.policyGate(); pg != nil && pg.p.err != nil {
+			fmt.Fprintf(env.Prompt, "note: the shared policy at %s could not be read (%s), so this dry run uses the targets file alone; a run that changes something is refused until it can be read\n", printable.Line(pg.p.where), printable.Line(pg.p.err.Error()))
 		}
 	}
 	revertID := ""
@@ -822,6 +835,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		Target:           targetName,
 		Version:          act.Version,
 		Build:            toolVersion(),
+		Policy:           tgt.policyVersion(),
 		AllowChanged:     allowChanged,
 		Reason:           reason,
 		Change:           change,
@@ -1203,12 +1217,18 @@ func configCmd(g *globals, sys System) *cobra.Command {
 					label += ": " + values
 				}
 				fmt.Fprintf(out, "  %s\n", printable.Line(label))
+				if note := t.policyNote(); note != "" {
+					fmt.Fprintf(out, "    %s\n", printable.Line(note))
+				}
 				for _, line := range t.Rules.show() {
 					fmt.Fprintf(out, "    rule, %s\n", printable.Line(line))
 				}
 				for _, w := range t.allWarnings() {
 					fmt.Fprintf(cmd.ErrOrStderr(), "warning: target %s: %s\n", name, printable.Line(w))
 				}
+			}
+			if c.pol != nil && c.pol.err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: the shared policy at %s could not be read (%s): the targets above are the file's own, and a run that changes something is refused until it can be read\n", printable.Line(c.pol.where), printable.Line(c.pol.err.Error()))
 			}
 			if inventoryErr != nil {
 				return withCode(ExitUsage, inventoryErr)

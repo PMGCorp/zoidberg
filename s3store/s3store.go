@@ -99,6 +99,19 @@ func New(ctx context.Context, c Config) (store.Store, error) {
 	if slices.Contains(strings.Split(c.Prefix, "/"), "..") {
 		return nil, fmt.Errorf("s3store: the prefix %q has \"..\" in it; a prefix is a folder name, not a path", c.Prefix)
 	}
+	client, err := newClient(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	s := &s3Store{c: client, bucket: c.Bucket, ttl: c.TTL, renew: c.Renew, grace: c.Grace, who: c.Who}
+	if p := strings.Trim(c.Prefix, "/"); p != "" {
+		s.prefix = p + "/"
+	}
+	return finishNew(ctx, s, c)
+}
+
+// newClient makes the S3 client c asks for.
+func newClient(ctx context.Context, c Config) (*s3.Client, error) {
 	var opts []func(*config.LoadOptions) error
 	if c.Region != "" {
 		opts = append(opts, config.WithRegion(c.Region))
@@ -125,10 +138,11 @@ func New(ctx context.Context, c Config) (store.Store, error) {
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 	})
-	s := &s3Store{c: client, bucket: c.Bucket, ttl: c.TTL, renew: c.Renew, grace: c.Grace, who: c.Who}
-	if p := strings.Trim(c.Prefix, "/"); p != "" {
-		s.prefix = p + "/"
-	}
+	return client, nil
+}
+
+// finishNew sets the lease's defaults and checks that the prefix can be listed.
+func finishNew(ctx context.Context, s *s3Store, c Config) (store.Store, error) {
 	if s.ttl <= 0 {
 		s.ttl = 2 * time.Minute
 	}
@@ -447,3 +461,62 @@ var httpClient *http.Client
 
 // timings are the lease's, for a test to shorten; zero means the defaults.
 var timings struct{ ttl, renew, grace time.Duration }
+
+// policyReader reads the shared policy: the object policy.json under the
+// prefix. It needs s3:GetObject on it and nothing else, which is all the people
+// who run the tool should have there, so it doesn't list the bucket as a store
+// does.
+type policyReader struct {
+	c      *s3.Client
+	bucket string
+	key    string
+}
+
+func init() { store.RegisterPolicy("s3", openPolicy) }
+
+func openPolicy(ctx context.Context, settings []byte) (store.PolicyReader, error) {
+	var c settingsFile
+	if err := json.Unmarshal(settings, &c, json.RejectUnknownMembers(true)); err != nil {
+		return nil, fmt.Errorf("%w (it takes bucket, prefix, region, endpoint and path_style)", err)
+	}
+	if c.Bucket == "" {
+		return nil, errors.New("s3store: no bucket")
+	}
+	if slices.Contains(strings.Split(c.Prefix, "/"), "..") {
+		return nil, fmt.Errorf("s3store: the prefix %q has \"..\" in it; a prefix is a folder name, not a path", c.Prefix)
+	}
+	client, err := newClient(ctx, Config{Bucket: c.Bucket, Prefix: c.Prefix, Region: c.Region, Endpoint: c.Endpoint, PathStyle: c.PathStyle, HTTPClient: httpClient})
+	if err != nil {
+		return nil, err
+	}
+	key := "policy.json"
+	if p := strings.Trim(c.Prefix, "/"); p != "" {
+		key = p + "/" + key
+	}
+	return &policyReader{c: client, bucket: c.Bucket, key: key}, nil
+}
+
+func (p *policyReader) String() string { return "s3://" + p.bucket + "/" + p.key }
+
+// ReadPolicy returns the object and its version ID, which a bucket with
+// versioning gives it.
+func (p *policyReader) ReadPolicy(ctx context.Context) ([]byte, string, error) {
+	rctx, cancel := context.WithTimeout(ctx, contactTimeout)
+	defer cancel()
+	out, err := p.c.GetObject(rctx, &s3.GetObjectInput{Bucket: &p.bucket, Key: &p.key})
+	if err != nil {
+		switch {
+		case isNotFound(err):
+			return nil, "", store.ErrNotExist
+		case rctx.Err() != nil && ctx.Err() == nil:
+			return nil, "", fmt.Errorf("%w within %v", store.ErrNotAnswering, contactTimeout)
+		}
+		return nil, "", err
+	}
+	defer out.Body.Close()
+	data, err := io.ReadAll(out.Body)
+	if err != nil {
+		return nil, "", err
+	}
+	return data, aws.ToString(out.VersionId), nil
+}

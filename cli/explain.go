@@ -122,7 +122,7 @@ func explainSteps(it checkItem, tgt *target) ([]engine.Step, error) {
 func explainOne(g *globals, tgt *target, it checkItem, me access, at time.Time, zone *time.Location) explainAnswer {
 	action := strings.Join(it.path, " ")
 	a := explainAnswer{Action: action, User: me.name, Groups: me.groups, GroupsKnown: me.groupsErr == nil, WhoMayRun: whoMayRunText(tgt, action)}
-	gate := gateIn{me: me, tool: g.tool, tgt: tgt, path: it.path, act: it.act, build: toolVersion(), at: at, zone: zone}
+	gate := gateIn{me: me, tool: g.tool, tgt: tgt, path: it.path, act: it.act, build: toolVersion(), at: at, zone: zone, policy: g.policyGate()}
 	stops, _, err := runStops(gate)
 	if err != nil {
 		a.Verdict, a.Text, a.Exit = verdictCantTell, err.Error(), ExitCouldntCheck
@@ -202,6 +202,12 @@ func explainOne(g *globals, tgt *target, it checkItem, me access, at time.Time, 
 	if tgt != nil && tgt.MinBuild != "" && !has("min_build") {
 		add("min_build", "ok", fmt.Sprintf("this build of %s (%s) is new enough for target %s: it needs %s or later", g.tool, printableBuild(gate.build), tgt.name, tgt.MinBuild), 0)
 	}
+	if note := tgt.policyNote(); note != "" {
+		add("policy", "note", note, 0)
+	}
+	if pg := gate.policy; pg != nil && pg.p.err != nil {
+		add("policy", "note", "the shared policy could not be read ("+pg.p.err.Error()+"), so this answer is from the targets file alone and may not be what a run is held to", 0)
+	}
 	if tgt != nil && len(tgt.Windows) > 0 {
 		if open, _, _ := tgt.windowOpen(at); open {
 			add("window", "ok", fmt.Sprintf("target %s is inside its maintenance window now (%s)", tgt.name, tgt.windowList()), 0)
@@ -278,7 +284,7 @@ func explainOne(g *globals, tgt *target, it checkItem, me access, at time.Time, 
 	}
 
 	// In the order a run meets them.
-	rank := map[string]int{"run": 0, "min_build": 1, "plan": 1, "window": 2, "override_window": 3, "outside_window_reason": 4, "reason": 5, "change": 5, "change_format": 5, "approve": 6, "confirm": 7}
+	rank := map[string]int{"run": 0, "policy": 1, "min_build": 1, "plan": 1, "window": 2, "override_window": 3, "outside_window_reason": 4, "reason": 5, "change": 5, "change_format": 5, "approve": 6, "confirm": 7}
 	slices.SortStableFunc(a.Checks, func(x, y explainCheck) int { return rank[x.Rule] - rank[y.Rule] })
 	// What a run needs to be given is read off the stops: a closed window wants
 	// --outside-window, which wants a reason, and so does require_reason. The
