@@ -70,7 +70,7 @@ func markdown(tool string, systems []System) string {
 		{"`--plan FILE`", "Do a dry run and save what would happen to FILE, as a plan for someone else to approve (`plan approve`) and carry out (`apply`)."},
 		{"`--revert RUN`", "Undo what a run changed, in reverse order, with each step's declared undo (`engine.Undo`): RUN is an ID from `runs`, or the start of one, and the target and values are the run's. With `--dry-run` it shows what would be undone, with `--resume` it continues that revert, and with `--plan FILE` it is planned like any change."},
 		{"`--unlock`", "Break the lock held on this action and target, for a run that crashed or a machine that is gone, in a store that several machines share. It starts no run, needs `--reason`, and the history records who broke whose lock. A local state directory has nothing to unlock."},
-		{"`--abandon`", "End the parked run of this action and target (see [parking a run](../guides/timeouts-and-retries.md#parking-a-run-for-hours-or-days)): it can't be resumed, and a new run may start. It starts no run, needs `--reason`, refuses while a process holds the lock, and the history records who ended it, and why."},
+		{"`--abandon`", "End the parked run of this action and target (see [parking a run](" + guideURL + "timeouts-and-retries.md#parking-a-run-for-hours-or-days)): it can't be resumed, and a new run may start. It starts no run, needs `--reason`, refuses while a process holds the lock, and the history records who ended it, and why."},
 		{"`--targets`", "Run the action on each of these targets, one run apiece, and print a summary of how each ended. Give names and patterns separated by commas, such as `web-1,web-2` or `'web-*'`; a name or pattern that matches no target is refused. Each target's run is the run `--target` makes, with its own lock, state, history and rules, and a target that fails or is refused doesn't stop the others. Not with `--target`, `--plan`, `--revert`, `--unlock`, `--abandon` or `--exit-code`; `--resume` needs `--fleet`."},
 		{"`--canary`", "With `--targets`, run these targets first, and the rest only if every one of them succeeded: a number is the first that many in name order (always a count; name a target called 2 as the pattern `[2]`), anything else is names and patterns from the selection, such as `web-1,web-2`. A canary that fails, is refused, is locked or needs a person stops the fleet, and the rest are `not-started`."},
 		{"`--max-failures`", "With `--targets`, stop starting targets once more than this many failed; `0` stops at the first failure. A number, or a percentage of the selected targets rounded down, so `10%` of fewer than ten targets is `0`. Targets already running finish. A target the rules, window or plan requirement refused doesn't count, but a refused canary still stops the fleet."},
@@ -123,18 +123,18 @@ func markdown(tool string, systems []System) string {
 	for _, sys := range systems {
 		fmt.Fprintf(&body, "## %s\n\n", sys.Name)
 		if sys.Short != "" {
-			fmt.Fprintf(&body, "%s\n\n", printable.Line(sys.Short))
+			fmt.Fprintf(&body, "%s\n\n", prose(printable.Line(sys.Short)))
 		}
 		fmt.Fprintf(&body, "`%s %s config show` prints its non-secret configuration and the targets.\n\n", tool, sys.Name)
 		for _, res := range sys.Resources {
 			fmt.Fprintf(&body, "### %s %s\n\n", sys.Name, res.Name)
 			if res.Short != "" {
-				fmt.Fprintf(&body, "%s\n\n", printable.Line(res.Short))
+				fmt.Fprintf(&body, "%s\n\n", prose(printable.Line(res.Short)))
 			}
 			for _, act := range res.Actions {
 				fmt.Fprintf(&body, "#### %s %s %s\n\n", sys.Name, res.Name, act.Name)
 				if act.Short != "" {
-					fmt.Fprintf(&body, "%s\n\n", printable.Line(act.Short))
+					fmt.Fprintf(&body, "%s\n\n", prose(printable.Line(act.Short)))
 				}
 				if action(&body, tool+" "+sys.Name+" "+res.Name+" "+act.Name, act) {
 					drawn = true
@@ -164,7 +164,7 @@ func toc(b *strings.Builder, systems []System) {
 				title := sys.Name + " " + res.Name + " " + act.Name
 				line := fmt.Sprintf("- [%s](#%s)", title, anchor(title))
 				if act.Short != "" {
-					line += ": " + printable.Line(act.Short)
+					line += ": " + prose(printable.Line(act.Short))
 				}
 				lines = append(lines, line)
 			}
@@ -246,7 +246,7 @@ func action(b *strings.Builder, path string, act Action) (drawn bool) {
 				}
 				typ = "one of " + strings.Join(choices, ", ")
 			}
-			p("| `--%s` | %s | %s | %s | %s |\n", prm.Name, cell(typ), required, def, cell(printable.Text(prm.Usage)))
+			p("| `--%s` | %s | %s | %s | %s |\n", prm.Name, cell(typ), required, def, cell(prose(printable.Text(prm.Usage))))
 		}
 		p("\n")
 	}
@@ -306,7 +306,7 @@ func action(b *strings.Builder, path string, act Action) (drawn bool) {
 		default:
 			p("%s`%s`", num, printable.Line(s.Name()))
 			if purpose := engine.PurposeOf(s); purpose != "" {
-				p(": %s", printable.Line(purpose))
+				p(": %s", prose(printable.Line(purpose)))
 			}
 			if limits := engine.LimitsOf(s).String(); limits != "" {
 				p(" (%s)", limits)
@@ -349,7 +349,7 @@ func undoDocs(b *strings.Builder, indent string, s engine.Step) {
 func item(b *strings.Builder, indent, text string) {
 	// The text may come from a runbook: its control and invisible
 	// characters show as escapes.
-	text = printable.Text(strings.TrimRight(text, "\n"))
+	text = prose(printable.Text(strings.TrimRight(text, "\n")))
 	if text == "" {
 		return
 	}
@@ -430,6 +430,47 @@ func replacePath(text, dir, as string) string {
 		from = end
 	}
 	return b.String() + text[done:]
+}
+
+// guideURL is where zoidberg's guides are. A tool's DOCS.md is written for the
+// team that owns the tool and has no guides folder next to it, so a link into
+// them is a full address. It names main, not a release, so that a generated
+// file is the same in every release and --check does not fail on an upgrade.
+const guideURL = "https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/"
+
+// prose makes text that is shown as Markdown (not in a code span or block) show
+// as written: a "<" that starts a name, such as <host>, would be read as an HTML
+// tag and vanish, so it gets a backslash. A code span in the text is left as it is.
+func prose(s string) string {
+	if !strings.Contains(s, "<") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		switch c := s[i]; {
+		case c == '`':
+			n := 1
+			for i+n < len(s) && s[i+n] == '`' {
+				n++
+			}
+			ticks := s[i : i+n]
+			end := strings.Index(s[i+n:], ticks)
+			if end < 0 { // no closing run: not a code span
+				b.WriteString(ticks)
+				i += n
+				continue
+			}
+			b.WriteString(s[i : i+n+end+n])
+			i += n + end + n
+		case c == '<' && i+1 < len(s) && (s[i+1] >= 'a' && s[i+1] <= 'z' || s[i+1] >= 'A' && s[i+1] <= 'Z' || s[i+1] == '/' || s[i+1] == '!' || s[i+1] == '?'):
+			b.WriteString(`\<`)
+			i++
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	return b.String()
 }
 
 // cell makes s safe inside a Markdown table cell.

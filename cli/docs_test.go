@@ -3,8 +3,10 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -73,7 +75,7 @@ const wantDocs = "# tool\n\n" +
 	"| `--plan FILE` | Do a dry run and save what would happen to FILE, as a plan for someone else to approve (`plan approve`) and carry out (`apply`). |\n" +
 	"| `--revert RUN` | Undo what a run changed, in reverse order, with each step's declared undo (`engine.Undo`): RUN is an ID from `runs`, or the start of one, and the target and values are the run's. With `--dry-run` it shows what would be undone, with `--resume` it continues that revert, and with `--plan FILE` it is planned like any change. |\n" +
 	"| `--unlock` | Break the lock held on this action and target, for a run that crashed or a machine that is gone, in a store that several machines share. It starts no run, needs `--reason`, and the history records who broke whose lock. A local state directory has nothing to unlock. |\n" +
-	"| `--abandon` | End the parked run of this action and target (see [parking a run](../guides/timeouts-and-retries.md#parking-a-run-for-hours-or-days)): it can't be resumed, and a new run may start. It starts no run, needs `--reason`, refuses while a process holds the lock, and the history records who ended it, and why. |\n" +
+	"| `--abandon` | End the parked run of this action and target (see [parking a run](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/timeouts-and-retries.md#parking-a-run-for-hours-or-days)): it can't be resumed, and a new run may start. It starts no run, needs `--reason`, refuses while a process holds the lock, and the history records who ended it, and why. |\n" +
 	"| `--targets` | Run the action on each of these targets, one run apiece, and print a summary of how each ended. Give names and patterns separated by commas, such as `web-1,web-2` or `'web-*'`; a name or pattern that matches no target is refused. Each target's run is the run `--target` makes, with its own lock, state, history and rules, and a target that fails or is refused doesn't stop the others. Not with `--target`, `--plan`, `--revert`, `--unlock`, `--abandon` or `--exit-code`; `--resume` needs `--fleet`. |\n" +
 	"| `--canary` | With `--targets`, run these targets first, and the rest only if every one of them succeeded: a number is the first that many in name order (always a count; name a target called 2 as the pattern `[2]`), anything else is names and patterns from the selection, such as `web-1,web-2`. A canary that fails, is refused, is locked or needs a person stops the fleet, and the rest are `not-started`. |\n" +
 	"| `--max-failures` | With `--targets`, stop starting targets once more than this many failed; `0` stops at the first failure. A number, or a percentage of the selected targets rounded down, so `10%` of fewer than ten targets is `0`. Targets already running finish. A target the rules, window or plan requirement refused doesn't count, but a refused canary still stops the fleet. |\n" +
@@ -469,5 +471,117 @@ func TestHelpListsASystemAndAResourceWithoutADescription(t *testing.T) {
 	out, _, _ = execute(t.Context(), t.TempDir(), []System{bare, written}, strings.NewReader(""), "db", "--help")
 	if got := lineOf(out, "backup"); got != "backup      dumps" {
 		t.Errorf("the resource with one: %q", got)
+	}
+}
+
+// A tool's DOCS.md is read where zoidberg's own guides are not next to it, so
+// the guide the --abandon row points to is a full address, not a path from the
+// examples folder.
+func TestDocsGuideLinkIsAbsolute(t *testing.T) {
+	out, err := run(t, t.TempDir(), docsSystems(new(Values)), "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/timeouts-and-retries.md#parking-a-run-for-hours-or-days)"; !strings.Contains(out, want) {
+		t.Errorf("docs have no link %s", want)
+	}
+	if strings.Contains(out, "](../") || strings.Contains(out, "](./") {
+		t.Errorf("docs link to a relative path:\n%s", out)
+	}
+}
+
+// bareTags returns the lines of Markdown with a "<" that starts a name outside a
+// fenced block and a code span: GitHub and the site read it as an HTML tag and
+// it disappears. A "<" with a backslash before it shows as written.
+func bareTags(md string) []string {
+	span := regexp.MustCompile("``[^`]*``|`[^`]*`")
+	tag := regexp.MustCompile(`(^|[^\\])<[A-Za-z/!?]`)
+	var bad []string
+	fenced := false
+	for _, line := range strings.Split(md, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fenced = !fenced
+			continue
+		}
+		if !fenced && tag.MatchString(span.ReplaceAllString(line, "")) {
+			bad = append(bad, line)
+		}
+	}
+	return bad
+}
+
+// Text a tool's author writes, and the values the docs fill a required
+// parameter with (<name>), show as written in the prose of the docs, and stay
+// as they are in code.
+func TestDocsPlaceholdersShowAsWritten(t *testing.T) {
+	sys := []System{{
+		Name:  "db",
+		Short: "The <host> database",
+		Resources: []Resource{{
+			Name:  "users",
+			Short: "Users on <host>",
+			Actions: []Action{
+				{Name: "drop", Short: "Drop <user>", Steps: []engine.Step{
+					engine.Purpose(&fakeStep{name: "revoke"}, "revoke <user> on <host>"),
+					&engine.Manual{StepName: "tell", Instruction: "Tell <user> that `<host>` is down."},
+					&engine.Gate{StepName: "sure", Summary: "Drops <user>."},
+				}},
+				{
+					Name:   "create",
+					Short:  "Create <user>",
+					Params: []Param{{Name: "name", Usage: "the file <name>.txt, kept in `<dir>`", Required: true}},
+					Build: func(v Values) ([]engine.Step, error) {
+						return []engine.Step{engine.Purpose(&fakeStep{name: "make"}, "make "+v["name"]+".txt")}, nil
+					},
+				},
+			},
+		}},
+	}}
+	out, err := run(t, t.TempDir(), sys, "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range bareTags(out) {
+		t.Errorf("a bare tag outside code: %s", line)
+	}
+	for _, want := range []string{
+		"\nThe \\<host> database\n",
+		"\nUsers on \\<host>\n",
+		"\nDrop \\<user>\n",
+		"`revoke`: revoke \\<user> on \\<host>\n",
+		"Tell \\<user> that `<host>` is down.",
+		"Drops \\<user>.",
+		"| the file \\<name>.txt, kept in `<dir>` |",
+		"`make`: make \\<name>.txt\n",
+		"tool db users create --name <name>\n", // in a code block, as it is
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("docs lack %q:\n%s", want, out)
+		}
+	}
+}
+
+// No example's committed DOCS.md has a bare tag in its prose.
+func TestExampleDocsHaveNoBareTags(t *testing.T) {
+	n := 0
+	err := filepath.WalkDir("../examples", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "DOCS.md" {
+			return err
+		}
+		n++
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, line := range bareTags(string(b)) {
+			t.Errorf("%s: a bare tag outside code: %s", path, line)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n == 0 {
+		t.Error("found no DOCS.md under ../examples")
 	}
 }
