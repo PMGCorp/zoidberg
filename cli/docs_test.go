@@ -585,3 +585,44 @@ func TestExampleDocsHaveNoBareTags(t *testing.T) {
 		t.Error("found no DOCS.md under ../examples")
 	}
 }
+
+// A "<" its author already escaped keeps that one backslash; with two
+// backslashes before it the backslash is escaped and the "<" still needs its own.
+func TestProse(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain":                  "plain",
+		"a<b and 1 < 2":          `a\<b and 1 < 2`, // a "<" before a space is not a name
+		"<host>":                 `\<host>`,
+		`\<host>`:                `\<host>`,
+		`\\<host>`:               `\\\<host>`,
+		`\\\<host>`:              `\\\<host>`,
+		"</x> <!-- x --> <?x ?>": `\</x> \<!-- x --> \<?x ?>`,
+		"in `<host>` and <user>": "in `<host>` and \\<user>",
+		"``<a>`` <b> `<c>`":      "``<a>`` \\<b> `<c>`",
+		"one ` and <b>":          "one ` and \\<b>",
+	} {
+		if got := prose(in); got != want {
+			t.Errorf("prose(%q) = %q, want %q", in, got, want)
+		}
+	}
+
+	sys := []System{{Name: "db", Short: `Keep \<host>`, Resources: []Resource{{Name: "users", Actions: []Action{{
+		Name: "drop", Short: `Drop \<user>`,
+		Params: []Param{{Name: "id", Usage: `the \<id> file`}},
+		Build: func(Values) ([]engine.Step, error) {
+			return []engine.Step{engine.Purpose(&fakeStep{name: "revoke"}, `revoke \<user>`)}, nil
+		},
+	}}}}}}
+	out, err := run(t, t.TempDir(), sys, "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range bareTags(out) {
+		t.Errorf("a bare tag outside code: %s", line)
+	}
+	for _, want := range []string{"\nKeep \\<host>\n", "\nDrop \\<user>\n", "| the \\<id> file |", "`revoke`: revoke \\<user>\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("docs lack %q:\n%s", want, out)
+		}
+	}
+}
