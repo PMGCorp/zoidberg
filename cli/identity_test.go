@@ -231,6 +231,20 @@ func TestPrincipalsDecideWhoMayRun(t *testing.T) {
 	}
 }
 
+// A principals group named like a machine group that the caller is in doesn't
+// count for the machine group: alice is a dba here, and the policy's dba group
+// is another role.
+func TestPrincipalsGroupNamedLikeAMachineGroup(t *testing.T) {
+	useSharedPolicy(t, `{"identity": "sts", "principals": {"dba": ["AROAOTHER:*"]},
+ "targets": {"prod": {"rules": {"run": [{"groups": ["dba"]}]}}}}`)
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}}}`, teamState)
+	rt := newReasonTool()
+	_, _, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy")
+	if ExitCode(err) != ExitNotAllowed || steps(rt) != 0 {
+		t.Errorf("a machine group of the same name let it run: exit %d (%v), steps %d", ExitCode(err), err, steps(rt))
+	}
+}
+
 // A user entry is a pattern on the identifier, and the policy's `users` under
 // principals can't be a login name.
 func TestPrincipalsUsersAndOverride(t *testing.T) {
@@ -363,5 +377,16 @@ func TestPrincipalsWhenAWSCantSay(t *testing.T) {
 	out, _, _ := policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "rules", "explain", "s", "r", "deploy")
 	if !strings.Contains(out, "is decided by who AWS says you are") {
 		t.Errorf("explain:\n%s", out)
+	}
+	// The same for who may run outside the window.
+	useSharedPolicy(t, `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]},
+ "targets": {"prod": {"windows": [{"days": "mon-sun", "from": "03:00", "to": "03:01", "zone": "UTC"}],
+   "rules": {"override_window": {"groups": ["ops"]}}}}}`)
+	fakeMu.Lock()
+	fakeIDErr = errors.New("no route")
+	fakeMu.Unlock()
+	out, _, _ = policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "rules", "explain", "s", "r", "deploy")
+	if !strings.Contains(out, "rules.override_window of target prod is decided by who AWS says you are") {
+		t.Errorf("explain, override_window:\n%s", out)
 	}
 }
