@@ -512,7 +512,7 @@ func approvalRefusal(cmd *cobra.Command, g *globals, p *planFile) error {
 	if tgt == nil || tgt.Rules == nil {
 		return nil
 	}
-	why := whoAmI().approve(tgt)
+	why := g.whoAmI().approve(tgt)
 	if why == "" {
 		return nil
 	}

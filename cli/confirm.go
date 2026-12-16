@@ -186,7 +186,7 @@ func answerRun(cmd *cobra.Command, g *globals, runArg, step string, decline, yes
 		return withCode(ExitUsage, fmt.Errorf("no rule of target %s hands step %s to another person, so it isn't yours to %s", tgt.name, printable.Line(step), verb))
 	}
 
-	me := whoAmI()
+	me := g.whoAmI()
 	st, err := g.openStore(ctx)
 	if err != nil {
 		return withCode(ExitUsage, err)

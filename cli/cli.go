@@ -636,7 +636,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	dir := st.Dir(actionKey(path, tgt, run))
 	// What the target's rules and settings say about starting: the rules' stops
 	// come first, before anything else that could start or change something.
-	stops, outside, err := runStops(gateIn{me: whoAmI(), tool: g.tool, tgt: tgt, path: path, act: act, apply: o.apply, dryRun: dryRun,
+	stops, outside, err := runStops(gateIn{me: g.whoAmI(), tool: g.tool, tgt: tgt, path: path, act: act, apply: o.apply, dryRun: dryRun,
 		outsideWindow: outsideWindow, given: given, reason: reason, change: change, planning: o.plan != "", build: toolVersion(), at: now(), zone: userZone(), policy: g.policyGate()})
 	if err != nil {
 		return withCode(ExitUsage, err)
@@ -771,6 +771,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	for _, n := range g.observeNotes(tgt) {
 		fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(n))
 	}
+	for _, n := range g.identityNotes(tgt, strings.Join(path, " ")) {
+		fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(n))
+	}
 	if n := g.identityNote(); n != "" {
 		fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(n))
 	}
@@ -829,7 +832,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			runNote = strings.TrimSpace(runNote + "; " + printable.Line(w))
 			runNote = strings.TrimPrefix(runNote, "; ")
 		}
-		handoffs = handoffsFor(g.tool, tgt, strings.Join(path, " "), steps, whoAmI(), note)
+		handoffs = handoffsFor(g.tool, tgt, strings.Join(path, " "), steps, g.whoAmI(), note)
 	}
 	// A run of an action the target lists, with no plan to carry out, is a standard change.
 	standard := !dryRun && o.apply == nil && standardChange(tgt, path, act)

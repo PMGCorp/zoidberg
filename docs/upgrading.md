@@ -29,6 +29,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **New, nothing to change:** a shared policy can ask for `"identity": "sts"` (and name an `sts_endpoint`), and the tool then asks AWS who the credentials of the team's store are and records `identity`, `userid` and `account` on each `start` line and each answer. Nothing decides anything by them yet, and tools and policies without it are unchanged. A policy that asks and can't be answered for a run that changes something of a governed target gives 14. `policy identity` prints what a run would record. See [recording who ran it](guides/teams.md#recording-who-ran-it).
 
+**New, nothing to change:** a shared policy with `"identity": "sts"` can also have `principals` (group names to patterns on the identifier AWS gives) and `pinned_roles`. Its `rules.run` and `rules.override_window` are then decided by who AWS says runs the tool, not by login names and the machine's groups; a policy without `principals` is unchanged. `rules.approve` and `rules.confirm` can't be in such a policy yet. `rules explain` can't be given `--user` for such a target. See [deciding by who AWS says it is](guides/teams.md#deciding-by-who-aws-says-it-is).
+
 ## v0.22.0
 
 **Breaking, no deprecation:** the module path is now `github.com/PMGCorp/zoidberg`; it was `github.com/TheLoomLabs/zoidberg`. The project moved to a new account, and a Go module's path is its address, so every tool that imports zoidberg must change its imports to move to this release. Nothing else changes: the code, the files and the command line are the same. This is decided by the maintainer and is not preceded by a deprecation, because the address itself changed.

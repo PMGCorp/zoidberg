@@ -65,8 +65,11 @@ type sharedPolicy struct {
 	// says they are; stsEndpoint is where to ask, or "" for the regional one.
 	identity    bool
 	stsEndpoint string
-	targets     map[string]*target
-	err         error // why it wasn't read, or isn't a policy
+	// principals is set when the policy's rules are about who AWS says runs the
+	// tool; nil when they are about login names.
+	principals *principals
+	targets    map[string]*target
+	err        error // why it wasn't read, or isn't a policy
 }
 
 // policyTimeout is how long reading the policy may take.
@@ -119,10 +122,12 @@ func readPolicy(ctx context.Context, where string, params map[string]bool, actio
 		return p
 	}
 	var f struct {
-		Closed      bool               `json:"closed"`
-		Identity    string             `json:"identity"`
-		STSEndpoint string             `json:"sts_endpoint"`
-		Targets     map[string]*target `json:"targets"`
+		Closed      bool                `json:"closed"`
+		Identity    string              `json:"identity"`
+		STSEndpoint string              `json:"sts_endpoint"`
+		Principals  map[string][]string `json:"principals"`
+		PinnedRoles []string            `json:"pinned_roles"`
+		Targets     map[string]*target  `json:"targets"`
 	}
 	if err := json.Unmarshal(data, &f, json.RejectUnknownMembers(true)); err != nil {
 		p.err = fmt.Errorf("it isn't a policy: %w", err)
@@ -132,7 +137,25 @@ func readPolicy(ctx context.Context, where string, params map[string]bool, actio
 		p.err = fmt.Errorf("it isn't a policy: %w", err)
 		return p
 	}
+	var pr *principals
+	if f.Principals != nil || f.PinnedRoles != nil {
+		pr = &principals{groups: f.Principals, pinned: f.PinnedRoles}
+		switch {
+		case f.Identity != "sts":
+			p.err = errors.New("it isn't a policy: principals and pinned_roles are about who AWS says runs the tool, so they need \"identity\": \"sts\"")
+		default:
+			if err := pr.check(); err != nil {
+				p.err = fmt.Errorf("it isn't a policy: %w", err)
+			}
+		}
+		if p.err != nil {
+			return p
+		}
+	}
 	for name, t := range f.Targets {
+		if t != nil && t.Rules != nil {
+			t.Rules.ids = pr
+		}
 		switch {
 		case !targetName.MatchString(name):
 			p.err = fmt.Errorf("it isn't a policy: target %q: use lowercase letters, digits and '-', starting with a letter or digit", name)
@@ -155,7 +178,7 @@ func readPolicy(ctx context.Context, where string, params map[string]bool, actio
 		p.version = version + " " + p.version
 	}
 	p.closed, p.targets = f.Closed, f.Targets
-	p.identity, p.stsEndpoint = f.Identity == "sts", f.STSEndpoint
+	p.identity, p.stsEndpoint, p.principals = f.Identity == "sts", f.STSEndpoint, pr
 	return p
 }
 
@@ -345,6 +368,29 @@ func (g *globals) observeNotes(t *target) []string {
 		return []string{fmt.Sprintf("target %s is not in the shared policy (%s), which is closed: enforcing it would refuse runs against it", t.name, p.where)}
 	}
 	return nil
+}
+
+// identityNotes say, for a run of an action on a target the tool only observes,
+// when enforcing a policy with principals would decide differently from the
+// targets file's rules about login names: the rules of the target in the policy
+// are asked as the identity AWS gave, and the file's as the login name.
+func (g *globals) identityNotes(t *target, action string) []string {
+	p := g.sharedPolicy()
+	if p == nil || !p.observe || p.err != nil || p.principals == nil || t == nil || t.observed == nil {
+		return nil
+	}
+	pt := p.targets[t.name]
+	if pt == nil || pt.Rules == nil {
+		return nil
+	}
+	would, now := g.whoAmI().run(pt, action), whoAmI().run(t, action)
+	if (would == "") == (now == "") {
+		return nil
+	}
+	if would != "" {
+		return []string{fmt.Sprintf("target %s: enforcing the shared policy would refuse this run: %s", t.name, would)}
+	}
+	return []string{fmt.Sprintf("target %s: enforcing the shared policy would allow this run, which the targets file's rules refuse: %s", t.name, now)}
 }
 
 // stateWould says that enforcing the policy would refuse a target's runs for where
