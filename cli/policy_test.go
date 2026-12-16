@@ -180,6 +180,16 @@ func TestSharedPolicyClosed(t *testing.T) {
 	}
 }
 
+// check says nothing about the policy when it was read.
+func TestSharedPolicyCheckReadable(t *testing.T) {
+	useSharedPolicy(t, prodMinPolicy)
+	cfg := policyConfig(t, looseTargets, teamState)
+	_, errOut, _ := policyRun(t, newReasonTool().systems(), cfg, "--target", "dev", "check")
+	if strings.Contains(errOut, "shared policy") {
+		t.Errorf("check mentions the policy though it was read:\n%s", errOut)
+	}
+}
+
 // When the policy can't be read a run that changes something is refused, with
 // 14; what only reads still works and says so.
 func TestSharedPolicyUnreadable(t *testing.T) {
@@ -231,6 +241,11 @@ func TestSharedPolicyUnreadable(t *testing.T) {
 			_, errOut, err = policyRun(t, newReasonTool().systems(), cfg, "s", "config", "show")
 			if err != nil || !strings.Contains(errOut, "could not be read") {
 				t.Errorf("config show: %v\n%s", err, errOut)
+			}
+			// check says so too, on stderr, and still checks.
+			out, errOut, _ = policyRun(t, newReasonTool().systems(), cfg, "--target", "dev", "check")
+			if !strings.Contains(errOut, "shared policy") || !strings.Contains(errOut, "could not be read") || !strings.Contains(out, "on target dev") {
+				t.Errorf("check: no note about the policy, or it didn't check:\n%s\n%s", out, errOut)
 			}
 		})
 	}
