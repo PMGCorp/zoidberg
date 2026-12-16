@@ -2,7 +2,7 @@
 
 - **`min_build` is in the targets file.** A person who can run the tool with another `--config`
   can leave it out, so it stops an out-of-date build, not someone who works around it. Rules have the same limit.
-  The minimum is compared as a version, so a tool must be built with one (`cli.Version`).
+  The minimum is compared as a version, so a build with no version (`go run`, or a build made without git information) is refused on a target that sets it.
 - **Linux and macOS only.** Other systems aren't supported or tested: the run lock uses
   `flock`, and commands and scripts run through a Unix shell.
 - **Interrupts.** The first SIGINT (Ctrl-C), SIGTERM or SIGHUP (a dropped ssh session) cancels

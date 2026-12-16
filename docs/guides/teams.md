@@ -97,14 +97,17 @@ A run that changes `prod` by an older build stops before any step, with exit cod
 pgops is build v1.3.9, which is older; target prod needs build v1.4.0 or later (min_build in the targets file): update the tool (install the latest release, or rebuild it from the current source) and run it again
 ```
 
-- **What is compared.** `pgops --version` against `min_build`, as semantic versions. A tool gets its
-  version from `cli.Version`, which `zoidberg release-setup` sets from the release tag; a tool
-  installed with `go install` of a tagged version has it too. A build of a commit after `v1.4.0`
-  counts as newer, and a release candidate as older.
-- **Development builds are refused.** A tool built from a checkout has no version, or has
-  local changes, and can't show it is new enough, so it can't change a target with `min_build`.
-  Build from a clean checkout of a tagged version, or install a release. There is no flag that
-  lets a development build through. Targets without `min_build` are not affected.
+- **What is compared.** `pgops --version` against `min_build`, as semantic versions. A release gets
+  its version from `cli.Version`, which `zoidberg release-setup` sets from the release tag. Without
+  it, Go stamps the build with the commit it was made from (`go build` in a clean checkout, or
+  `go install` of a commit), such as `v1.4.1-0.20261216123456-abcdef123456`. That counts as newer
+  than `v1.4.0` and older than `v1.4.1`; a release candidate is older than its release.
+- **Some builds are refused.** A build with local changes can't show it is the code its version
+  names: Go adds `+dirty` for any change in the checkout, an untracked file included. A build with
+  no version at all (`go run`, `-buildvcs=false`, or a copy of the source without `.git`) can't show
+  it is new enough. Neither can change a target with `min_build`. Build from a clean checkout, or
+  install a release. There is no flag that lets one through. Targets without `min_build` are not
+  affected.
 - **What is held to it.** A run, `--resume`, `--revert`, `apply` and each target of a fleet. A dry run,
   `--plan`, `check` and the commands that only read are not, so an old build can still show what it
   would do. `rules explain` says whether this build is new enough.
