@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"sync"
@@ -117,7 +118,7 @@ func readPolicy(ctx context.Context, where string, params map[string]bool, actio
 		case len(t.Settings) > 0 || len(t.Secrets) > 0:
 			p.err = fmt.Errorf("it isn't a policy: target %s has settings or secrets, which stay in the targets file of each machine; the policy has only the rules", name)
 		default:
-			if err := checkTarget(name, t, params, actions); err != nil {
+			if err := checkTarget(name, t, params, withNamed(actions, t)); err != nil {
 				p.err = fmt.Errorf("it isn't a policy: %w", err)
 			}
 		}
@@ -132,6 +133,38 @@ func readPolicy(ctx context.Context, where string, params map[string]bool, actio
 	}
 	p.closed, p.targets = f.Closed, f.Targets
 	return p
+}
+
+// withNamed is actions with each action path the policy names for the target
+// added, so that a policy can name an action that a build older than the policy
+// doesn't have: one policy is shared by every build in use. Such an entry can
+// never apply in that build, so it loosens nothing; what is malformed (spacing,
+// a duration, an unknown member) is still refused.
+func withNamed(actions map[string][]Param, t *target) map[string][]Param {
+	all := maps.Clone(actions)
+	if all == nil {
+		all = map[string][]Param{}
+	}
+	add := func(paths ...string) {
+		for _, a := range paths {
+			if _, ok := all[a]; !ok {
+				all[a] = nil
+			}
+		}
+	}
+	add(t.Standard...)
+	for a := range t.RecoveryTime {
+		add(a)
+	}
+	if t.Rules != nil {
+		for _, g := range t.Rules.Run {
+			add(g.Actions...)
+		}
+		for _, c := range t.Rules.Confirm {
+			add(c.Actions...)
+		}
+	}
+	return all
 }
 
 // oneStore reads a JSON object of the shape of the targets file's "state"
