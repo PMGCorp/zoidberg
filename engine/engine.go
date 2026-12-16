@@ -253,6 +253,11 @@ type Options struct {
 	// every audit line record. Change it when steps keep their names but
 	// change what they do, so a resume started by the old process is caught.
 	Version string
+	// Build names the build of the tool that makes this run, such as its
+	// --version. The state of a run records the build that started it, the
+	// start line of every invocation records its own, and a resume by
+	// another build says so. Empty means the caller doesn't say.
+	Build string
 	// AllowChanged resumes a run even though the process fingerprint
 	// changed since it started. Without it, Resume fails with ErrChanged.
 	AllowChanged bool
@@ -370,6 +375,9 @@ type state struct {
 	// Process is the fingerprint of the process that started the run.
 	// Runs started before fingerprints were recorded have none.
 	Process string `json:"process,omitempty"`
+	// Build is the build of the tool that started the run. Runs started
+	// before it was recorded have none.
+	Build string `json:"build,omitempty"`
 	// Reverts is the run this run undoes, when it is a revert.
 	Reverts string `json:"reverts,omitempty"`
 	// Outputs are the steps' outputs, by step name and then key. The file
@@ -422,6 +430,11 @@ type auditRecord struct {
 	Reverts string `json:"reverts,omitempty"`
 	// Fleet is on a start line: the fleet run this invocation is one target of.
 	Fleet string `json:"fleet,omitempty"`
+	// Build is on a start line: the build of the tool that made this invocation.
+	// StartedBy is on the start line of a resume by another build: the build that
+	// started the run.
+	Build     string `json:"build,omitempty"`
+	StartedBy string `json:"started_by_build,omitempty"`
 	// FleetTargets are the targets the fleet run selected, on a start line.
 	FleetTargets []string `json:"fleet_targets,omitempty"`
 	// User is the OS user who answered a manual step or gate, or, on a
@@ -557,7 +570,8 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	}
 
 	process := fingerprint(r.Version, r.Steps)
-	st := state{RunID: uuid.New().String(), Completed: []string{}, Params: r.Params, Process: process, Reverts: r.Reverts}
+	var otherBuild string // the build that started the run a resume continues, when it is another
+	st := state{RunID: uuid.New().String(), Completed: []string{}, Params: r.Params, Process: process, Build: r.Build, Reverts: r.Reverts}
 	if r.Resume {
 		loaded, err := loadState(ctx, dir)
 		if err != nil {
@@ -585,6 +599,10 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			return &ChangedError{Started: loaded.Process, Now: process}
 		case loaded.Process != process:
 			fmt.Fprintf(prompt, "warning: the process changed since the run started (fingerprint %s, now %s); resuming anyway\n", loaded.Process, process)
+		}
+		if loaded.Build != "" && r.Build != "" && loaded.Build != r.Build {
+			otherBuild = loaded.Build
+			fmt.Fprintf(prompt, "warning: this run was started by build %s and is continued by build %s; the steps are the same, but the code behind them may not be\n", printable.Line(loaded.Build), printable.Line(r.Build))
 		}
 		st = loaded
 		st.Process = process
@@ -772,7 +790,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	if audit != nil {
 		// The start and end lines let a reader of the log tell who ran
 		// it and how each invocation ended.
-		if err := appendAudit(auditRecord{Time: startAt, Run: "start", User: Operator(), Resume: r.Resume, Reason: r.Reason, Change: r.Change, Standard: r.Standard, RecoveryTime: r.recoveryTime(), Note: r.Note, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet, FleetTargets: r.FleetTargets}); err != nil {
+		if err := appendAudit(auditRecord{Time: startAt, Run: "start", User: Operator(), Resume: r.Resume, Build: r.Build, StartedBy: otherBuild, Reason: r.Reason, Change: r.Change, Standard: r.Standard, RecoveryTime: r.recoveryTime(), Note: r.Note, OutsideWindow: r.OutsideWindow, Plan: r.Plan, Reverts: r.Reverts, Fleet: r.Fleet, FleetTargets: r.FleetTargets}); err != nil {
 			return err
 		}
 		defer func() {

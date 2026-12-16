@@ -13,7 +13,7 @@ type stop struct {
 	// Code is the exit code of the run that this stops.
 	Code int
 	// Rule names what stops it: "run", "override_window", "approve" (the target's
-	// rules.*), "plan" (require_plan), "outside_window_reason", "window", "reason".
+	// rules.*), "min_build", "plan" (require_plan), "outside_window_reason", "window", "reason".
 	Rule string
 	// Text is why, in the words of the refusal.
 	Text string
@@ -53,8 +53,10 @@ type gateIn struct {
 	// stops them: they record one when it is given.)
 	change   string
 	planning bool
-	at       time.Time
-	zone     *time.Location
+	// build is the tool's --version, which the target's min_build is held against.
+	build string
+	at    time.Time
+	zone  *time.Location
 }
 
 // runStops lists what keeps the run from starting, in the order the run meets
@@ -93,6 +95,11 @@ func runStops(in gateIn) (stops []stop, outside bool, err error) {
 			if why := in.me.run(t, u.path); why != "" {
 				stops = append(stops, stop{ExitNotAllowed, "run", why + " (it is a part of " + action + ")", true})
 			}
+		}
+	}
+	if t != nil && t.MinBuild != "" && !in.dryRun {
+		if why := oldBuild(in.tool, t.name, in.build, t.MinBuild); why != "" {
+			stops = append(stops, stop{ExitOldBuild, "min_build", why, false})
 		}
 	}
 	if t != nil && t.RequirePlan && !in.dryRun && in.apply == nil && !standardChange(t, in.path, in.act) {

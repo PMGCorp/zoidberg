@@ -101,6 +101,7 @@ const wantDocs = "# tool\n\n" +
 	"| 8 | A plan can't be used: it isn't approved, has expired, was applied, was edited or is out of date; or the target needs a plan. |\n" +
 	"| 9 | The target's rules don't let this user do it: run, resume, apply, revert, run outside the window, or approve a plan. |\n" +
 	"| 10 | A fleet run (`--targets`): the targets that didn't succeed ended in different ways. When they all ended the same way, the run exits with that code, so one failure among forty exits 1; the summary says which targets succeeded. Targets that were not started because `--canary`, `--max-failures` or a store that didn't answer stopped the fleet don't change the code: the ones that did not succeed do, so a fleet that was stopped never exits 0. |\n" +
+	"| 13 | The target sets `min_build`, and this build of the tool is older, has no version, or was made with local changes: update the tool and run it again. A dry run is not refused. |\n" +
 	"| 129 | SIGHUP stopped the run, as when an ssh session drops. |\n" +
 	"| 130 | SIGINT (Ctrl-C) stopped the run. |\n" +
 	"| 143 | SIGTERM stopped the run. |\n\n" +

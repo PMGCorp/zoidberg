@@ -71,7 +71,8 @@ different run, with its own state and lock; a parameter marked `SameRun` only ad
 
 A run saves its progress after every step, in a state directory (`--state-dir`, by default
 `$XDG_STATE_HOME/<tool>`, or `~/.local/state/<tool>` when that is unset). If a run fails,
-`--resume` skips the steps that were done and carries on from the one that failed. A second run of the same action on the same target while one is in
+`--resume` skips the steps that were done and carries on from the one that failed. The run remembers the build of the tool that started it, and a
+`--resume` by another build says so. A second run of the same action on the same target while one is in
 progress fails at once with a clear message, instead of interleaving with the first.
 
 ## History and audit
@@ -96,7 +97,8 @@ A [plan](guides/safe-production-changes.md#approved-plans) is a dry run saved to
 other than its author approves it, and `apply` then runs that plan and nothing else. A [maintenance
 window](guides/safe-production-changes.md#maintenance-windows) limits when a target can be
 changed. [Rules](guides/teams.md#who-may-change-what) say who may run an action on a target, who
-may approve a plan, and who may run outside a window.
+may approve a plan, and who may run outside a window. A target can also set `min_build`, the
+oldest [build of the tool](guides/teams.md#keeping-builds-up-to-date) that may change it.
 
 ## Undoing a run
 
