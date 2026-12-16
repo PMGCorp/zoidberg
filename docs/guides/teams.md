@@ -174,18 +174,19 @@ cli.SharedPolicy = &cli.PolicyLocation{
 
 ### Making it read-only
 
-Give engineers `s3:GetObject` on the policy prefix, and deny everyone but one role the rest, even if their role has broad
-rights elsewhere:
+Give engineers `s3:GetObject` on the policy prefix, and deny everyone but one role every other action there, even if
+their role has broad rights elsewhere. Denying by `NotAction` also stops them deleting the newest version of the
+policy, which would bring back an older, looser one:
 
 ```json
 {"Version": "2012-10-17", "Statement": [
- {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::acme-ops-state/pgops-policy/*"},
- {"Effect": "Deny",  "Action": ["s3:PutObject", "s3:DeleteObject", "s3:PutObjectVersionTagging"],
+ {"Effect": "Allow", "Action": ["s3:GetObject", "s3:GetObjectVersion"], "Resource": "arn:aws:s3:::acme-ops-state/pgops-policy/*"},
+ {"Effect": "Deny",  "NotAction": ["s3:GetObject", "s3:GetObjectVersion"],
   "Resource": "arn:aws:s3:::acme-ops-state/pgops-policy/*",
   "Condition": {"StringNotEquals": {"aws:PrincipalArn": "arn:aws:iam::123456789012:role/pgops-policy-admin"}}}]}
 ```
 
-The tool needs no more than `GetObject` there. Let the `pgops-policy-admin` role be a CI job that applies a reviewed
+The tool needs no more than `GetObject` there (and `GetObjectVersion` if you read an earlier version by hand). Let the `pgops-policy-admin` role be a CI job that applies a reviewed
 pull request, so a change has two people on it, turn on bucket versioning so old versions can't be quietly replaced,
 and CloudTrail data events for the prefix.
 

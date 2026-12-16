@@ -71,6 +71,11 @@ type gateIn struct {
 // window is closed and --outside-window passes it.
 func runStops(in gateIn) (stops []stop, outside bool, err error) {
 	t, action := in.tgt, strings.Join(in.path, " ")
+	// The shared policy comes first: what it refuses is refused whatever the
+	// targets file's own rules say, and with its own exit code.
+	if !in.dryRun {
+		stops = append(stops, policyStops(in.policy, t)...)
+	}
 	if !in.dryRun && t != nil && t.Rules != nil {
 		if why := in.me.run(t, action); why != "" {
 			stops = append(stops, stop{ExitNotAllowed, "run", why, true})
@@ -98,9 +103,6 @@ func runStops(in gateIn) (stops []stop, outside bool, err error) {
 				stops = append(stops, stop{ExitNotAllowed, "run", why + " (it is a part of " + action + ")", true})
 			}
 		}
-	}
-	if !in.dryRun {
-		stops = append(stops, policyStops(in.policy, t)...)
 	}
 	if t != nil && t.MinBuild != "" && !in.dryRun {
 		if why := oldBuild(in.tool, t.name, in.build, t.MinBuild); why != "" {

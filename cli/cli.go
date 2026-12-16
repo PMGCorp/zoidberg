@@ -630,6 +630,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if err != nil {
 		return withCode(ExitUsage, err)
 	}
+	if len(stops) > 0 && stops[0].Rule == "policy" {
+		return withCode(stops[0].Code, errors.New(stops[0].message(tgt)))
+	}
 	if s := firstStop(stops, true); s != nil {
 		recordRefusal(cmd.Context(), dir, auditLine{
 			User: operator(), Target: tgt.name, Params: values, Reason: reason, Change: change, Resume: resume, Reverts: o.revert, Fleet: o.fleet, FleetTargets: o.fleetTargets,

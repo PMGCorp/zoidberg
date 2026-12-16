@@ -397,3 +397,56 @@ func TestNoSharedPolicy(t *testing.T) {
 		t.Errorf("the policy was read %d times", fakeReads)
 	}
 }
+
+// One policy is shared by every build in use, so a policy that names an action
+// this build doesn't have (one a newer build added) still works for it: the
+// entry can't apply here, and no other target is refused for it. A policy that is
+// malformed is refused, as before.
+func TestSharedPolicyNamesAnActionThisBuildLacks(t *testing.T) {
+	newer := `{"targets": {"prod": {"min_build": "v9.0.0",
+	  "standard": ["s r deploy-v2"], "recovery_time": {"s r deploy-v2": "30m"},
+	  "rules": {"run": [{"users": ["alice"], "actions": ["s r deploy", "s r deploy-v2"]}], "confirm": [{"other": true, "actions": ["s r deploy-v2"]}]}}}}`
+	useSharedPolicy(t, newer)
+	asBuild(t, "v1.0.0")
+	cfg := policyConfig(t, looseTargets, teamState)
+	rt := newReasonTool()
+	if _, _, err := policyRun(t, rt.systems(), cfg, "--target", "dev", "s", "r", "deploy"); err != nil {
+		t.Errorf("dev, which the policy doesn't govern: %v", err)
+	}
+	_, _, err := policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "s", "r", "deploy")
+	if ExitCode(err) != ExitOldBuild {
+		t.Errorf("prod: exit %d (%v), want the policy's min_build to apply (%d)", ExitCode(err), err, ExitOldBuild)
+	}
+	for name, bad := range map[string]string{
+		"spacing":  `{"targets": {"prod": {"standard": ["s  r deploy-v2"]}}}`,
+		"duration": `{"targets": {"prod": {"recovery_time": {"s r deploy-v2": "soon"}}}}`,
+		"member":   `{"targets": {"prod": {"standrd": ["s r deploy"]}}}`,
+		"path":     `{"targets": {"prod": {"rules": {"run": [{"users": ["alice"], "actions": [""]}]}}}}`,
+	} {
+		useSharedPolicy(t, bad)
+		_, _, err := policyRun(t, newReasonTool().systems(), cfg, "--target", "dev", "s", "r", "deploy")
+		if ExitCode(err) != ExitPolicy || !strings.Contains(err.Error(), "isn't a policy") {
+			t.Errorf("%s: exit %d (%v), want %d, not a policy", name, ExitCode(err), err, ExitPolicy)
+		}
+	}
+}
+
+// What the policy refuses is said first: with the policy unreadable, a run that
+// the file's own rules also refuse gives 14, not the rules' 9.
+func TestSharedPolicyRefusesBeforeTheRules(t *testing.T) {
+	useSharedPolicy(t, prodMinPolicy)
+	fakeMu.Lock()
+	fakeErr = errors.New("no route to host")
+	fakeMu.Unlock()
+	cfg := policyConfig(t, `{"prod": {"rules": {"run": [{"users": ["bob"]}]}}}`, teamState) // alice may not run
+	_, _, err := policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "s", "r", "deploy")
+	if ExitCode(err) != ExitPolicy {
+		t.Errorf("exit %d (%v), want %d", ExitCode(err), err, ExitPolicy)
+	}
+	// With the policy readable the same run is the rules' to refuse.
+	useSharedPolicy(t, `{"targets": {"other": {}}}`)
+	_, _, err = policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "s", "r", "deploy")
+	if ExitCode(err) != ExitNotAllowed {
+		t.Errorf("exit %d (%v), want %d", ExitCode(err), err, ExitNotAllowed)
+	}
+}
