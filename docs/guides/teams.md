@@ -121,6 +121,81 @@ records them on the `start` line of the [audit log](../reference/audit-log.md). 
 for days. When a step's code changes in a way that makes completed steps wrong, change `Version`
 and the resume is refused, as before (`--allow-changed` goes through).
 
+## A policy engineers can't edit
+
+The rules above are in the targets file on each machine, so `--config` with another file loosens them. A team that
+[keeps its state in a bucket](#sharing-state-between-machines) can build the tool so the rules come from the bucket,
+in a place engineers can read and not write.
+
+```text
+engineer's laptop                           shared bucket (acme-ops-state)
+  targets.json   settings, secrets    ->    pgops/          state, locks, history   (engineers write)
+  the tool       (built by the team)  ->    pgops-policy/   policy.json             (engineers only read)
+```
+
+The address is in the build, next to `Version`, in your `main`, so no file an engineer edits can change it. It names
+the policy and the state, each as the `state` member of the targets file does:
+
+```text
+cli.SharedPolicy = &cli.PolicyLocation{
+	State:  `{"s3": {"bucket": "acme-ops-state", "prefix": "pgops"}}`,
+	Policy: `{"s3": {"bucket": "acme-ops-state", "prefix": "pgops-policy"}}`,
+}
+```
+
+`policy.json` has the guarding members of each target, and nothing else:
+
+```json
+{"closed": true,
+ "targets": {
+   "prod":    {"require_plan": true, "require_reason": true, "min_build": "v1.4.0",
+               "windows": [{"days": "mon-fri", "from": "22:00", "to": "05:00", "zone": "Europe/Berlin"}],
+               "rules": {"run": ["group:ops"], "approve": ["group:dba"]}},
+   "staging": {},
+   "dev":     {}}}
+```
+
+- **What comes from it.** `production`, `confirm`, `require_reason`, `require_change`, `change_pattern`,
+  `require_plan`, `min_build`, `standard`, `recovery_time`, `plan_expires_after`, `windows`, `rules` and `webhook`.
+  The file keeps `default`, `settings`, `secrets`, `inventories` and `state`: where a run goes and how it logs in, not
+  whether it may run. Settings or secrets in the policy, and members it doesn't know, make it an error.
+- **Which wins.** For a target the policy lists (and the machine has, in its file or an inventory) the policy's value
+  replaces the file's. A value in the file that differs is ignored, and `config show` and `rules explain` say so.
+- **`closed`.** With `"closed": true` every target must be listed: an unlisted target, or a run with no `--target`, is
+  refused. Without it a target the policy doesn't list is the file's own, as before, so a new name is not guarded.
+- **The state is pinned too.** A run that changes a governed target must keep its state in the store `State` names
+  (the same bucket and prefix). Another bucket or prefix, no `state` member, or `--state-dir` is refused. The file's
+  `endpoint` is not used for that store.
+- **When the policy can't be read.** A run that changes something, `--resume`, `--revert` and `apply` are refused with
+  exit code [14](../reference/exit-codes.md) (`policy`): a guard you can drop by unplugging the network isn't a guard.
+  A dry run, `--plan`, `check`, `rules explain` and `config show` still work from the file, with a line saying the
+  policy was not read. Nothing is cached on disk, as a copy would be a file an engineer can edit.
+- **Which policy ran.** The `start` line of each run records `policy`: the object's version ID and a short hash.
+
+### Making it read-only
+
+Give engineers `s3:GetObject` on the policy prefix, and deny everyone but one role the rest, even if their role has broad
+rights elsewhere:
+
+```json
+{"Version": "2012-10-17", "Statement": [
+ {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::acme-ops-state/pgops-policy/*"},
+ {"Effect": "Deny",  "Action": ["s3:PutObject", "s3:DeleteObject", "s3:PutObjectVersionTagging"],
+  "Resource": "arn:aws:s3:::acme-ops-state/pgops-policy/*",
+  "Condition": {"StringNotEquals": {"aws:PrincipalArn": "arn:aws:iam::123456789012:role/pgops-policy-admin"}}}]}
+```
+
+The tool needs no more than `GetObject` there. Let the `pgops-policy-admin` role be a CI job that applies a reviewed
+pull request, so a change has two people on it, turn on bucket versioning so old versions can't be quietly replaced,
+and CloudTrail data events for the prefix.
+
+### What it does not stop
+
+It stops `--config` and edits of the file; it does not stop someone who builds their own tool, or points
+`AWS_ENDPOINT_URL` or `AWS_PROFILE` at a server they run. Open mode leaves a new target name unguarded. Whoever holds
+the policy-admin role changes the rules, and every engineer can read them. The real wall for the rest is credentials
+that only a CI role holds. See [limitations](../reference/limitations.md).
+
 ## Asking before you try
 
 `<tool> rules explain` says what the rules and settings of a target say, without running anything:

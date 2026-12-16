@@ -100,6 +100,8 @@ type auditLine struct {
 	// that started the run.
 	Build     string `json:"build,omitempty"`
 	StartedBy string `json:"started_by_build,omitempty"`
+	// Policy is on a start line: the shared policy that governed the run.
+	Policy string `json:"policy,omitempty"`
 	// Scope and ScopePath are on the lines of a step of an action that another
 	// action uses: the name of the use, and the used action's command path.
 	Scope     string `json:"scope,omitempty"`

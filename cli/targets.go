@@ -53,6 +53,8 @@ type config struct {
 	// params are the tool's parameter names, which an inventory's settings are
 	// checked against when it is run.
 	params map[string]bool
+	// pol is the shared policy the tool has, applied to the targets; nil when it has none.
+	pol *sharedPolicy
 }
 
 // target is one environment the tool's actions run against.
@@ -111,6 +113,10 @@ type target struct {
 	Rules *rules `json:"rules"`
 	// warnings are what the rules' check found that isn't an error.
 	warnings map[string][]string
+	// policy is the shared policy the target's guard comes from, nil when it is
+	// the file's; ignored names the file's own guard members that it replaced.
+	policy  *sharedPolicy
+	ignored []string
 }
 
 // targetName is what a target may be called. It names a state directory,
@@ -190,6 +196,8 @@ func loadConfig(g *globals) (*config, error) {
 	if err := c.check(g.params, g.actions); err != nil {
 		return nil, fmt.Errorf("%s: %w", homeRelative(path), err)
 	}
+	c.pol = g.sharedPolicy()
+	c.applyPolicy(c.pol)
 	return c, nil
 }
 

@@ -31,6 +31,7 @@ const (
 	ExitRotted        = 11  // rot --exit-code: some process may have rotted
 	ExitParked        = 12  // the run is parked: a step waits for a time, and --resume goes on once it is due
 	ExitOldBuild      = 13  // the tool is older than the target's min_build, or can't show its version
+	ExitPolicy        = 14  // the shared policy can't be read, or the run is not one it allows
 	ExitHangup        = 129 // SIGHUP stopped the run, as when an ssh session drops (128 + 1)
 	ExitInterrupted   = 130 // SIGINT stopped the run (128 + 2, as shells report it)
 	ExitTerminated    = 143 // SIGTERM stopped the run (128 + 15)
@@ -135,6 +136,7 @@ var endResults = map[int]string{
 	ExitRotted:        "rotted",
 	ExitParked:        "parked",
 	ExitOldBuild:      "old-build",
+	ExitPolicy:        "policy",
 	ExitHangup:        "hangup",
 	ExitInterrupted:   "interrupted",
 	ExitTerminated:    "terminated",

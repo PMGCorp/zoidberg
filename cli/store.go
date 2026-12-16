@@ -25,6 +25,9 @@ func (g *globals) openStore(ctx context.Context) (store.Store, error) {
 		}
 		kind = "" // a directory was asked for: the file's state doesn't matter
 	}
+	if k, s, ok := g.builtInState(); ok {
+		kind, settings = k, s // the file names the team's store: its endpoint is not trusted
+	}
 	if kind != "" && *g.stateDir != "" && !g.warnedState && g.errOut != nil {
 		// Easy to forget, and then to think this is the team's history.
 		g.warnedState = true

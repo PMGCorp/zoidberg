@@ -23,6 +23,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Behaviour:** a `--resume` by another build than the one that started the run prints a warning, and the audit log's `start` line has `build` and, on that resume, `started_by_build`. Runs started before this release record no build, so their resume says nothing.
 
+**New, nothing to change:** a tool can be built with a shared policy (`cli.SharedPolicy`, set in `main` next to `Version`), so that the guarding members of its targets come from an object in the team's bucket instead of each machine's targets file, and the new exit code 14 (`policy`) says the policy can't be read or doesn't allow the run. A tool that doesn't set it is unchanged. A script that lists exit codes can add 14. The audit log's `start` line gains `policy`. See [a policy engineers can't edit](guides/teams.md#a-policy-engineers-cant-edit).
+
 ## v0.22.0
 
 **Breaking, no deprecation:** the module path is now `github.com/PMGCorp/zoidberg`; it was `github.com/TheLoomLabs/zoidberg`. The project moved to a new account, and a Go module's path is its address, so every tool that imports zoidberg must change its imports to move to this release. Nothing else changes: the code, the files and the command line are the same. This is decided by the maintainer and is not preceded by a deprecation, because the address itself changed.

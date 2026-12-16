@@ -98,7 +98,7 @@ other than its author approves it, and `apply` then runs that plan and nothing e
 window](guides/safe-production-changes.md#maintenance-windows) limits when a target can be
 changed. [Rules](guides/teams.md#who-may-change-what) say who may run an action on a target, who
 may approve a plan, and who may run outside a window. A target can also set `min_build`, the
-oldest [build of the tool](guides/teams.md#keeping-builds-up-to-date) that may change it.
+oldest [build of the tool](guides/teams.md#keeping-builds-up-to-date) that may change it. A team that keeps its state in a bucket can put these rules in a [shared policy](guides/teams.md#a-policy-engineers-cant-edit) that the tool reads and engineers can't edit.
 
 ## Undoing a run
 

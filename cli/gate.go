@@ -53,6 +53,8 @@ type gateIn struct {
 	// stops them: they record one when it is given.)
 	change   string
 	planning bool
+	// policy is what the shared policy says about a run, nil for a tool without one.
+	policy *policyGate
 	// build is the tool's --version, which the target's min_build is held against.
 	build string
 	at    time.Time
@@ -96,6 +98,9 @@ func runStops(in gateIn) (stops []stop, outside bool, err error) {
 				stops = append(stops, stop{ExitNotAllowed, "run", why + " (it is a part of " + action + ")", true})
 			}
 		}
+	}
+	if !in.dryRun {
+		stops = append(stops, policyStops(in.policy, t)...)
 	}
 	if t != nil && t.MinBuild != "" && !in.dryRun {
 		if why := oldBuild(in.tool, t.name, in.build, t.MinBuild); why != "" {
