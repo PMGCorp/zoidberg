@@ -173,7 +173,7 @@ cli.SharedPolicy = &cli.PolicyLocation{
 - **Which policy ran.** The `start` line of each run records `policy`: the object's version ID and a short hash.
 - **A policy that is too big, or the bucket that isn't there.** An object over 1 MiB is refused as "not a policy",
   with exit code 14, without being read whole. The policy's refusals are decided before the state is opened, so with
-  the bucket down or wrong a run is still refused for the policy with 14 when the policy is what's wrong (it can't be
+  the bucket down or wrong a run (and each target of a fleet) is still refused for the policy with 14 when the policy is what's wrong (it can't be
   read, or the run's state isn't the team's). When the policy is fine and the target isn't governed, a store that
   can't be opened is the store's error, exit code 2.
 - **A policy that names an action this build doesn't have** is not an error: that entry can't apply to the build, so
@@ -197,7 +197,9 @@ the policy by hand, and doesn't need to lock anyone out on the day:
    file as before, nothing is governed or refused, and each run, `check`, `rules explain` and `config show` say where
    the policy differs ("target prod: require_reason: the targets file has nothing, the shared policy has true"). An
    unreadable policy is a note too. `Observe` is in the build, like the address, so a targets file can't set it. The
-   audit line's `policy` says `observed <version>`.
+   audit line's `policy` says `observed <version>`. Observe also says when a machine keeps its state anywhere but the
+   team's store (another bucket or prefix, no `state` member, or `--state-dir`), which enforcing would refuse, and
+   `policy diff` counts that as a difference.
 4. **Enforce.** Build without `Observe`. From then on the policy wins, as described above.
 
 Run `policy diff` again after the policy changes; a file that keeps rules the policy now holds is ignored, and
@@ -229,12 +231,14 @@ being rewritten by the people they record:
 - **A prefix for each.** Keep the policy, the state (and its audit) under prefixes of their own, and not one inside
   the other: `pgops-policy/` and `pgops/` above, not `pgops/policy/`. The team role's policy above names `pgops/*` and
   nothing near `pgops-policy/`.
-- **Audit write-once.** The audit lines are objects under `<state prefix>/…/audit/…`, and each is written once. Turn on
+- **Audit lines kept.** The audit lines are objects under `<state prefix>/…/audit/…`, and the tool writes each one again, whole, after every line of a run. Turn on
   S3 Object Lock for the bucket (versioning comes with it) with a default retention, in compliance mode if you want
-  nobody to be able to shorten it, or governance mode and keep `s3:BypassGovernanceRetention` away from the team's
+  nobody to be able to shorten a version, or governance mode and keep `s3:BypassGovernanceRetention` away from the team's
   role. Then deny engineers `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:PutObjectRetention` and
   `s3:BypassGovernanceRetention` on `arn:aws:s3:::acme-ops-state/pgops/*/audit/*` (a wildcard matches slashes), and
-  leave them `s3:PutObject` there, which the tool needs to add a line. The locks and `state.json` keep the delete and
+  leave them `s3:PutObject` there, which the tool needs to add a line. That is also what lets anyone with it replace the
+  current object; nothing here stops that, and no deny for it has been tried. Every version is kept and locked, so the
+  earlier versions and CloudTrail show what was there. The locks and `state.json` keep the delete and
   overwrite rights the tool uses for them, so the deny is on the `audit/` keys only.
 - **Versioning and CloudTrail.** Versioning on the whole bucket, so an overwritten or deleted object has its earlier
   version; CloudTrail data events on the bucket, so who did what to it is recorded where the team's role can't reach.
@@ -254,8 +258,11 @@ that only a CI role holds. See [limitations](../reference/limitations.md).
 A laptop that has these rights can still do this much: read the policy and every object under the state prefix,
 including `state.json`, which holds the outputs of the steps of a run that is still active; write and delete locks and
 `state.json` under the state prefix (so it can break a lock, or change what a `--resume` continues); and add audit
-lines. It can't change the policy, or delete or shorten an audit line, with the setup above. It can still run a tool it
-built itself, one built without the policy, or one pointed at another endpoint.
+lines. It can't change the policy, or delete a version of an audit line, with the setup above. It can write a new
+version over an audit line, since it needs `s3:PutObject` there to add one: the earlier versions stay, locked, and
+CloudTrail shows the write, but `runs` and anyone reading the current object see the new one, so read the audit
+with versions in mind when it matters. It can still run a tool it built itself, one built without the policy, or one
+pointed at another endpoint.
 
 ## Asking before you try
 

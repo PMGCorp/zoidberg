@@ -113,7 +113,7 @@ func TestPolicyDiff(t *testing.T) {
 // In observe mode nothing is governed or refused: the file's guard is used and
 // where the policy differs is said.
 func TestSharedPolicyObserve(t *testing.T) {
-	useSharedPolicy(t, `{"closed": true, "targets": {"prod": {"min_build": "v9.0.0", "require_reason": true}}}`)
+	dir := useSharedPolicy(t, `{"closed": true, "targets": {"prod": {"min_build": "v9.0.0", "require_reason": true}}}`)
 	SharedPolicy.Observe = true
 	cfg := policyConfig(t, looseTargets, teamState)
 	asBuild(t, "v1.0.0")
@@ -128,6 +128,10 @@ func TestSharedPolicyObserve(t *testing.T) {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("run says nothing of %q:\n%s", want, errOut)
 		}
+	}
+	// The start line says the policy was only observed.
+	if a := readAudits(t, dir); !strings.Contains(a, `"policy":"observed v7 sha256:`) {
+		t.Errorf("start line does not say observed:\n%s", a)
 	}
 	// A target a closed policy doesn't list is said, not refused.
 	rt = newReasonTool()
@@ -151,6 +155,11 @@ func TestSharedPolicyObserve(t *testing.T) {
 	_, errOut, err = policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy")
 	if err != nil || steps(rt) == 0 || !strings.Contains(errOut, "only observes it") {
 		t.Errorf("unreadable under observe: %v (steps %d)\n%s", err, steps(rt), errOut)
+	}
+	// rules explain says the file is what a run is held to.
+	out, _, _ = policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "rules", "explain", "s", "r", "deploy")
+	if !strings.Contains(out, "the targets file is what a run is held to") || strings.Contains(out, "may not be what a run is held to") {
+		t.Errorf("rules explain under observe:\n%s", out)
 	}
 	// Not observing, the same policy refuses.
 	SharedPolicy.Observe = false
@@ -191,5 +200,67 @@ func TestSharedPolicyTooLarge(t *testing.T) {
 	_, _, err := policyRun(t, newReasonTool().systems(), cfg, "--target", "dev", "s", "r", "deploy")
 	if ExitCode(err) != ExitPolicy || !strings.Contains(err.Error(), "larger than") {
 		t.Errorf("a policy over the cap: exit %d (%v), want %d naming the size", ExitCode(err), err, ExitPolicy)
+	}
+}
+
+// The state pin is the one refusal that doesn't depend on the policy's contents,
+// so observe and diff say it: a machine whose state is not the team's would be
+// refused on the day the policy is enforced.
+func TestObserveAndDiffSayTheStatePin(t *testing.T) {
+	useSharedPolicy(t, `{"targets": {"prod": {"min_build": "v0.0.1"}}}`)
+	asBuild(t, "v1.0.0")
+	elsewhere := `{"fakestate": {"bucket": "someone-elses", "prefix": "x"}}`
+	cfg := policyConfig(t, looseTargets, elsewhere)
+	teams := policyConfig(t, looseTargets, teamState)
+
+	out, _, err := policyRun(t, newReasonTool().systems(), cfg, "policy", "diff")
+	if ExitCode(err) != ExitWouldChange || !strings.Contains(out, "target prod: enforcing the shared policy would refuse its runs") {
+		t.Errorf("diff with another bucket: exit %d\n%s", ExitCode(err), out)
+	}
+	out, _, err = policyRun(t, newReasonTool().systems(), cfg, "policy", "diff", "--output", "json")
+	if ExitCode(err) != ExitWouldChange || !strings.Contains(out, `"why":"enforcing`) {
+		t.Errorf("diff --output json: exit %d\n%s", ExitCode(err), out)
+	}
+	// --state-dir too, and the team's own file with no flag agrees.
+	if _, _, err = policyRun(t, newReasonTool().systems(), teams, "--state-dir", t.TempDir(), "policy", "diff"); ExitCode(err) != ExitWouldChange {
+		t.Errorf("diff with --state-dir: exit %d, want %d", ExitCode(err), ExitWouldChange)
+	}
+	if out, _, err = policyRun(t, newReasonTool().systems(), teams, "policy", "diff"); err != nil {
+		t.Errorf("diff with the team's state: %v\n%s", err, out)
+	}
+
+	SharedPolicy.Observe = true
+	rt := newReasonTool()
+	_, errOut, err := policyRun(t, rt.systems(), cfg, "--state-dir", t.TempDir(), "--target", "prod", "s", "r", "deploy")
+	if err != nil || steps(rt) == 0 || !strings.Contains(errOut, "enforcing the shared policy would refuse its runs") {
+		t.Errorf("observe, --state-dir: %v (steps %d)\n%s", err, steps(rt), errOut)
+	}
+	_, errOut, _ = policyRun(t, newReasonTool().systems(), cfg, "--state-dir", t.TempDir(), "--target", "prod", "check")
+	if !strings.Contains(errOut, "would refuse its runs") {
+		t.Errorf("observe, check:\n%s", errOut)
+	}
+	out, _, _ = policyRun(t, newReasonTool().systems(), cfg, "s", "config", "show")
+	if !strings.Contains(out, "observed: target prod: enforcing") {
+		t.Errorf("config show:\n%s", out)
+	}
+	// With the team's state there is nothing to say.
+	_, errOut, err = policyRun(t, newReasonTool().systems(), teams, "--target", "prod", "s", "r", "deploy")
+	if err != nil || strings.Contains(errOut, "would refuse") {
+		t.Errorf("observe with the team's state: %v\n%s", err, errOut)
+	}
+}
+
+// A fleet takes the policy's refusals before the store too.
+func TestSharedPolicyFleetStopsBeforeTheStore(t *testing.T) {
+	useSharedPolicy(t, `<html>`)
+	cfg := policyConfig(t, looseTargets, `{"nosuchstore": {"bucket": "x"}}`)
+	_, _, err := policyRun(t, newReasonTool().systems(), cfg, "--targets", "prod,dev", "s", "r", "deploy")
+	if ExitCode(err) != ExitPolicy {
+		t.Errorf("fleet, unreadable policy, broken state: exit %d (%v), want %d", ExitCode(err), err, ExitPolicy)
+	}
+	// A dry run is not held to it.
+	_, _, err = policyRun(t, newReasonTool().systems(), cfg, "--targets", "prod,dev", "s", "r", "deploy", "--dry-run")
+	if ExitCode(err) == ExitPolicy {
+		t.Errorf("fleet dry run was refused by the policy: %v", err)
 	}
 }

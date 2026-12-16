@@ -1238,6 +1238,9 @@ func configCmd(g *globals, sys System) *cobra.Command {
 				for _, d := range t.differs {
 					fmt.Fprintf(out, "    observed: %s\n", printable.Line(d))
 				}
+				if why := g.stateMismatch(); t.observed != nil && why != "" {
+					fmt.Fprintf(out, "    observed: %s\n", printable.Line(stateWould(t.name, why)))
+				}
 				for _, line := range t.Rules.show() {
 					fmt.Fprintf(out, "    rule, %s\n", printable.Line(line))
 				}
