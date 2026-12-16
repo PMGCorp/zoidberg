@@ -83,7 +83,10 @@ it in daily use before turning the policy on.`,
 		Short: "Say where the targets file's guard differs from the shared policy",
 		Long: `Compare, for each target, the members that guard a run in the targets file with
 those of the shared policy the tool is built with, and say what differs: the
-member, what the file has and what the policy has. It also says a target that
+member, what the file has and what the policy has. A target the policy governs
+whose runs this machine would keep anywhere but in the team's store (another
+bucket or prefix, no state member, or --state-dir) is a difference too, since
+enforcing the policy would refuse them. It also says a target that
 only one of them has: a target on this machine that a closed policy doesn't
 list would be refused, and one in the policy that this machine doesn't have is
 only said.
@@ -111,7 +114,7 @@ one JSON object per difference.`,
 			if err := cfg.resolve(cmd.Context()); err != nil {
 				return withCode(ExitUsage, err)
 			}
-			diffs, said := policyDiff(cfg, p)
+			diffs, said := policyDiff(cfg, p, g.stateMismatch())
 			out := cmd.OutOrStdout()
 			for _, d := range diffs {
 				if output == "json" {
@@ -176,12 +179,15 @@ func guardDiffs(name string, local, policy *target) []guardDiff {
 // policyDiff compares the config's targets (which hold the file's own guard)
 // with the policy: the differences, which make the exit code 5, and what is only
 // said.
-func policyDiff(cfg *config, p *sharedPolicy) (diffs []guardDiff, said []string) {
+func policyDiff(cfg *config, p *sharedPolicy, stateWhy string) (diffs []guardDiff, said []string) {
 	for _, name := range slices.Sorted(maps.Keys(cfg.Targets)) {
 		pt := p.targets[name]
 		switch {
 		case pt != nil:
 			diffs = append(diffs, guardDiffs(name, cfg.Targets[name], pt)...)
+			if stateWhy != "" {
+				diffs = append(diffs, guardDiff{Target: name, Why: "enforcing the shared policy would refuse its runs: " + stateWhy})
+			}
 		case p.closed:
 			diffs = append(diffs, guardDiff{Target: name, Why: "not in the shared policy, which is closed, so a run against it is refused"})
 		}

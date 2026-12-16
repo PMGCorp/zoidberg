@@ -223,6 +223,25 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 	// --state-dir warning once. Each target opens its own after that: a store
 	// keeps what it has learned of how well the shared one answers, and one
 	// target's trouble is not another's.
+	// When the shared policy refuses every target, it needs no store: said first,
+	// as a single run does. A fleet where only some are refused still counts those
+	// as refused and runs the rest.
+	if !o.dryRun && o.plan == "" && len(targets) > 0 {
+		var first []stop
+		var firstT *target
+		refused := 0
+		for _, t := range targets {
+			if ps := policyStops(g.policyGate(), t); len(ps) > 0 {
+				if refused == 0 {
+					first, firstT = ps, t
+				}
+				refused++
+			}
+		}
+		if refused == len(targets) {
+			return withCode(first[0].Code, errors.New(first[0].message(firstT)))
+		}
+	}
 	if _, err := g.openStore(cmd.Context()); err != nil {
 		return withCode(ExitUsage, err)
 	}

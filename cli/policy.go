@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -302,11 +303,21 @@ func (g *globals) observeNotes(t *target) []string {
 	case t == nil:
 		return nil
 	case t.observed != nil:
-		return t.differs
+		notes := slices.Clone(t.differs)
+		if why := g.stateMismatch(); why != "" {
+			notes = append(notes, stateWould(t.name, why))
+		}
+		return notes
 	case p.closed:
 		return []string{fmt.Sprintf("target %s is not in the shared policy (%s), which is closed: enforcing it would refuse runs against it", t.name, p.where)}
 	}
 	return nil
+}
+
+// stateWould says that enforcing the policy would refuse a target's runs for where
+// this machine keeps its state.
+func stateWould(name, why string) string {
+	return fmt.Sprintf("target %s: enforcing the shared policy would refuse its runs: %s", name, why)
 }
 
 // policyUnreadable says the policy could not be read, and what that means.

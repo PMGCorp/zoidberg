@@ -206,11 +206,18 @@ func explainOne(g *globals, tgt *target, it checkItem, me access, at time.Time, 
 		add("policy", "note", note, 0)
 	}
 	if pg := gate.policy; pg != nil && pg.p.err != nil {
-		add("policy", "note", "the shared policy could not be read ("+pg.p.err.Error()+"), so this answer is from the targets file alone and may not be what a run is held to", 0)
+		if pg.p.observe {
+			add("policy", "note", "the shared policy could not be read ("+pg.p.err.Error()+"); the tool only observes it, so the targets file is what a run is held to", 0)
+		} else {
+			add("policy", "note", "the shared policy could not be read ("+pg.p.err.Error()+"), so this answer is from the targets file alone and may not be what a run is held to", 0)
+		}
 	}
 	if tgt != nil && tgt.observed != nil {
 		for _, d := range tgt.differs {
 			add("policy", "note", "observed only: "+d, 0)
+		}
+		if why := g.stateMismatch(); why != "" {
+			add("policy", "note", "observed only: "+stateWould(tgt.name, why), 0)
 		}
 	}
 	if tgt != nil && len(tgt.Windows) > 0 {
