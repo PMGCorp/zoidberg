@@ -237,3 +237,64 @@ func TestMinBuildFleetAndRevert(t *testing.T) {
 		t.Errorf("revert by an old build: exit %d, %v", ExitCode(err), err)
 	}
 }
+
+const dueBuildConfig = `{"targets": {
+  "prod": {"min_build": "v1.4.0"},
+  "gated": {"min_build": "v1.4.0", "require_plan": true}
+}}`
+
+// A plan is made and approved by anyone, but the apply of it is held to the
+// target's min_build: an old build is refused with 13 before a step runs, the
+// plan stays unapplied, and a new enough build applies it.
+func TestMinBuildApplyOfAPlan(t *testing.T) {
+	c := newDueCtx(t)
+	c.cfg = writeConfig(t, dueBuildConfig)
+	plan := t.TempDir() + "/soak.plan"
+	setClock(t, utcTime("2026-03-02 09:00"), "UTC")
+	asBuild(t, "v1.3.0")
+	// Making the plan is a dry run, which an old build may do.
+	if _, _, err := c.run("--target", "gated", "s", "r", "soak", "--plan", plan); err != nil {
+		t.Fatalf("plan by the old build: %v", err)
+	}
+	as(t, "bob")
+	if _, _, err := execute(t.Context(), c.state, c.tool.systems(), strings.NewReader(""), "--config", c.cfg, "plan", "approve", plan); err != nil {
+		t.Fatal(err)
+	}
+	checks := c.tool.before.checks // the plan's dry run checked it
+	_, _, err := c.run("apply", plan)
+	if ExitCode(err) != ExitOldBuild || !strings.Contains(err.Error(), "older") || !strings.Contains(err.Error(), "v1.4.0") {
+		t.Fatalf("apply by the old build: exit %d, %v", ExitCode(err), err)
+	}
+	if c.tool.before.applies != 0 || c.tool.before.checks != checks {
+		t.Error("a step ran")
+	}
+	asBuild(t, "v1.4.0")
+	if _, _, err := c.run("apply", plan); ExitCode(err) != ExitParked {
+		t.Fatalf("apply by a new enough build: %v", err)
+	}
+}
+
+// resume-due by an old build refuses the run, with 13 in its result, and leaves
+// it parked, so a build that is new enough resumes it later.
+func TestMinBuildResumeDue(t *testing.T) {
+	c := newDueCtx(t)
+	c.cfg = writeConfig(t, dueBuildConfig)
+	setClock(t, utcTime("2026-03-02 09:00"), "UTC")
+	asBuild(t, "v1.4.0")
+	c.park("prod", "soak")
+	setClock(t, utcTime("2026-03-03 09:30"), "UTC")
+
+	asBuild(t, "v1.3.0")
+	out, code := c.resumeDue("--output", "json")
+	if code == 0 || !strings.Contains(out, "refused") || !strings.Contains(out, `"exit_code":13`) || !strings.Contains(out, "older") || c.tool.after.applies != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if list, _, _ := c.run("runs", "due"); !strings.Contains(list, "prod") {
+		t.Errorf("the run is no longer parked:\n%s", list)
+	}
+
+	asBuild(t, "v1.4.0")
+	if out, code := c.resumeDue(); code != 0 || !strings.Contains(out, "1 resumed") || c.tool.after.applies != 1 {
+		t.Fatalf("a new enough build: exit %d\n%s", code, out)
+	}
+}
