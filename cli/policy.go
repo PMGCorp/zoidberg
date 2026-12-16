@@ -163,6 +163,8 @@ func readPolicy(ctx context.Context, where string, params map[string]bool, actio
 			p.err = fmt.Errorf("it isn't a policy: target %s is null", name)
 		case len(t.Settings) > 0 || len(t.Secrets) > 0:
 			p.err = fmt.Errorf("it isn't a policy: target %s has settings or secrets, which stay in the targets file of each machine; the policy has only the rules", name)
+		case pr != nil && t.RequirePlan:
+			p.err = fmt.Errorf("it isn't a policy: target %s has require_plan, and with principals who may approve a plan can't be decided by identity yet", name)
 		default:
 			if err := checkTarget(name, t, params, withNamed(actions, t)); err != nil {
 				p.err = fmt.Errorf("it isn't a policy: %w", err)
