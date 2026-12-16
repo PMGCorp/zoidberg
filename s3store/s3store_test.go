@@ -1216,6 +1216,19 @@ func TestPolicyReader(t *testing.T) {
 	if err != nil || string(data) != body {
 		t.Errorf("ReadPolicy = %q, %v", data, err)
 	}
+	// An object over the cap is refused, and not all of it is read.
+	if _, err := c.PutObject(t.Context(), &s3.PutObjectInput{Bucket: &bucket, Key: &key, Body: strings.NewReader(strings.Repeat(" ", store.MaxPolicySize+1))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.ReadPolicy(t.Context()); !errors.Is(err, store.ErrPolicyTooLarge) {
+		t.Errorf("an object over the cap: %v, want ErrPolicyTooLarge", err)
+	}
+	if _, err := c.PutObject(t.Context(), &s3.PutObjectInput{Bucket: &bucket, Key: &key, Body: strings.NewReader(strings.Repeat(" ", store.MaxPolicySize))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.ReadPolicy(t.Context()); err != nil {
+		t.Errorf("an object at the cap: %v", err)
+	}
 	for _, bad := range []string{`{"bucket": ""}`, `{"bucket": "b", "prefix": "../x"}`, `{"bucket": "b", "nope": 1}`} {
 		if _, err := store.OpenPolicy(t.Context(), "s3", []byte(bad)); err == nil {
 			t.Errorf("settings %s were accepted", bad)

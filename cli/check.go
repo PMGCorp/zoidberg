@@ -152,8 +152,11 @@ run is in progress can't be checked, because its steps are half done.`,
 			if err != nil {
 				return withCode(ExitUsage, err)
 			}
-			if pg := g.policyGate(); pg != nil && pg.p.err != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "note: the shared policy at %s could not be read (%s), so this check uses the targets file alone; a run that changes something is refused until it can be read\n", printable.Line(pg.p.where), printable.Line(pg.p.err.Error()))
+			if pg := g.policyGate(); pg != nil && pg.p.err != nil && !pg.p.observe {
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s\n", printable.Line(policyUnreadable(pg.p)))
+			}
+			for _, n := range g.observeNotes(tgt) {
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s\n", printable.Line(n))
 			}
 			st, err := g.openStore(cmd.Context())
 			if err != nil {

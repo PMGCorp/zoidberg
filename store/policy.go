@@ -6,6 +6,14 @@ import (
 	"sync"
 )
 
+// MaxPolicySize is the most a shared policy may be, in bytes. A policy is a few
+// lines of rules per target; a reader refuses a bigger object without reading
+// it all, so a wrong or hostile object can't be pulled into memory.
+const MaxPolicySize = 1 << 20
+
+// ErrPolicyTooLarge is what a PolicyReader fails with for an object over MaxPolicySize.
+var ErrPolicyTooLarge = fmt.Errorf("the object is larger than %d bytes, which is more than a policy needs", MaxPolicySize)
+
 // A PolicyReader reads a team's shared policy: one object, which the people who
 // run the tool may read and not write. It needs less than a Store: no listing,
 // no lock, nothing written.
