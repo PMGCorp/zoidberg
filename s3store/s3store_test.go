@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1233,5 +1234,47 @@ func TestPolicyReader(t *testing.T) {
 		if _, err := store.OpenPolicy(t.Context(), "s3", []byte(bad)); err == nil {
 			t.Errorf("settings %s were accepted", bad)
 		}
+	}
+}
+
+// Answers are kept under answers/<writer>/ and are no Dir of the store.
+func TestAnswers(t *testing.T) {
+	srv, bucket := setup(t)
+	alice, bob := machine(t, srv, bucket, "alice"), machine(t, srv, bucket, "bob")
+	aa, ba := alice.(store.Answers), bob.(store.Answers)
+	ctx := t.Context()
+	ap, _ := alice.Dir("s/r/a/target-prod").Audit().Appender(ctx, "r1")
+	ap.Append([]byte(`{"run_id":"r1","run":"start"}`))
+	ap.Close()
+	if _, err := ba.GetAnswer(ctx, "AROAX:a/r1/step/k.json"); !errors.Is(err, store.ErrNotExist) {
+		t.Fatalf("nothing yet: %v", err)
+	}
+	if err := aa.PutAnswer(ctx, "AROAX:a/r1/step/k.json", []byte("yes")); err != nil {
+		t.Fatal(err)
+	}
+	if err := aa.PutAnswer(ctx, "AIDAY/plans/d/made.json", []byte("made")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ba.GetAnswer(ctx, "AROAX:a/r1/step/k.json")
+	if err != nil || string(got.Data) != "yes" || got.Modified.IsZero() {
+		t.Errorf("bob reads %q %v %v", got.Data, got.Modified, err)
+	}
+	if w, err := ba.AnswerWriters(ctx); err != nil || !slices.Equal(w, []string{"AIDAY", "AROAX:a"}) {
+		t.Errorf("writers %q %v", w, err)
+	}
+	if keys, err := bob.Keys(ctx, func(e error) { t.Error(e) }); err != nil || !slices.Equal(keys, []string{"s/r/a/target-prod"}) {
+		t.Errorf("keys %q %v", keys, err)
+	}
+	if err := ba.DeleteAnswer(ctx, "AROAX:a/r1/step/k.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ba.DeleteAnswer(ctx, "AROAX:a/r1/step/k.json"); err != nil {
+		t.Errorf("delete of nothing: %v", err)
+	}
+	if _, err := aa.GetAnswer(ctx, "AROAX:a/r1/step/k.json"); !errors.Is(err, store.ErrNotExist) {
+		t.Errorf("after delete: %v", err)
+	}
+	if err := aa.PutAnswer(ctx, "AROAX:a/../x/k.json", nil); err == nil {
+		t.Error("a name with .. was written")
 	}
 }

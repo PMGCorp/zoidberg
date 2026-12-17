@@ -55,6 +55,7 @@ of the same shape: see [JSON events](json-events.md).
 | `yes` | `true` when `--yes` passed a gate without asking. |
 | `kind` | `manual` or `gate`, on the line of a manual step or gate that asked or would have. Logs from before it was written lack it. |
 | `who` | On the `awaiting` line of a step [handed to another person](../guides/second-person.md): who may confirm it. |
+| `ask` | On the `awaiting` line of a step handed to another person under a policy with `principals`: a random token. An answer counts only if it carries the run's current `ask`, so an old decline or a copied confirmation is no answer. A `--resume` that nothing answered asks again with the same one. |
 | `via` | `confirm` on the line a person writes with `runs confirm` or `runs decline` to answer a handed-off step. |
 | `groups` | On the line of `runs confirm` or `runs decline`: the groups of the rule the person was in, as their machine finds them, so a run on a machine that doesn't know them accepts the line. |
 | `confirmed_by` | On the `confirmed` line the run writes for a handed-off step another person confirmed: who. `user` on that line is the person running it. |

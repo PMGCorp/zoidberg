@@ -231,6 +231,9 @@ func (s *s3Store) Keys(ctx context.Context, warn func(error)) ([]string, error) 
 		}
 		for _, p := range subs {
 			name := strings.TrimSuffix(strings.TrimPrefix(p, prefix), "/")
+			if root && name == strings.TrimSuffix(answersPrefix, "/") {
+				continue // the answers of the people who use the store, not a Dir
+			}
 			if name == "audit" {
 				if !root {
 					keys = append(keys, strings.TrimSuffix(strings.TrimPrefix(prefix, s.prefix), "/"))

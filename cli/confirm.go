@@ -192,15 +192,41 @@ func answerRun(cmd *cobra.Command, g *globals, runArg, step string, decline, yes
 		return withCode(ExitUsage, err)
 	}
 	dir := st.Dir(r.log)
-	if why := rule.refuses(tgt, me.name, aw.User, nil); why != "" {
+	// A target that a policy with principals governs is answered by who AWS says
+	// someone is, and the answer is kept under their name; elsewhere it is a line
+	// of the run's history, as the login name says.
+	pr, answers, myID := tgt.byIdentity(), answersOf(st), ""
+	why := ""
+	if pr != nil {
+		if answers == nil {
+			return noAnswers(tgt, "rules.confirm")
+		}
+		if myID, why = me.identityOf(tgt, "rules.confirm"); why == "" {
+			why = rule.refusesID(tgt, pr, myID, aw.UserID)
+			if why == "" && aw.Ask == "" {
+				return withCode(ExitUsage, fmt.Errorf("step %s of run %s waits for an answer in the run's history, not under a name: it was started by a build that didn't ask by identity", printable.Line(step), short(r.ID)))
+			}
+		}
+	} else {
+		why = rule.refuses(tgt, me.name, aw.User, nil)
+	}
+	if why != "" {
 		recordRefusal(ctx, dir, auditLine{
 			User: me.name, Target: tgt.name, Params: r.Params,
-			Error: fmt.Sprintf("%s tried to %s step %s of run %s: %s", me.name, verb, step, short(r.ID), why),
+			Error: fmt.Sprintf("%s tried to %s step %s of run %s: %s", me.label(tgt), verb, step, short(r.ID), why),
 		}, errOut)
 		return withCode(ExitNotAllowed, errors.New(why+me.unread(len(rule.Groups))+refusalNotes(tgt, "confirm")))
 	}
 
-	if awaitingStep(r.Lines, step, func(l auditLine) bool { return rule.refuses(tgt, l.User, aw.User, l.Groups) == "" }) == nil {
+	if pr != nil {
+		done, err := storedAnswer(ctx, answers, r.ID, step, aw.Ask, func(w string) bool { return rule.refusesID(tgt, pr, w, aw.UserID) == "" })
+		if err != nil {
+			return withCode(ExitFailed, fmt.Errorf("looking for answers to the step: %w", err))
+		}
+		if done {
+			return withCode(ExitUsage, fmt.Errorf("step %s of run %s was answered already: the run goes on with it, or --resume does", printable.Line(step), short(r.ID)))
+		}
+	} else if awaitingStep(r.Lines, step, func(l auditLine) bool { return rule.refuses(tgt, l.User, aw.User, l.Groups) == "" }) == nil {
 		return withCode(ExitUsage, fmt.Errorf("step %s of run %s was answered already: the run goes on with it, or --resume does", printable.Line(step), short(r.ID)))
 	}
 
@@ -247,25 +273,35 @@ func answerRun(cmd *cobra.Command, g *globals, runArg, step string, decline, yes
 		}
 	}
 
-	line := auditLine{
-		Time: now(), RunID: r.ID, Step: step, Result: "confirmed", User: me.name, Via: "confirm",
-		Kind: aw.Kind, Params: r.Params, Target: tgt.name, Process: aw.Process, Reason: reason,
-	}
-	if id, _ := g.caller(); id != nil {
-		line.Identity, line.UserID, line.Account = id.ARN, id.UserID, id.Account
-	}
-	// The groups of the rule that this machine finds the person in, so a run on
-	// a machine that doesn't know them can see it.
-	for _, g := range rule.Groups {
-		if slices.Contains(me.groups, g) {
-			line.Groups = append(line.Groups, g)
+	if pr != nil {
+		ans := engine.Answer{Time: now(), RunID: r.ID, Step: step, Ask: aw.Ask, Result: engine.Confirmed, Process: aw.Process, Reason: reason}
+		if decline {
+			ans.Result, ans.Error, ans.Reason = engine.Refused, reason, ""
 		}
-	}
-	if decline {
-		line.Result, line.Error, line.Reason = "refused", reason, ""
-	}
-	if err := appendLine(ctx, dir, r.ID, line); err != nil {
-		return withCode(ExitFailed, fmt.Errorf("the answer couldn't be written to the run's history: %w", err))
+		if err := putAnswer(ctx, answers, myID, ans); err != nil {
+			return withCode(ExitFailed, fmt.Errorf("the answer couldn't be written to the store: %w", err))
+		}
+	} else {
+		line := auditLine{
+			Time: now(), RunID: r.ID, Step: step, Result: "confirmed", User: me.name, Via: "confirm",
+			Kind: aw.Kind, Params: r.Params, Target: tgt.name, Process: aw.Process, Reason: reason,
+		}
+		if id, _ := g.caller(); id != nil {
+			line.Identity, line.UserID, line.Account = id.ARN, id.UserID, id.Account
+		}
+		// The groups of the rule that this machine finds the person in, so a run on
+		// a machine that doesn't know them can see it.
+		for _, g := range rule.Groups {
+			if slices.Contains(me.groups, g) {
+				line.Groups = append(line.Groups, g)
+			}
+		}
+		if decline {
+			line.Result, line.Error, line.Reason = "refused", reason, ""
+		}
+		if err := appendLine(ctx, dir, r.ID, line); err != nil {
+			return withCode(ExitFailed, fmt.Errorf("the answer couldn't be written to the run's history: %w", err))
+		}
 	}
 	done := "confirmed"
 	if decline {

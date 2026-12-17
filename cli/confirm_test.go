@@ -63,6 +63,24 @@ type confirmWorld struct {
 	tool       *confirmTool
 	mu         sync.Mutex
 	cur        string
+	// shared is a world whose state is the team's, under a shared policy, and
+	// not a directory given with --state-dir.
+	shared bool
+}
+
+// execute runs a command of the world.
+func (w *confirmWorld) execute(systems []System, stdin string, args ...string) (string, string, error) {
+	if !w.shared {
+		return execute(w.t.Context(), w.state, systems, strings.NewReader(stdin), append([]string{"--config", w.cfg}, args...)...)
+	}
+	root := New("tool", systems...)
+	var out, errOut strings.Builder
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetIn(strings.NewReader(stdin))
+	root.SetArgs(append([]string{"--config", w.cfg}, args...))
+	err := root.ExecuteContext(w.t.Context())
+	return out.String(), errOut.String(), err
 }
 
 func newConfirmWorld(t *testing.T, config string) *confirmWorld {
@@ -89,7 +107,7 @@ func (w *confirmWorld) as(name string) {
 
 func (w *confirmWorld) exec(stdin string, args ...string) (string, string, error) {
 	w.t.Helper()
-	return execute(w.t.Context(), w.state, w.tool.systems(), strings.NewReader(stdin), append([]string{"--config", w.cfg}, args...)...)
+	return w.execute(w.tool.systems(), stdin, args...)
 }
 
 // bgRun is a command that runs while the test goes on.
@@ -107,7 +125,7 @@ func (w *confirmWorld) start(person string, args ...string) *bgRun {
 	systems := w.tool.systems()
 	go func() {
 		defer close(b.done)
-		b.out, b.errOut, b.err = execute(w.t.Context(), w.state, systems, strings.NewReader(""), append([]string{"--config", w.cfg}, args...)...)
+		b.out, b.errOut, b.err = w.execute(systems, "", args...)
 	}()
 	return b
 }

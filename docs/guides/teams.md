@@ -238,7 +238,24 @@ With `principals` in the policy, the rules of the targets it governs are about t
 - **What a pattern is.** `principals` maps a group name to patterns on the `userid`: for a role session the role's own ID, a colon and the session name. The role's ID is assigned by AWS and nobody can retype it, so it is written out (capital letters and digits). A `*` stands for any run of characters that has no `:` and no `/`; the whole `userid` must match, capitals and lower case are different, and there are no regular expressions. `AROAEXAMPLE:*` does not match another role's ID, or a longer one that starts the same.
 - **Sessions.** Whoever assumes a role names the session (`aws sts assume-role --role-session-name alice`), unless the role's trust policy fixes it, as AWS SSO's does. So a pattern may name a session only of a role listed in `pinned_roles`; for any other role it is `ROLE:*`, and every session of the role is in. Otherwise the policy is not a policy (exit 14).
 - **In the rules.** `groups` are names in `principals`; `users` are patterns of the same kind, and a login name is refused. The machine's groups and the groups a line says are never used. A person AWS can't identify is in no group: the rule refuses them, and a run that changes something is refused with 14 anyway.
-- **What it covers so far.** `rules.run` and `rules.override_window` of the targets the policy governs. `rules.approve` and `rules.confirm` are answered by someone else, whose name in a line is only its writer's word, so a policy with `principals` can't have them yet, and can't have `require_plan` on a target either, since who approves a plan would be decided by login name. A target the policy doesn't govern keeps the targets file's rules, by login name.
+- **What it covers so far.** `rules.run`, `rules.override_window` and `rules.confirm` of the targets the policy governs. `rules.approve` is answered by someone else, whose name in the plan file is only its writer's word, so a policy with `principals` can't have it yet, and can't have `require_plan` on a target either, since who approves a plan would be decided by login name (exit 14). A target the policy doesn't govern keeps the targets file's rules, by login name.
+- **Confirming a step.** A step that `rules.confirm` hands to someone else is answered under the answerer's own key in the team's store: `<prefix>/answers/<userid>/<run id>/<step>/<ask>.json`. The run reads who answered from that key, and never from what the object says, and `runs confirm` writes only under the key of the identity AWS gives the person who runs it. The run puts a random `ask` on its awaiting line and accepts only an answer with it, so an old answer or a replay is none. `--resume` finds an answer given while the run was stopped. This needs the s3 store; a state directory refuses the run with 2 (usage). The audit log has no answer line for such a step; the run's own `confirmed` line names the writer.
+- **The bucket must say it.** What is under `answers/<userid>/` was written by that person only if the bucket stops everyone else writing or deleting there. IAM can't say "everything under the prefix but `answers/`" in an Allow, so the Deny names what the team role may still change: each system's folder, `audit`, and its own answers. Add this to the team role's policy; an explicit Deny beats the Allow above, and anything you forgot to list is refused, so name every system (`db` here stands for one):
+
+```text
+{
+  "Sid": "AnswersOnlyUnderYourOwnName",
+  "Effect": "Deny",
+  "Action": ["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion",
+             "s3:PutObjectRetention", "s3:PutObjectLegalHold",
+             "s3:BypassGovernanceRetention"],
+  "NotResource": ["arn:aws:s3:::acme-ops-state/pgops/answers/${aws:userid}/*",
+                  "arn:aws:s3:::acme-ops-state/pgops/audit/*",
+                  "arn:aws:s3:::acme-ops-state/pgops/db/*"]
+}
+```
+
+  `${aws:userid}` is the same identifier as the `userid` the tool records. **We have not tried this policy on real AWS**: the variable's form for role sessions is as AWS documents it, but test it with two roles in a scratch bucket before you rely on it. Without the Deny, anyone who may write the prefix can write an answer under another's name, and the run would believe it. The run's own awaiting line, which says who runs it, is still only its writer's word; CloudTrail is the check. The name `answers` at the root of the state prefix is taken: a system called `answers` would collide with it.
 - **Another person.** Where a rule wants another person, two sessions of a role anyone may assume are one person, and two roles are two, even when one human holds both. Only a pinned role's sessions are told apart.
 - **Moving to it.** Under `Observe` the targets file's rules decide as before, and a run says where the policy's rules would decide differently; `policy diff` says that the policy's rules are about the identity. `rules explain` answers for who you are now, and can't be asked about another user (`--user`) for such a target.
 

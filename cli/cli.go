@@ -832,7 +832,10 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			runNote = strings.TrimSpace(runNote + "; " + printable.Line(w))
 			runNote = strings.TrimPrefix(runNote, "; ")
 		}
-		handoffs = handoffsFor(g.tool, tgt, strings.Join(path, " "), steps, g.whoAmI(), note)
+		if tgt.byIdentity() != nil && answersOf(st) == nil && tgt.Rules != nil && len(tgt.Rules.Confirm) > 0 && !dryRun {
+			return noAnswers(tgt, "rules.confirm")
+		}
+		handoffs = handoffsFor(g.tool, tgt, strings.Join(path, " "), steps, g.whoAmI(), note, answersOf(st))
 	}
 	// A run of an action the target lists, with no plan to carry out, is a standard change.
 	standard := !dryRun && o.apply == nil && standardChange(tgt, path, act)
