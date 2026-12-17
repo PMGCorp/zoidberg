@@ -194,3 +194,78 @@ func TestPlanWhenAWSCantSayLeavesNoFile(t *testing.T) {
 		t.Errorf("a plan file was left behind: %v", serr)
 	}
 }
+
+// A plan approved under a key, with no record that anyone made it, doesn't apply:
+// there is nobody the approver could be told apart from.
+func TestApplyNeedsARecordedMaker(t *testing.T) {
+	dir := useSharedPolicy(t, planByIdentity)
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}}}`, teamState)
+	asBuild(t, "v1.0.0")
+	file := filepath.Join(t.TempDir(), "change.plan")
+	idNow("AROAOPS:carol")
+	if _, _, err := policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "s", "r", "deploy", "--plan", file); err != nil {
+		t.Fatal(err)
+	}
+	idNow("AROADBA:erin")
+	if _, _, err := policyRun(t, newReasonTool().systems(), cfg, "plan", "approve", file); err != nil {
+		t.Fatal(err)
+	}
+	p, err := readPlan(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Local(dir).(store.Answers).DeleteAnswer(t.Context(), planName("AROAOPS:carol", p.Digest, planMade)); err != nil {
+		t.Fatal(err)
+	}
+	rt := newReasonTool()
+	_, _, err = policyRun(t, rt.systems(), cfg, "apply", file)
+	if ExitCode(err) != ExitPlanRefused || steps(rt) != 0 {
+		t.Errorf("apply with an approval and no maker: exit %d (%v), steps %d", ExitCode(err), err, steps(rt))
+	}
+}
+
+// Who may approve is decided by the identity AWS gives, not by the login name:
+// a login the machine puts in no group, so not in the policy's dba group by name, still approves as a dba by identity.
+func TestApprovalByIdentityIgnoresTheLoginName(t *testing.T) {
+	useSharedPolicy(t, planByIdentity)
+	oldGroups := groupsOf
+	groupsOf = func(string) ([]string, error) { return nil, nil }
+	t.Cleanup(func() { groupsOf = oldGroups })
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}}}`, teamState)
+	asBuild(t, "v1.0.0")
+	file := filepath.Join(t.TempDir(), "change.plan")
+	idNow("AROAOPS:carol")
+	if _, _, err := policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "s", "r", "deploy", "--plan", file); err != nil {
+		t.Fatal(err)
+	}
+	idNow("AROADBA:erin")
+	if _, _, err := policyRun(t, newReasonTool().systems(), cfg, "plan", "approve", file); err != nil {
+		t.Errorf("a dba by identity, with a login the machine has no groups for: exit %d, %v", ExitCode(err), err)
+	}
+}
+
+// The approver must differ from every maker, not only the first: a second made.json
+// for the digest, under the approver's role, is enough to refuse.
+func TestPlanApproverDiffersFromEveryMaker(t *testing.T) {
+	dir := useSharedPolicy(t, planByIdentity)
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}}}`, teamState)
+	asBuild(t, "v1.0.0")
+	file := filepath.Join(t.TempDir(), "change.plan")
+	idNow("AROADBA:alice")
+	if _, _, err := policyRun(t, newReasonTool().systems(), cfg, "--target", "prod", "s", "r", "deploy", "--plan", file); err != nil {
+		t.Fatal(err)
+	}
+	p, err := readPlan(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Written by hand: a second maker, who sorts after the first.
+	if err := keepPlanNote(t.Context(), store.Local(dir).(store.Answers), "AROADBB:carol", planMade, p); err != nil {
+		t.Fatal(err)
+	}
+	idNow("AROADBB:bob")
+	_, _, err = policyRun(t, newReasonTool().systems(), cfg, "plan", "approve", file)
+	if ExitCode(err) != ExitPlanRefused || !strings.Contains(err.Error(), "AROADBB:carol") {
+		t.Errorf("approved by the second maker's role: exit %d (%v)", ExitCode(err), err)
+	}
+}
