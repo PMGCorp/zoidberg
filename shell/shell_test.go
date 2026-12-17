@@ -200,3 +200,118 @@ func TestStepFrom(t *testing.T) {
 		t.Errorf("a check that can't run: %v", err)
 	}
 }
+
+// A check that can say "couldn't tell": NotDoneExit and DoneWhen make every
+// other failure stop the step, with what the command said.
+func TestStepStrictCheck(t *testing.T) {
+	exit := func(code int, stderr string) error {
+		return &ExitError{Argv: []string{"aws"}, Code: code, Stderr: []byte(stderr)}
+	}
+	killed := &ExitError{Argv: []string{"aws"}, Code: -1, Signal: "killed"}
+	tests := []struct {
+		name        string
+		step        Step
+		stdout      string
+		err         error
+		wantDone    bool
+		wantErrText string // empty: no error
+	}{
+		{"unset: any exit is not done", Step{}, "", exit(1, "expired token"), false, ""},
+		{"unset: a signal is not done", Step{}, "", killed, false, ""},
+		{"unset: exit 0 is done", Step{}, "", nil, true, ""},
+		{"listed exit is not done", Step{NotDoneExit: []int{254}}, "", exit(254, "Not Found"), false, ""},
+		{"exit 0 is done", Step{NotDoneExit: []int{254}}, "", nil, true, ""},
+		{"an exit not listed fails with its stderr", Step{NotDoneExit: []int{254}}, "", exit(1, "expired token"), false, "expired token"},
+		{"a signal is not a listed exit", Step{NotDoneExit: []int{-1}}, "", killed, false, "killed"},
+		{"DoneWhen: empty output is not done", Step{DoneWhen: func(out string) bool { return out == "app:1" }}, "\n", nil, false, ""},
+		{"DoneWhen: the wanted output is done, trimmed", Step{DoneWhen: func(out string) bool { return out == "app:1" }}, "app:1\n", nil, true, ""},
+		{"DoneWhen: a failure is an error", Step{DoneWhen: func(string) bool { return false }}, "", exit(1, "no route to host"), false, "no route to host"},
+		{"both: listed exit is not done", Step{NotDoneExit: []int{3}, DoneWhen: func(string) bool { return true }}, "", exit(3, ""), false, ""},
+		{"DoneWhen is not asked about a failure", Step{NotDoneExit: []int{3}, DoneWhen: func(string) bool { return true }}, "", exit(1, "boom"), false, "boom"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := tt.step
+			s.StepName, s.CheckArgv = "s", []string{"aws", "check"}
+			s.Exec = &Fake{Func: func([]string) ([]byte, []byte, error) { return []byte(tt.stdout), nil, tt.err }}
+			done, err := s.Check(t.Context(), &engine.Env{})
+			if done != tt.wantDone || (err == nil) != (tt.wantErrText == "") || err != nil && !strings.Contains(err.Error(), tt.wantErrText) {
+				t.Fatalf("Check = %v, %v; want done %v, error with %q", done, err, tt.wantDone, tt.wantErrText)
+			}
+			if _, isExit := errors.AsType[*ExitError](err); err != nil && !isExit {
+				t.Errorf("the error is no longer an *ExitError: %v", err)
+			}
+		})
+	}
+}
+
+func TestStrictCheckErrorHasNoSecrets(t *testing.T) {
+	f := &Fake{Func: func(argv []string) ([]byte, []byte, error) {
+		return nil, nil, &ExitError{Argv: argv, Code: 1, Stderr: []byte("denied for " + hunter)}
+	}}
+	st := secretStep(f)
+	st.NotDoneExit = []int{254}
+	_, err := st.Check(t.Context(), &engine.Env{})
+	if err == nil || strings.Contains(err.Error(), hunter) || !strings.Contains(err.Error(), "denied for") {
+		t.Errorf("error: %v", err)
+	}
+}
+
+func TestStepDocSaysHowACheckReads(t *testing.T) {
+	plain := (&Step{StepName: "s", CheckArgv: []string{"c"}, ApplyArgv: []string{"a"}}).Doc()
+	if plain != "check: c\napply: a" {
+		t.Errorf("a step with neither field has a new Doc: %q", plain)
+	}
+	if d := (&Step{StepName: "s", CheckArgv: []string{"c"}, ApplyArgv: []string{"a"}, NotDoneExit: []int{3, 254}}).Doc(); !strings.Contains(d, "not done: exit 3, 254; any other failure stops the run") {
+		t.Errorf("Doc = %q", d)
+	}
+}
+
+// A check that can't tell stops the run before its apply, and a dry run reports
+// it as a failure with what the command said, not as a change that would be made.
+func TestStrictCheckStopsTheRunBeforeTheApply(t *testing.T) {
+	for _, dry := range []bool{false, true} {
+		t.Run(fmt.Sprint("dry run ", dry), func(t *testing.T) {
+			fake := &Fake{Func: func(argv []string) ([]byte, []byte, error) {
+				return nil, nil, &ExitError{Argv: argv, Code: 1, Stderr: []byte("ExpiredToken: the security token is expired")}
+			}}
+			step := &Step{StepName: "bucket", CheckArgv: []string{"aws", "head"}, ApplyArgv: []string{"aws", "create"}, NotDoneExit: []int{254}, Exec: fake}
+			r := &engine.Runner{Steps: []engine.Step{step}}
+			var out bytes.Buffer
+			err := r.Run(t.Context(), &engine.Env{Out: &out, DryRun: dry})
+			if err == nil || !strings.Contains(err.Error(), "ExpiredToken") {
+				t.Fatalf("Run = %v; output %q", err, out.String())
+			}
+			if stepErr, ok := errors.AsType[*engine.StepError](err); !ok || stepErr.Phase != "check" {
+				t.Errorf("want a check failure of the step, got %#v", err)
+			}
+			if strings.Contains(out.String(), "would-apply") || strings.Contains(out.String(), "applied") {
+				t.Errorf("shown as a change: %q", out.String())
+			}
+			for _, c := range fake.Calls() {
+				if c[1] == "create" {
+					t.Errorf("the apply ran: %v", fake.Calls())
+				}
+			}
+		})
+	}
+}
+
+// With the field set, a not-done answer still applies, so the test above isn't just a step that never runs.
+func TestStrictCheckStillApplies(t *testing.T) {
+	made := false
+	fake := &Fake{Func: func(argv []string) ([]byte, []byte, error) {
+		if argv[1] == "create" {
+			made = true
+			return nil, nil, nil
+		}
+		if !made {
+			return nil, nil, &ExitError{Argv: argv, Code: 254, Stderr: []byte("Not Found")}
+		}
+		return nil, nil, nil
+	}}
+	step := &Step{StepName: "bucket", CheckArgv: []string{"aws", "head"}, ApplyArgv: []string{"aws", "create"}, NotDoneExit: []int{254}, Exec: fake}
+	if err := (&engine.Runner{Steps: []engine.Step{step}}).Run(t.Context(), &engine.Env{Out: &bytes.Buffer{}}); err != nil || !made {
+		t.Fatalf("Run = %v, applied %v", err, made)
+	}
+}

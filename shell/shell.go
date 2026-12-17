@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -187,12 +188,27 @@ func (f *Fake) Calls() [][]string {
 //
 // Check runs CheckArgv: exit 0 means done, a non-zero exit means not done,
 // and any other error (for example command not found) fails the step.
+// NotDoneExit and DoneWhen change that, for a CLI that fails for reasons other
+// than "not there" (an expired login, no network, throttling): see them.
 // An empty CheckArgv means never done. Apply runs ApplyArgv and writes its
 // stdout to env.Out.
 type Step struct {
 	StepName  string
 	CheckArgv []string
 	ApplyArgv []string
+	// NotDoneExit lists the exit codes of CheckArgv that mean "not done", such as 254 for
+	// aws s3api head-bucket on a bucket that isn't there. When it or DoneWhen is set, the
+	// check is strict: any other non-zero exit, and a command ended by a signal, fails the
+	// step with what the command said (its stderr), and no apply runs, in a run, a dry run
+	// and a plan alike. Empty with DoneWhen nil, a non-zero exit is "not done", as it always
+	// was.
+	NotDoneExit []int
+	// DoneWhen, when set, reads what a check that exited 0 printed, with the whitespace at
+	// its ends taken off: the step is done only if it returns true. That is for a CLI that
+	// says "not there" on its output and exits 0 (kubectl get --ignore-not-found prints
+	// nothing). With DoneWhen set, a non-zero exit that NotDoneExit doesn't list fails the
+	// step. A check that needs more than one command is a function step, not this.
+	DoneWhen func(stdout string) bool
 	// From, when set, says where the commands are from, such as "failover.sh line 21",
 	// and a failure leads with what the command said: "<its stderr> (failover.sh line
 	// 21, exit status 1)", not the commands' own text, which for an imported script is
@@ -304,7 +320,18 @@ func (s *Step) Doc() string {
 	if len(s.CheckArgv) > 0 {
 		check = shellquote.Join(s.CheckArgv...)
 	}
-	doc := "check: " + check + "\napply: " + shellquote.Join(s.ApplyArgv...)
+	doc := "check: " + check
+	switch {
+	case len(s.NotDoneExit) > 0:
+		codes := make([]string, len(s.NotDoneExit))
+		for i, c := range s.NotDoneExit {
+			codes[i] = strconv.Itoa(c)
+		}
+		doc += " (not done: exit " + strings.Join(codes, ", ") + "; any other failure stops the run)"
+	case s.DoneWhen != nil:
+		doc += " (done when its output says so; a failure stops the run)"
+	}
+	doc += "\napply: " + shellquote.Join(s.ApplyArgv...)
 	for _, name := range slices.Sorted(maps.Keys(s.Secrets)) {
 		doc += "\nsecret: " + name + " from " + s.Secrets[name] // a reference is not a secret
 	}
@@ -340,11 +367,18 @@ func (s *Step) Check(ctx context.Context, _ *engine.Env) (bool, error) {
 	if len(s.CheckArgv) == 0 {
 		return false, nil
 	}
-	_, err := s.run(ctx, s.CheckArgv)
-	if _, ok := errors.AsType[*ExitError](err); ok {
+	stdout, err := s.run(ctx, s.CheckArgv)
+	strict := len(s.NotDoneExit) > 0 || s.DoneWhen != nil
+	if ee, ok := errors.AsType[*ExitError](err); ok && (!strict || ee.Signal == "" && slices.Contains(s.NotDoneExit, ee.Code)) {
 		return false, nil
 	}
-	return err == nil, s.report(err)
+	if err != nil {
+		return false, s.report(err)
+	}
+	if s.DoneWhen != nil {
+		return s.DoneWhen(strings.TrimSpace(string(stdout))), nil
+	}
+	return true, nil
 }
 
 func (s *Step) Apply(ctx context.Context, env *engine.Env) error {
