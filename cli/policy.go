@@ -386,7 +386,7 @@ func (g *globals) identityNotes(t *target, action string, outsideWindow bool) []
 	ids, names := g.whoAmI(), whoAmI()
 	checks := []struct{ what, would, now string }{{"this run", ids.run(pt, action), names.run(t, action)}}
 	// override_window decides only while the window is closed.
-	if open, _, _ := t.windowOpen(now()); outsideWindow && !open {
+	if open, _, _ := pt.windowOpen(now()); outsideWindow && !open {
 		checks = append(checks, struct{ what, would, now string }{"this run outside the window", ids.override(pt), names.override(t)})
 	}
 	var notes []string
