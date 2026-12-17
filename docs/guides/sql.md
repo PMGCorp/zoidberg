@@ -211,7 +211,7 @@ aws dynamodb wait table-exists --table-name "$1"`, "sh", table},
 - A shell step's check is "not done" on any non-zero exit, so a `describe-table` that fails
   for another reason, such as no credentials, reads as not done too; the `create-table` then
   fails with the real error and the run stops. A dry run calls only the check, so it shows such
-  a step as `would-apply`, and `--dry-run --exit-code` exits 5, as for a change, not 1. Set `NotDoneExit` to the exit code that means "not there" and such a step fails at its check, in a dry run too, with the command's message (see [cloud CLIs](cloud-clis.md)).
+  a step as `would-apply`, and `--dry-run --exit-code` exits 5, as for a change, not 1. To tell "no such table" from a failure, don't list an exit code (`aws` exits 254 for both): make the check a command that prints the answer, such as `aws dynamodb list-tables --query "TableNames[?@=='name']" --output text`, and give the step a `DoneWhen` that reads it; then a failure fails the step at its check, in a dry run too, with the command's message (see [cloud CLIs](cloud-clis.md)).
 - MongoDB and Redis work the same way with `mongosh` and `redis-cli`. When the client needs a
   password, use a [script step](script-steps.md#script-steps), which gets secrets as environment variables:
   `redis-cli` reads its password from `REDISCLI_AUTH`, and the script can pass `mongosh` a

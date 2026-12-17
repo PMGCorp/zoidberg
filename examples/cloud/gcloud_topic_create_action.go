@@ -30,7 +30,6 @@ func gcloudTopicCreate() cli.Action {
 			// gcloud config happens to name.
 			g := cloudCLI{exec: run(), bin: "gcloud", where: []string{"--project", v["project"]}}
 			project, topic := v["project"], v["topic"]
-			full := "projects/" + project + "/topics/" + topic
 			return []engine.Step{
 				&shell.Step{
 					StepName: "topic",
@@ -38,8 +37,10 @@ func gcloudTopicCreate() cli.Action {
 					// failure (no permission, no network) is not read as absent.
 					// describe would fail the same way for both, and the check
 					// would have to read the words of the error to tell them apart.
-					CheckArgv: g.argv("pubsub", "topics", "list", "--filter=name="+full, "--format=value(name)"),
-					DoneWhen:  func(out string) bool { return slices.Contains(strings.Split(out, "\n"), full) },
+					CheckArgv: g.argv("pubsub", "topics", "list", "--filter=name=projects/"+project+"/topics/"+topic, "--format=value(name)"),
+					DoneWhen: func(out string) bool {
+						return slices.Contains(strings.Split(out, "\n"), "projects/"+project+"/topics/"+topic)
+					},
 					ApplyArgv: g.argv("pubsub", "topics", "create", topic, "--quiet"),
 					Exec:      g.exec,
 				},

@@ -20,7 +20,7 @@ var awsWait = 2 * time.Second
 func awsBucketVersion() cli.Action {
 	return cli.Action{
 		Name:  "version",
-		Short: "Turn on versioning of an S3 bucket that exists",
+		Short: "Turn on versioning of an S3 bucket that exists (a bucket that is not there fails the run: it is not created)",
 		Params: []cli.Param{
 			{Name: "profile", Usage: "the aws profile, from ~/.aws/config: a name, never a key; from the target", Required: true, Validate: checkWord},
 			{Name: "region", Usage: "the region of the bucket, such as eu-west-1; from the target", Required: true, Validate: checkRegion},

@@ -40,8 +40,14 @@ runs, in a run, a dry run and a plan alike.
 - `DoneWhen func(stdout string) bool` reads what a check that exited 0 printed (with the
   whitespace at its ends taken off): the step is done only if it returns true. This is for the usual
   case, a CLI that says "not there" by printing nothing, or `None`.
-- `NotDoneExit []int` lists the exit codes that mean "not done", for a CLI that does say it by an
-  exit code: `aws s3api head-bucket` exits 254 for a bucket that isn't there, and `psql` has its own.
+- `NotDoneExit []int` lists the exit codes that mean "not done", for a command that uses a code for
+  that and nothing else: `grep -q` exits 1 for no match (and 2 for an error), `systemctl is-active`
+  exits 3 for inactive, `diff` exits 1 for "differs" (and 2 for trouble). **The cloud CLIs don't:**
+  `aws` exits 254 for every error its service returns, a missing bucket, a missing permission and an
+  expired login alike (253 is missing configuration), and `kubectl` and `psql` exit 1 for every
+  failure, and `psql` exits 0 for a query that finds nothing. Listing such a code reads a failure as
+  "not done", and the apply runs. For them, read a command that prints the answer (a `list` with a
+  `--query` or `--filter`, `psql -Atc "select ..."`) and use `DoneWhen`.
 
 A check that needs more than one command is the fallback: a step of Go functions over the same
 [executor](executors.md), with this small helper (a test replaces the executor with a fake):
@@ -188,8 +194,10 @@ nothing for "not there" and fails for anything else:
 	// failure (no permission, no network) is not read as absent.
 	// describe would fail the same way for both, and the check
 	// would have to read the words of the error to tell them apart.
-	CheckArgv: g.argv("pubsub", "topics", "list", "--filter=name="+full, "--format=value(name)"),
-	DoneWhen:  func(out string) bool { return slices.Contains(strings.Split(out, "\n"), full) },
+	CheckArgv: g.argv("pubsub", "topics", "list", "--filter=name=projects/"+project+"/topics/"+topic, "--format=value(name)"),
+	DoneWhen: func(out string) bool {
+		return slices.Contains(strings.Split(out, "\n"), "projects/"+project+"/topics/"+topic)
+	},
 	ApplyArgv: g.argv("pubsub", "topics", "create", topic, "--quiet"),
 	Exec:      g.exec,
 },
