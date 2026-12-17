@@ -12,6 +12,7 @@ import (
 
 	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/secret"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // localStateNote is said while a step waits for a person and the state is a
@@ -36,7 +37,11 @@ var confirmPoll time.Duration
 // is run, with the name it has in it, so a process that uses another is held to
 // the other's rules as for who may run it. A step is not handed off to someone
 // who may answer it themselves: they are asked, as without the rule.
-func handoffsFor(tool string, t *target, action string, steps []engine.Step, me access, note string) map[string]engine.Handoff {
+//
+// A target that a policy with principals governs is decided by who AWS says
+// each person is: answers is where each answer is kept, under the name of
+// whoever wrote it, and the run takes the writer from there.
+func handoffsFor(tool string, t *target, action string, steps []engine.Step, me access, note string, answers store.Answers) map[string]engine.Handoff {
 	if t == nil || t.Rules == nil || len(t.Rules.Confirm) == 0 {
 		return nil
 	}
@@ -48,7 +53,29 @@ func handoffsFor(tool string, t *target, action string, steps []engine.Step, me 
 			continue
 		}
 		rule := ruleOfStep(t, action, s)
-		if rule == nil || rule.satisfiedBy(me.name, me.groups) {
+		if rule == nil {
+			continue
+		}
+		if pr := t.byIdentity(); pr != nil {
+			if answers == nil || me.id == nil || rule.satisfiedByID(pr, me.id.id.UserID) {
+				continue // a run that can't be decided by identity stops before it asks
+			}
+			confirm, runnerID := *rule, me.id.id.UserID
+			if out == nil {
+				out = map[string]engine.Handoff{}
+			}
+			out[s.Name()] = engine.Handoff{
+				Who:      strings.ReplaceAll(confirm.whoText(), "the person running it", me.label(t)),
+				Note:     note,
+				Answers:  answers,
+				AcceptID: func(writer string) string { return confirm.refusesID(t, pr, writer, runnerID) },
+				Command: func(runID, step string) string {
+					return tool + " runs confirm " + runID + " " + shellQuote(step)
+				},
+			}
+			continue
+		}
+		if rule.satisfiedBy(me.name, me.groups) {
 			continue
 		}
 		confirm, runner := *rule, me.name

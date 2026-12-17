@@ -459,6 +459,9 @@ type auditRecord struct {
 	Kind string `json:"kind,omitempty"`
 	// Who is on the awaiting line of a handed-off step: who may answer it.
 	Who string `json:"who,omitempty"`
+	// Ask is on the awaiting line of a step handed off with answers kept under
+	// their writers' names: the token that an answer must carry to be one.
+	Ask string `json:"ask,omitempty"`
 	// Via is "confirm" on the line a person writes to answer a handed-off step
 	// with the confirm or decline command: the run goes on, or stops, by it.
 	Via string `json:"via,omitempty"`

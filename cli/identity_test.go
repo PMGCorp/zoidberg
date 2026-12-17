@@ -263,16 +263,17 @@ func TestPrincipalsUsersAndOverride(t *testing.T) {
 // Policies that principals can't make sense of are not policies.
 func TestPrincipalsPolicyMembers(t *testing.T) {
 	for name, text := range map[string]string{
-		"without identity":              `{"principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {}}}`,
-		"pinned_roles alone":            `{"identity": "sts", "pinned_roles": ["AROAEXAMPLE"], "targets": {"prod": {}}}`,
-		"a session of an unpinned role": `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:alice"]}, "targets": {"prod": {}}}`,
-		"a login name":                  `{"identity": "sts", "principals": {"ops": ["alice"]}, "targets": {"prod": {}}}`,
-		"a group not in principals":     `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"run": [{"groups": ["dba"]}]}}}}`,
-		"a user that is a login name":   `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"run": [{"users": ["alice"]}]}}}}`,
-		"rules.approve":                 `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"approve": {"groups": ["ops"]}}}}}`,
-		"rules.confirm":                 `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"confirm": [{"groups": ["ops"]}]}}}}`,
-		"require_plan":                  `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"require_plan": true}}}`,
-		"empty principals":              `{"identity": "sts", "principals": {}, "targets": {"prod": {}}}`,
+		"without identity":                    `{"principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {}}}`,
+		"pinned_roles alone":                  `{"identity": "sts", "pinned_roles": ["AROAEXAMPLE"], "targets": {"prod": {}}}`,
+		"a session of an unpinned role":       `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:alice"]}, "targets": {"prod": {}}}`,
+		"a login name":                        `{"identity": "sts", "principals": {"ops": ["alice"]}, "targets": {"prod": {}}}`,
+		"a group not in principals":           `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"run": [{"groups": ["dba"]}]}}}}`,
+		"a user that is a login name":         `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"run": [{"users": ["alice"]}]}}}}`,
+		"rules.approve":                       `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"approve": {"groups": ["ops"]}}}}}`,
+		"require_plan":                        `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"require_plan": true}}}`,
+		"a confirm group not in principals":   `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"confirm": [{"groups": ["dba"]}]}}}}`,
+		"a confirm user that is a login name": `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"confirm": [{"users": ["alice"]}]}}}}`,
+		"empty principals":                    `{"identity": "sts", "principals": {}, "targets": {"prod": {}}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			useSharedPolicy(t, text)

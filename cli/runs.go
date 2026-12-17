@@ -62,6 +62,9 @@ type auditLine struct {
 	// Via is "confirm" on the line a person writes to answer it, and
 	// ConfirmedBy is on the run's own line of a step they confirmed: who.
 	Who string `json:"who,omitempty"`
+	// Ask is on the awaiting line of a step whose answers are kept under their
+	// writers' names: the token an answer must carry.
+	Ask string `json:"ask,omitempty"`
 	Via string `json:"via,omitempty"`
 	// Lease, Path and Expires are on the lines of a credential made for the
 	// run (see engine.CredentialMade): its ID, where it was made, when it ends.

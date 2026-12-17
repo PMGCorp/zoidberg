@@ -275,7 +275,7 @@ func explainOne(g *globals, tgt *target, it checkItem, me access, at time.Time, 
 			for _, w := range warn {
 				add("confirm", "note", w, 0)
 			}
-			handed := handoffsFor(g.tool, tgt, action, steps, me, "")
+			handed := handoffsFor(g.tool, tgt, action, steps, me, "", handsOffAnswers())
 			for _, s := range steps {
 				switch s.(type) {
 				case *engine.Manual, *engine.Gate:

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -38,6 +39,35 @@ type Handoff struct {
 	// Note, if set, is a line the run adds to the message, such as a limit of
 	// where the other person can be.
 	Note string
+	// Answers, when set, is where the answers to this step are kept, each under
+	// the name of the one who wrote it (see store.Answers), and the audit log has
+	// none: the run takes the writer from the name an answer is found under, never
+	// from what the answer says. The run puts an ask on its awaiting line, and an
+	// answer counts only with that ask in its name.
+	Answers store.Answers
+	// AcceptID is Accept for Answers: why the writer, as the store names them,
+	// may not answer, or "".
+	AcceptID func(writer string) string
+}
+
+// Answer is what a person who answers a handed-off step puts in the store
+// under their own name (see Handoff.Answers). It doesn't say who wrote it: the
+// name it is kept under does.
+type Answer struct {
+	Time    time.Time `json:"time"`
+	RunID   string    `json:"run_id"`
+	Step    string    `json:"step"`
+	Ask     string    `json:"ask"`
+	Result  Result    `json:"result"`
+	Process string    `json:"process,omitempty"`
+	Reason  string    `json:"reason,omitempty"`
+	Error   string    `json:"error,omitempty"`
+}
+
+// AnswerName is the name an answer to the ask of the step of the run is kept
+// under, for the writer.
+func AnswerName(writer, runID, step, ask string) string {
+	return store.AnswerName(writer, runID, step, ask+".json")
 }
 
 // defaultConfirmPoll is how often a run looks for the answer to a handed-off
@@ -76,6 +106,7 @@ type answerLine struct {
 	Error   string   `json:"error"`
 	Run     string   `json:"run"`
 	Resume  bool     `json:"resume"`
+	Ask     string   `json:"ask"`
 }
 
 // answerVia marks the line of a confirmation or a decline.
@@ -127,6 +158,83 @@ func findAnswer(ctx context.Context, audit store.Audit, runID, step, process str
 	return found, err
 }
 
+// currentAsk is the ask of the awaiting line of the step that nothing has used
+// up, or "": the newest awaiting line of the run for the step, unless the run's
+// own record of an answer it took comes after it. A resumed run asks again with
+// the same ask, so an answer given while it was stopped is the answer; after a
+// decline, which the run records, it asks with a new one.
+func currentAsk(ctx context.Context, audit store.Audit, runID, step string) (string, error) {
+	ask := ""
+	err := audit.ReadBackward(ctx, func(l store.Line) bool {
+		var a answerLine
+		if json.Unmarshal(l.Data, &a) != nil || a.RunID != runID {
+			return true
+		}
+		if a.Run == "start" && !a.Resume {
+			return false
+		}
+		if a.Step != step {
+			return true
+		}
+		switch {
+		case a.Result == Awaiting:
+			ask = a.Ask
+			return false
+		case a.Via == "" && (a.Result == Confirmed || a.Result == Refused):
+			return false
+		}
+		return true
+	})
+	if errors.Is(err, store.ErrNotExist) {
+		err = nil
+	}
+	return ask, err
+}
+
+// findStored looks, among the answers of everyone who has written any, for the
+// answers to the ask of the step, and returns the newest that the run accepts.
+// The writer is the name an answer is found under. Answers that are not
+// accepted are said once on prompt, and passed over.
+func findStored(ctx context.Context, h Handoff, runID, step, ask, process string, prompt io.Writer, said map[string]bool) (*answerLine, error) {
+	writers, err := h.Answers.AnswerWriters(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var found *answerLine
+	var foundAt time.Time
+	for _, w := range writers {
+		if why := h.AcceptID(w); why != "" {
+			if key := w + "/id"; !said[key] {
+				said[key] = true
+				fmt.Fprintf(prompt, "warning: ignored the answer of step %s by %s: %s\n", printable.Line(step), printable.Line(w), printable.Line(why))
+			}
+			continue
+		}
+		got, err := h.Answers.GetAnswer(ctx, AnswerName(w, runID, step, ask))
+		if errors.Is(err, store.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var a Answer
+		if json.Unmarshal(got.Data, &a) != nil || a.RunID != runID || a.Step != step || a.Ask != ask || (a.Result != Confirmed && a.Result != Refused) {
+			continue
+		}
+		if a.Process != "" && a.Process != process {
+			if key := w + "/process"; !said[key] {
+				said[key] = true
+				fmt.Fprintf(prompt, "warning: ignored the %s of step %s by %s: it was made against another version of the steps (fingerprint %s, this run's is %s)\n", a.Result, printable.Line(step), printable.Line(w), a.Process, process)
+			}
+			continue
+		}
+		if found == nil || got.Modified.After(foundAt) {
+			found, foundAt = &answerLine{User: w, Result: a.Result, Error: a.Error}, got.Modified
+		}
+	}
+	return found, nil
+}
+
 // handOff runs a manual step or gate that another person answers. It returns
 // the record of the answer, or an error that stops the run: an answer of no,
 // or an awaiting step nobody answered, which is ErrNeedsPerson.
@@ -142,17 +250,45 @@ func (r *Runner) handOff(ctx context.Context, dir store.Dir, prompt io.Writer, e
 	said := map[string]bool{}
 	audit := dir.Audit()
 
-	// An answer given since the run stopped here before is waiting for it.
-	ans, err := findAnswer(ctx, audit, runID, name, process, h, prompt, said)
-	if err != nil {
-		return rec, err
+	// With Answers the run asks with a token that only its answers have; without,
+	// the answers are lines of the audit log.
+	ask, fresh := "", false
+	look := func() (*answerLine, error) {
+		return findAnswer(ctx, audit, runID, name, process, h, prompt, said)
+	}
+	if h.Answers != nil {
+		var err error
+		if ask, err = currentAsk(ctx, audit, runID, name); err != nil {
+			return rec, err
+		}
+		if fresh = ask == ""; fresh {
+			ask = rand.Text()
+		}
+		look = func() (*answerLine, error) {
+			return findStored(ctx, h, runID, name, ask, process, prompt, said)
+		}
+	}
+
+	// An answer given since the run stopped here before is waiting for it, unless
+	// the ask is new, which nothing has answered.
+	var ans *answerLine
+	if !fresh {
+		var err error
+		if ans, err = look(); err != nil {
+			return rec, err
+		}
 	}
 	if ans == nil {
 		command := ""
 		if h.Command != nil {
 			command = h.Command(runID, name)
 		}
-		if err := appendAudit(auditRecord{Step: name, Result: Awaiting, Kind: kind, User: runner, Who: h.Who}); err != nil {
+		line := auditRecord{Step: name, Result: Awaiting, Kind: kind, User: runner, Who: h.Who, Ask: ask}
+		if ask != "" {
+			c := callerNow()
+			line.Identity, line.UserID, line.Account = c.Identity, c.UserID, c.Account
+		}
+		if err := appendAudit(line); err != nil {
 			return rec, err
 		}
 		emit(Event{Event: "ask", Step: name, Kind: kind, Text: text, HandedOff: true, Who: h.Who, Command: command})
@@ -183,7 +319,8 @@ func (r *Runner) handOff(ctx context.Context, dir store.Dir, prompt io.Writer, e
 				return rec, context.Cause(ctx)
 			case <-time.After(min(poll, left)):
 			}
-			if ans, err = findAnswer(ctx, audit, runID, name, process, h, prompt, said); err != nil {
+			var err error
+			if ans, err = look(); err != nil {
 				return rec, err
 			}
 		}

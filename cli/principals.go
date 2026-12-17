@@ -143,21 +143,25 @@ func (p *principals) samePerson(a, b string) bool {
 	return a == b || !slices.Contains(p.pinned, roleOf(a))
 }
 
-// checkRules refuses a rule that a policy with principals can't decide yet.
-// Who may run, and who may run outside the window, are decided on the live
-// identity of the person who runs. Who may approve a plan and who may confirm a
-// step are answered by someone else, and a line that someone else writes says
-// who it is by its writer's word; those wait for answers that are kept under
-// their writer's own key.
+// checkRules refuses a rule of a policy with principals that can't mean what it
+// says: a group that principals doesn't have, a user that isn't an identifier
+// pattern, or nobody where someone is needed; and rules.approve, which waits
+// for approvals that are kept under their writer's key. A confirm rule may name nobody,
+// which means anyone but the person running the step.
 func (p *principals) checkRules(r *rules) error {
 	if r == nil {
 		return nil
 	}
-	if r.Approve != nil || len(r.Confirm) > 0 {
-		return errors.New("rules.approve and rules.confirm can't be decided by identity yet: with principals, a policy has rules.run and rules.override_window only")
-	}
 	for i, g := range r.Run {
 		if err := p.checkWho(fmt.Sprintf("rules.run[%d]", i+1), g.Users, g.Groups); err != nil {
+			return err
+		}
+	}
+	if r.Approve != nil {
+		return errors.New("rules.approve can't be decided by identity yet: with principals, a policy has rules.run, rules.confirm and rules.override_window")
+	}
+	for i, c := range r.Confirm {
+		if err := p.checkNames(fmt.Sprintf("rules.confirm[%d]", i+1), c.Users, c.Groups); err != nil {
 			return err
 		}
 	}
@@ -167,12 +171,17 @@ func (p *principals) checkRules(r *rules) error {
 	return nil
 }
 
-// checkWho refuses a group that principals doesn't have and a user that isn't
-// an identifier pattern.
+// checkWho is checkNames for a rule that must name someone.
 func (p *principals) checkWho(where string, users, groups []string) error {
 	if len(users)+len(groups) == 0 {
 		return fmt.Errorf("%s: name at least one user or group (an empty list would let nobody)", where)
 	}
+	return p.checkNames(where, users, groups)
+}
+
+// checkNames refuses a group that principals doesn't have and a user that isn't
+// an identifier pattern.
+func (p *principals) checkNames(where string, users, groups []string) error {
 	for _, g := range groups {
 		if _, ok := p.groups[g]; !ok {
 			return fmt.Errorf("%s: group %q isn't in principals, so it would match nobody", where, g)
