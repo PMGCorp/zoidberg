@@ -123,7 +123,7 @@ func keepMadePlan(ctx context.Context, g *globals, t *target, st store.Store, p 
 	me := g.whoAmI()
 	id, why := me.identityOf(t, "making a plan")
 	if why != "" {
-		return withCode(ExitNotAllowed, errors.New(why))
+		return withCode(ExitPolicy, errors.New(why))
 	}
 	if err := keepPlanNote(ctx, answers, id, planMade, p); err != nil {
 		return withCode(ExitFailed, fmt.Errorf("the plan couldn't be recorded in the store: %w", err))

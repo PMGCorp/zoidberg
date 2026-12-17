@@ -329,23 +329,35 @@ func TestPrincipalsObserve(t *testing.T) {
 // A run outside the window under observe says where the policy's override_window,
 // asked as the identity AWS gave, would decide differently from the file's.
 func TestPrincipalsObserveOverrideWindow(t *testing.T) {
-	useSharedPolicy(t, `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"], "other": ["AROAOTHER:*"]},
- "targets": {"prod": {"rules": {"override_window": {"groups": ["other"]}}}}}`)
-	SharedPolicy.Observe = true
-	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}, "windows": [{"days": "mon-sun", "from": "03:00", "to": "03:01", "zone": "UTC"}], "rules": {"override_window": {"users": ["alice"]}}}}`, teamState)
-	asBuild(t, "v1.0.0")
-	rt := newReasonTool()
-	_, errOut, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy", "--outside-window", "--reason", "x")
-	if err != nil || steps(rt) == 0 || !strings.Contains(errOut, "would refuse this run outside the window") {
-		t.Errorf("%v (steps %d)\n%s", err, steps(rt), errOut)
+	closed := `{"days": "mon-sun", "from": "03:00", "to": "03:01", "zone": "UTC"}`
+	open := `{"days": "mon-sun", "from": "00:00", "to": "23:59", "zone": "UTC"}`
+	policy := func(window string) string {
+		return `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"], "other": ["AROAOTHER:*"]},
+ "targets": {"prod": {"windows": [` + window + `], "rules": {"override_window": {"groups": ["other"]}}}}}`
 	}
-	// With the window open, --outside-window needs no override, so the policy's
-	// override_window says nothing.
-	cfg = policyConfig(t, `{"prod": {"settings": {"host": "p"}, "windows": [{"days": "mon-sun", "from": "00:00", "to": "23:59", "zone": "UTC"}], "rules": {"override_window": {"users": ["alice"]}}}}`, teamState)
-	rt = newReasonTool()
-	_, errOut, err = policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy", "--outside-window", "--reason", "x")
-	if err != nil || strings.Contains(errOut, "outside the window") {
-		t.Errorf("an open window: %v\n%s", err, errOut)
+	file := func(window string) string {
+		return `{"prod": {"settings": {"host": "p"}, "windows": [` + window + `], "rules": {"override_window": {"users": ["alice"]}}}}`
+	}
+	// The note is about the policy's window: enforcing it is what would refuse.
+	for _, c := range []struct {
+		name, policyWindow, fileWindow string
+		note                           bool
+	}{
+		{"both closed", closed, closed, true},
+		{"the policy's window is closed, the file's open", closed, open, true},
+		{"the policy's window is open, the file's closed", open, closed, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			useSharedPolicy(t, policy(c.policyWindow))
+			SharedPolicy.Observe = true
+			cfg := policyConfig(t, file(c.fileWindow), teamState)
+			asBuild(t, "v1.0.0")
+			rt := newReasonTool()
+			_, errOut, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy", "--outside-window", "--reason", "x")
+			if got := strings.Contains(errOut, "would refuse this run outside the window"); err != nil || steps(rt) == 0 || got != c.note {
+				t.Errorf("%v (steps %d, note %v, want %v)\n%s", err, steps(rt), got, c.note, errOut)
+			}
+		})
 	}
 }
 

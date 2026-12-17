@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -169,5 +171,26 @@ func TestPolicyIdentityCheck(t *testing.T) {
 	}
 	if got := answerFiles(t, dir); len(got) != 0 {
 		t.Errorf("the check left %v", got)
+	}
+}
+
+// A plan can't be made when AWS can't say who is making it, and that leaves no
+// plan file behind: apply would refuse it anyway, as made by no one.
+func TestPlanWhenAWSCantSayLeavesNoFile(t *testing.T) {
+	useSharedPolicy(t, planByIdentity)
+	cfg := policyConfig(t, `{"prod": {"settings": {"host": "p"}}}`, teamState)
+	asBuild(t, "v1.0.0")
+	fakeMu.Lock()
+	fakeIDErr = errors.New("no route")
+	fakeMu.Unlock()
+	t.Cleanup(func() { fakeMu.Lock(); fakeIDErr = nil; fakeMu.Unlock() })
+	file := filepath.Join(t.TempDir(), "change.plan")
+	rt := newReasonTool()
+	_, _, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy", "--plan", file)
+	if ExitCode(err) != ExitPolicy {
+		t.Errorf("exit %d (%v), want %d", ExitCode(err), err, ExitPolicy)
+	}
+	if _, serr := os.Stat(file); !errors.Is(serr, fs.ErrNotExist) {
+		t.Errorf("a plan file was left behind: %v", serr)
 	}
 }

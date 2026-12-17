@@ -945,8 +945,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		if err := saved.write(o.plan, false); err != nil {
 			return err
 		}
+		// Under principals the plan is recorded as made, by name; without that
+		// it is no plan to anyone, and the file is taken back.
 		if tgt.byIdentity() != nil {
 			if err := keepMadePlan(cmd.Context(), g, tgt, st, saved); err != nil {
+				_ = os.Remove(o.plan)
 				return err
 			}
 		}
