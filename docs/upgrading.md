@@ -17,7 +17,7 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.23.0
 
 **New, nothing to change:** a target can set `min_build`, and a run by an older build, one with no version or one made with local changes is refused on it with the new exit code 13 (`old-build`). A target without it is unchanged. A script that treats an unknown exit code as a failure needs nothing; one that lists codes can add 13. See [keeping builds up to date](guides/teams.md#keeping-builds-up-to-date).
 
