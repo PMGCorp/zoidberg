@@ -269,8 +269,8 @@ func TestPrincipalsPolicyMembers(t *testing.T) {
 		"a login name":                        `{"identity": "sts", "principals": {"ops": ["alice"]}, "targets": {"prod": {}}}`,
 		"a group not in principals":           `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"run": [{"groups": ["dba"]}]}}}}`,
 		"a user that is a login name":         `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"run": [{"users": ["alice"]}]}}}}`,
-		"rules.approve":                       `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"approve": {"groups": ["ops"]}}}}}`,
-		"require_plan":                        `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"require_plan": true}}}`,
+		"an approve group not in principals":  `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"approve": {"groups": ["dba"]}}}}}`,
+		"nobody may approve":                  `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"approve": {}}}}}`,
 		"a confirm group not in principals":   `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"confirm": [{"groups": ["dba"]}]}}}}`,
 		"a confirm user that is a login name": `{"identity": "sts", "principals": {"ops": ["AROAEXAMPLE:*"]}, "targets": {"prod": {"rules": {"confirm": [{"users": ["alice"]}]}}}}`,
 		"empty principals":                    `{"identity": "sts", "principals": {}, "targets": {"prod": {}}}`,
@@ -338,6 +338,14 @@ func TestPrincipalsObserveOverrideWindow(t *testing.T) {
 	_, errOut, err := policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy", "--outside-window", "--reason", "x")
 	if err != nil || steps(rt) == 0 || !strings.Contains(errOut, "would refuse this run outside the window") {
 		t.Errorf("%v (steps %d)\n%s", err, steps(rt), errOut)
+	}
+	// With the window open, --outside-window needs no override, so the policy's
+	// override_window says nothing.
+	cfg = policyConfig(t, `{"prod": {"settings": {"host": "p"}, "windows": [{"days": "mon-sun", "from": "00:00", "to": "23:59", "zone": "UTC"}], "rules": {"override_window": {"users": ["alice"]}}}}`, teamState)
+	rt = newReasonTool()
+	_, errOut, err = policyRun(t, rt.systems(), cfg, "--target", "prod", "s", "r", "deploy", "--outside-window", "--reason", "x")
+	if err != nil || strings.Contains(errOut, "outside the window") {
+		t.Errorf("an open window: %v\n%s", err, errOut)
 	}
 }
 

@@ -34,6 +34,8 @@ var (
 	fakeIDErr      error
 	fakeIDEndpoint string
 	fakeIDCalls    int
+	// fakeWrap, if set, wraps the state store the tests get.
+	fakeWrap func(store.Store) store.Store
 )
 
 type fakeReader struct{}
@@ -71,6 +73,9 @@ func useSharedPolicy(t *testing.T, text string) (stateDir string) {
 			fakeMu.Lock()
 			defer fakeMu.Unlock()
 			fakeSet = settings
+			if fakeWrap != nil {
+				return fakeWrap(store.Local(fakeDir)), nil
+			}
 			return store.Local(fakeDir), nil
 		})
 	})

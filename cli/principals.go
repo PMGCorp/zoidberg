@@ -145,8 +145,7 @@ func (p *principals) samePerson(a, b string) bool {
 
 // checkRules refuses a rule of a policy with principals that can't mean what it
 // says: a group that principals doesn't have, a user that isn't an identifier
-// pattern, or nobody where someone is needed; and rules.approve, which waits
-// for approvals that are kept under their writer's key. A confirm rule may name nobody,
+// pattern, or nobody where someone is needed. A confirm rule may name nobody,
 // which means anyone but the person running the step.
 func (p *principals) checkRules(r *rules) error {
 	if r == nil {
@@ -158,7 +157,9 @@ func (p *principals) checkRules(r *rules) error {
 		}
 	}
 	if r.Approve != nil {
-		return errors.New("rules.approve can't be decided by identity yet: with principals, a policy has rules.run, rules.confirm and rules.override_window")
+		if err := p.checkWho("rules.approve", r.Approve.Users, r.Approve.Groups); err != nil {
+			return err
+		}
 	}
 	for i, c := range r.Confirm {
 		if err := p.checkNames(fmt.Sprintf("rules.confirm[%d]", i+1), c.Users, c.Groups); err != nil {

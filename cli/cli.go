@@ -636,8 +636,12 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	dir := st.Dir(actionKey(path, tgt, run))
 	// What the target's rules and settings say about starting: the rules' stops
 	// come first, before anything else that could start or change something.
+	var approvals *planApprovals
+	if o.apply != nil && tgt.byIdentity() != nil {
+		approvals = loadPlanApprovals(cmd.Context(), answersOf(st), o.apply)
+	}
 	stops, outside, err := runStops(gateIn{me: g.whoAmI(), tool: g.tool, tgt: tgt, path: path, act: act, apply: o.apply, dryRun: dryRun,
-		outsideWindow: outsideWindow, given: given, reason: reason, change: change, planning: o.plan != "", build: toolVersion(), at: now(), zone: userZone(), policy: g.policyGate()})
+		outsideWindow: outsideWindow, given: given, reason: reason, change: change, planning: o.plan != "", build: toolVersion(), at: now(), zone: userZone(), policy: g.policyGate(), approvals: approvals})
 	if err != nil {
 		return withCode(ExitUsage, err)
 	}
@@ -940,6 +944,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		saved := planFromEvents(strings.Join(path, " "), revertID, tgt, values, reason, change, planEvents, now().UTC().Truncate(time.Second))
 		if err := saved.write(o.plan, false); err != nil {
 			return err
+		}
+		if tgt.byIdentity() != nil {
+			if err := keepMadePlan(cmd.Context(), g, tgt, st, saved); err != nil {
+				return err
+			}
 		}
 		fmt.Fprintf(env.Out, "saved plan %s to %s, good until %s; someone other than %s approves it with: %s plan approve %s\n",
 			saved.id(), printable.Line(o.plan), utc(saved.Expires), printable.Line(saved.PlannedBy), g.tool, shellQuote(o.plan))
