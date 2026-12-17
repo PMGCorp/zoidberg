@@ -397,7 +397,8 @@ func requiredFromGitHub(gomod string) []string {
 			}
 			line = rest
 		}
-		if repo := goModGitHubRE.FindString(line); repo != "" {
+		// go.mod may quote a module path.
+		if repo := goModGitHubRE.FindString(strings.TrimPrefix(line, `"`)); repo != "" {
 			used = append(used, repo)
 		}
 	}
