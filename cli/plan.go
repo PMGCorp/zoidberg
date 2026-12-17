@@ -345,8 +345,12 @@ else to approve and for "apply" to carry out, and nothing else.`
 			if err != nil {
 				return err
 			}
-			if err := approvalRefusal(cmd, g, p); err != nil {
+			tgt, err := approvalRefusal(cmd, g, p)
+			if err != nil {
 				return err
+			}
+			if tgt.byIdentity() != nil {
+				return approveByIdentity(cmd, g, p, tgt, args[0])
 			}
 			me := operator()
 			switch word, text := p.status(now()); {
@@ -497,24 +501,24 @@ func preflight(cmd *cobra.Command, p *planFile, steps []engine.Step, opts engine
 // approvalRefusal stops someone the plan's target doesn't let approve its
 // plans (rules.approve), and records who tried in the audit log of the plan's
 // action, in the directory of its target.
-func approvalRefusal(cmd *cobra.Command, g *globals, p *planFile) error {
+func approvalRefusal(cmd *cobra.Command, g *globals, p *planFile) (*target, error) {
 	if p.Target == "" {
-		return nil
+		return nil, nil
 	}
 	cfg, err := loadConfig(g)
 	if err != nil {
-		return withCode(ExitUsage, err)
+		return nil, withCode(ExitUsage, err)
 	}
 	tgt, err := cfg.lookup(cmd.Context(), p.Target)
 	if err != nil {
-		return withCode(ExitUsage, err)
+		return nil, withCode(ExitUsage, err)
 	}
-	if tgt == nil || tgt.Rules == nil {
-		return nil
+	if tgt == nil || tgt.Rules == nil || tgt.byIdentity() != nil {
+		return tgt, nil // by identity, approveByIdentity decides
 	}
 	why := g.whoAmI().approve(tgt)
 	if why == "" {
-		return nil
+		return tgt, nil
 	}
 	if st, err := g.openStore(cmd.Context()); err == nil {
 		recordRefusal(cmd.Context(), st.Dir(actionKey(strings.Fields(p.Action), tgt, nil)), auditLine{
@@ -522,5 +526,5 @@ func approvalRefusal(cmd *cobra.Command, g *globals, p *planFile) error {
 			Error: fmt.Sprintf("%s tried to approve plan %s of %s: %s", operator(), p.id(), p.Action, why),
 		}, cmd.ErrOrStderr())
 	}
-	return withCode(ExitNotAllowed, errors.New(why+refusalNotes(tgt, "approve")))
+	return nil, withCode(ExitNotAllowed, errors.New(why+refusalNotes(tgt, "approve")))
 }

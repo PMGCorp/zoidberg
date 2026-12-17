@@ -41,7 +41,10 @@ type gateIn struct {
 	path []string
 	act  Action
 	// apply is the approved plan the run carries out, if it does.
-	apply         *planFile
+	apply *planFile
+	// approvals is who made and approved the plan under their own names, for a
+	// target decided by identity.
+	approvals     *planApprovals
 	dryRun        bool
 	outsideWindow bool
 	// given is the --reason the person gave; reason is what the run has, which
@@ -76,6 +79,11 @@ func runStops(in gateIn) (stops []stop, outside bool, err error) {
 	if !in.dryRun {
 		stops = append(stops, policyStops(in.policy, t)...)
 	}
+	if !in.dryRun && in.apply != nil && t.byIdentity() != nil {
+		if s := approvalStop(in.apply, in.approvals, t); s != nil {
+			stops = append(stops, *s)
+		}
+	}
 	if !in.dryRun && t != nil && t.Rules != nil {
 		if why := in.me.run(t, action); why != "" {
 			stops = append(stops, stop{ExitNotAllowed, "run", why, true})
@@ -87,7 +95,7 @@ func runStops(in gateIn) (stops []stop, outside bool, err error) {
 				}
 			}
 		}
-		if in.apply != nil && in.apply.Approved != nil {
+		if in.apply != nil && in.apply.Approved != nil && t.byIdentity() == nil {
 			if why := in.me.approvedBy(t, in.apply.Approved.By); why != "" {
 				stops = append(stops, stop{ExitNotAllowed, "approve", why, true})
 			}

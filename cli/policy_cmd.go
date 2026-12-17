@@ -143,6 +143,7 @@ one JSON object per difference.`,
 	}
 	diff.Flags().StringVar(&output, "output", "text", "text, or json for one JSON object per difference")
 
+	var check bool
 	identity := &cobra.Command{
 		Use:   "identity",
 		Short: "Print who AWS says your credentials are, for whoever writes the policy",
@@ -155,7 +156,12 @@ state's store uses, and the policy's sts_endpoint when it names one.
 
 It works whether or not the policy asks for identity yet, so whoever keeps the
 policy can see what a run would record before turning it on. It exits 1 when AWS
-can't say.`,
+can't say.
+
+With --check it also tries what the bucket policy for answers must stop: writing
+and deleting an object under another principal's name in the team's store. Both
+must be denied. If either goes through, it removes what it wrote, says so, and
+exits 1: answers kept under a name would then be no proof of who wrote them.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if SharedPolicy == nil {
@@ -177,9 +183,13 @@ can't say.`,
 			}
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "identity  %s\nuserid    %s\naccount   %s\n", printable.Line(id.ARN), printable.Line(id.UserID), printable.Line(id.Account))
-			return nil
+			if !check {
+				return nil
+			}
+			return checkAnswerKeys(cmd, g, id.UserID, out)
 		},
 	}
+	identity.Flags().BoolVar(&check, "check", false, "also check that the store refuses a write and a delete under another principal's name")
 	pol.AddCommand(export, diff, identity)
 	return pol
 }

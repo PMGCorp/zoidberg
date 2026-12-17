@@ -23,7 +23,7 @@ the name of one of the tool's systems.
 | `rot` | Say which processes may have rotted, from their history: [Which processes may have rotted](../guides/run-history.md#which-processes-may-have-rotted). Exits 2 when the report can't be made: a bad flag, a store that can't be opened, a targets file that is wrong. |
 | `policy` | Move the targets file's rules to a shared policy, and see how they differ. |
 | `policy diff` | Say where the targets file's guard differs from the shared policy: [Moving to a shared policy](../guides/teams.md#moving-to-a-shared-policy). |
-| `policy identity` | Print who AWS says the credentials of the team's store are (name, `userid`, account), for whoever writes the policy: [Recording who ran it](../guides/teams.md#recording-who-ran-it). |
+| `policy identity` | Print who AWS says the credentials of the team's store are (name, `userid`, account), for whoever writes the policy: [Recording who ran it](../guides/teams.md#recording-who-ran-it). `--check` also tries a write and a delete under another principal's key and expects both refused: [Checking the bucket](../guides/teams.md#deciding-by-who-aws-says-it-is). |
 | `policy export` | Print the shared policy that this targets file means, for whoever keeps the policy to upload: [Moving to a shared policy](../guides/teams.md#moving-to-a-shared-policy). |
 | `rules` | Ask what the targets' rules allow. |
 | `rules explain` | Say who may run an action on a target, and which rule stops whom, before anyone tries: [Asking before you try](../guides/teams.md#asking-before-you-try). |
@@ -115,6 +115,7 @@ Every action takes these, besides its own parameters. A parameter can't have one
 | `rot --older-than` | A process whose last successful run ended longer ago than this is listed: a [length of time](#lengths-of-time) such as `30d`, `2w` or `12h`. `30d` when left out. |
 | `rot --output` | `text`, or `json` for one JSON object per process and a summary. |
 | `policy diff --output` | `text`, or `json` for one JSON object per difference. |
+| `policy identity --check` | Also try a write and a delete under another principal's key in the team's store, and expect both refused; if either goes through, remove what was written, say so and exit 1. |
 | `policy export --closed` | Write `"closed": true`, so a run against a target the policy doesn't list is refused. |
 | `rules explain --exit-code` | For one action on one target, exit with the code a run would give at its first stop (9, 8, 7 or 2); for more, 9 when any is stopped, then 6 when any can't be told. 0 when it answers, without this flag. |
 | `rules explain --groups` | With `--user`: the groups that user is in, as `a,b`, for a user the machine doesn't know. |
