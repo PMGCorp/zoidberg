@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -55,7 +54,10 @@ func (w *world) fake(argv []string) ([]byte, []byte, error) {
 	defer w.mu.Unlock()
 	w.calls = append(w.calls, argv)
 	ok := func(s string) ([]byte, []byte, error) { return []byte(s + "\n"), nil, nil }
-	fail := func(msg string) ([]byte, []byte, error) { return nil, []byte(msg), errors.New("exit status 1") }
+	// What the real executor returns: an *ExitError that holds the stderr.
+	fail := func(msg string) ([]byte, []byte, error) {
+		return nil, []byte(msg), &shell.ExitError{Argv: argv, Code: 1, Stderr: []byte(msg)}
+	}
 	switch argv[0] {
 	case "kubectl": // kubectl --context C --namespace N ...
 		if w.unreachable {

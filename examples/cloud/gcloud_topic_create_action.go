@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/PMGCorp/zoidberg/cli"
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 // zoidberg:action gcloud topic create
@@ -30,24 +30,18 @@ func gcloudTopicCreate() cli.Action {
 			// gcloud config happens to name.
 			g := cloudCLI{exec: run(), bin: "gcloud", where: []string{"--project", v["project"]}}
 			project, topic := v["project"], v["topic"]
+			full := "projects/" + project + "/topics/" + topic
 			return []engine.Step{
-				&cloudStep{
-					name: "topic",
-					doc: "check: gcloud pubsub topics list finds projects/" + project + "/topics/" + topic + "\n" +
-						"apply: gcloud pubsub topics create " + topic,
-					check: func(ctx context.Context) (bool, error) {
-						// A list with a filter answers an empty string for "not there",
-						// so a failure (no permission, no network) stays an error.
-						// describe would fail the same way for both, and the check
-						// would have to read the words of the error to tell them apart.
-						full := "projects/" + project + "/topics/" + topic
-						got, err := g.out(ctx, "pubsub", "topics", "list", "--filter=name="+full, "--format=value(name)")
-						return slices.Contains(strings.Split(got, "\n"), full), err
-					},
-					apply: func(ctx context.Context) error {
-						_, err := g.out(ctx, "pubsub", "topics", "create", topic, "--quiet")
-						return err
-					},
+				&shell.Step{
+					StepName: "topic",
+					// A list with a filter prints nothing for "not there", so a
+					// failure (no permission, no network) is not read as absent.
+					// describe would fail the same way for both, and the check
+					// would have to read the words of the error to tell them apart.
+					CheckArgv: g.argv("pubsub", "topics", "list", "--filter=name="+full, "--format=value(name)"),
+					DoneWhen:  func(out string) bool { return slices.Contains(strings.Split(out, "\n"), full) },
+					ApplyArgv: g.argv("pubsub", "topics", "create", topic, "--quiet"),
+					Exec:      g.exec,
 				},
 			}, nil
 		},

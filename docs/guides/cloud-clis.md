@@ -31,9 +31,20 @@ So a check reads the state the change is for, and compares it with what you want
   an *answer* (`--ignore-not-found` prints nothing; a `list --filter` prints nothing), and
   anything the CLI fails with fails the step.
 
-The last two are one small helper. `shell.Step` is the quick way to run a command, but its check
-reads any non-zero exit as "not done", so these steps are Go functions over the same
-[executor](executors.md) and a test replaces the executor with a fake:
+`shell.Step` says that in two fields. Left alone, its check reads any non-zero exit as "not
+done", which is right for `test -f file` and wrong for a CLI that may be unable to reach its
+API. Set either field and the check is strict: an exit that isn't listed in `NotDoneExit`, and a
+command killed by a signal, fails the step with what the command printed on stderr, and no apply
+runs, in a run, a dry run and a plan alike.
+
+- `DoneWhen func(stdout string) bool` reads what a check that exited 0 printed (with the
+  whitespace at its ends taken off): the step is done only if it returns true. This is for the usual
+  case, a CLI that says "not there" by printing nothing, or `None`.
+- `NotDoneExit []int` lists the exit codes that mean "not done", for a CLI that does say it by an
+  exit code: `aws s3api head-bucket` exits 254 for a bucket that isn't there, and `psql` has its own.
+
+A check that needs more than one command is the fallback: a step of Go functions over the same
+[executor](executors.md), with this small helper (a test replaces the executor with a fake):
 
 ```go
 // cloudCLI runs one CLI against one place. where holds the flags that name that
@@ -43,6 +54,11 @@ type cloudCLI struct {
 	exec  shell.Executor
 	bin   string
 	where []string
+}
+
+// argv is the command line for args: the CLI, the flags that name the place, then args.
+func (c cloudCLI) argv(args ...string) []string {
+	return append([]string{c.bin}, append(slices.Clone(c.where), args...)...)
 }
 
 // out runs the CLI with args and returns what it prints. A command that fails,
@@ -65,7 +81,9 @@ func (c cloudCLI) out(ctx context.Context, args ...string) (string, error) {
 ## kubectl: a Deployment
 
 The step makes the Deployment run an image. Its check reads the image the Deployment has; its
-apply creates the Deployment, or changes the image of the one that is there:
+apply creates the Deployment, or changes the image of the one that is there. Its apply is two
+commands (is there one? then create or set the image), which a `shell.Step`'s one `ApplyArgv` can't
+be, so this one is a step of functions:
 
 ```go
 &cloudStep{
@@ -141,21 +159,16 @@ done. A bucket that doesn't exist, or a profile that may not read it, is an erro
 fails; this step turns versioning on and doesn't create buckets.
 
 ```go
-engine.Limit(&cloudStep{
-	name: "versioning",
-	doc: "check: aws s3api get-bucket-versioning prints Enabled for " + bucket + "\n" +
-		"apply: aws s3api put-bucket-versioning --versioning-configuration Status=Enabled\n" +
-		"a bucket that doesn't exist fails the run: this step turns on versioning, it doesn't create buckets",
-	check: func(ctx context.Context) (bool, error) {
-		// --query with --output text prints just the one word. A bucket
-		// that never had versioning has no Status: text output prints None.
-		got, err := a.out(ctx, "s3api", "get-bucket-versioning", "--bucket", bucket, "--query", "Status", "--output", "text")
-		return got == "Enabled", err
-	},
-	apply: func(ctx context.Context) error {
-		_, err := a.out(ctx, "s3api", "put-bucket-versioning", "--bucket", bucket, "--versioning-configuration", "Status=Enabled")
-		return err
-	},
+engine.Limit(&shell.Step{
+	StepName: "versioning",
+	// --query with --output text prints just the one word. A bucket
+	// that never had versioning has no Status: text output prints None.
+	CheckArgv: a.argv("s3api", "get-bucket-versioning", "--bucket", bucket, "--query", "Status", "--output", "text"),
+	// Only what the command prints says "not done"; an exit status
+	// (an expired login, a bucket that isn't there) stops the run.
+	DoneWhen:  func(out string) bool { return out == "Enabled" },
+	ApplyArgv: a.argv("s3api", "put-bucket-versioning", "--bucket", bucket, "--versioning-configuration", "Status=Enabled"),
+	Exec:      a.exec,
 	// A change can take a moment to show in a read: the engine checks
 	// again after the apply, and a check that says "not yet" is tried
 	// again after a wait.
@@ -169,23 +182,16 @@ read, and only the words of its message tell them apart. A `list` with a `--filt
 nothing for "not there" and fails for anything else:
 
 ```go
-&cloudStep{
-	name: "topic",
-	doc: "check: gcloud pubsub topics list finds projects/" + project + "/topics/" + topic + "\n" +
-		"apply: gcloud pubsub topics create " + topic,
-	check: func(ctx context.Context) (bool, error) {
-		// A list with a filter answers an empty string for "not there",
-		// so a failure (no permission, no network) stays an error.
-		// describe would fail the same way for both, and the check
-		// would have to read the words of the error to tell them apart.
-		full := "projects/" + project + "/topics/" + topic
-		got, err := g.out(ctx, "pubsub", "topics", "list", "--filter=name="+full, "--format=value(name)")
-		return slices.Contains(strings.Split(got, "\n"), full), err
-	},
-	apply: func(ctx context.Context) error {
-		_, err := g.out(ctx, "pubsub", "topics", "create", topic, "--quiet")
-		return err
-	},
+&shell.Step{
+	StepName: "topic",
+	// A list with a filter prints nothing for "not there", so a
+	// failure (no permission, no network) is not read as absent.
+	// describe would fail the same way for both, and the check
+	// would have to read the words of the error to tell them apart.
+	CheckArgv: g.argv("pubsub", "topics", "list", "--filter=name="+full, "--format=value(name)"),
+	DoneWhen:  func(out string) bool { return slices.Contains(strings.Split(out, "\n"), full) },
+	ApplyArgv: g.argv("pubsub", "topics", "create", topic, "--quiet"),
+	Exec:      g.exec,
 },
 ```
 

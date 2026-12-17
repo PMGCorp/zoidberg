@@ -1,13 +1,13 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"regexp"
 	"time"
 
 	"github.com/PMGCorp/zoidberg/cli"
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/shell"
 )
 
 // zoidberg:action aws bucket version
@@ -35,21 +35,16 @@ func awsBucketVersion() cli.Action {
 			a := cloudCLI{exec: run(), bin: "aws", where: []string{"--profile", v["profile"], "--region", v["region"]}}
 			bucket := v["bucket"]
 			return []engine.Step{
-				engine.Limit(&cloudStep{
-					name: "versioning",
-					doc: "check: aws s3api get-bucket-versioning prints Enabled for " + bucket + "\n" +
-						"apply: aws s3api put-bucket-versioning --versioning-configuration Status=Enabled\n" +
-						"a bucket that doesn't exist fails the run: this step turns on versioning, it doesn't create buckets",
-					check: func(ctx context.Context) (bool, error) {
-						// --query with --output text prints just the one word. A bucket
-						// that never had versioning has no Status: text output prints None.
-						got, err := a.out(ctx, "s3api", "get-bucket-versioning", "--bucket", bucket, "--query", "Status", "--output", "text")
-						return got == "Enabled", err
-					},
-					apply: func(ctx context.Context) error {
-						_, err := a.out(ctx, "s3api", "put-bucket-versioning", "--bucket", bucket, "--versioning-configuration", "Status=Enabled")
-						return err
-					},
+				engine.Limit(&shell.Step{
+					StepName: "versioning",
+					// --query with --output text prints just the one word. A bucket
+					// that never had versioning has no Status: text output prints None.
+					CheckArgv: a.argv("s3api", "get-bucket-versioning", "--bucket", bucket, "--query", "Status", "--output", "text"),
+					// Only what the command prints says "not done"; an exit status
+					// (an expired login, a bucket that isn't there) stops the run.
+					DoneWhen:  func(out string) bool { return out == "Enabled" },
+					ApplyArgv: a.argv("s3api", "put-bucket-versioning", "--bucket", bucket, "--versioning-configuration", "Status=Enabled"),
+					Exec:      a.exec,
 					// A change can take a moment to show in a read: the engine checks
 					// again after the apply, and a check that says "not yet" is tried
 					// again after a wait.
