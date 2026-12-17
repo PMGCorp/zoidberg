@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"encoding/json/v2"
+
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -143,5 +145,107 @@ func TestConfirmLineHasTheIdentity(t *testing.T) {
 	}
 	if line.UserID != "AROADBA:alice" || line.Account != "123456789012" || !strings.Contains(line.Identity, "assumed-role/") {
 		t.Errorf("the confirm line has no identity: %+v", line)
+	}
+}
+
+// A step that has been answered while the run was stopped is answered: a second
+// confirm of the same ask is refused, and nothing more is kept.
+func TestASecondConfirmOfTheSameAskIsRefused(t *testing.T) {
+	w := newIDWorld(t)
+	asID(w, "carol", "AROAOPS:carol")
+	_, _, err := w.exec("", append(promoteArgs[:len(promoteArgs):len(promoteArgs)], "--confirm-wait", "0")...)
+	if ExitCode(err) != ExitNeedsPerson {
+		t.Fatalf("the run: exit %d, %v", ExitCode(err), err)
+	}
+	run := w.awaiting("promote")
+	asID(w, "bob", "AROADBB:bob")
+	if _, errOut, err := w.exec("", "runs", "confirm", run, "promote", "--yes"); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	asID(w, "eve", "AROADBA:eve")
+	_, _, err = w.exec("", "runs", "confirm", run, "promote", "--yes")
+	if ExitCode(err) != ExitUsage || !strings.Contains(err.Error(), "was answered already") {
+		t.Errorf("a second confirm: exit %d, %v", ExitCode(err), err)
+	}
+	if got := answerFiles(t, w.state); len(got) != 1 {
+		t.Errorf("answers %v, want only the first", got)
+	}
+}
+
+// A runner whom the rule allows to answer is asked, as without the rule: the
+// step is not handed to anyone, and no answer is waited for.
+func TestARunnerTheRuleAllowsIsAskedAndNotHandedOff(t *testing.T) {
+	dir := useSharedPolicy(t, `{"identity": "sts",
+	 "principals": {"dba": ["AROADBA:*"]},
+	 "targets": {"prod": {"rules": {"run": [{"groups": ["dba"]}],
+	   "confirm": [{"actions": ["s r"], "steps": ["promote"], "groups": ["dba"]}]}}}}`)
+	w := sharedWorld(t, dir, `{"targets": {"prod": {"settings": {}}}}`)
+	asID(w, "carol", "AROADBA:carol")
+	_, _, _ = w.exec("", "--target", "prod", "s", "r", "promote", "--confirm-wait", "0")
+	for _, l := range w.lines() {
+		if l.Result == "awaiting" {
+			t.Errorf("the step was handed off to someone else: %+v", l)
+		}
+	}
+	if got := answerFiles(t, w.state); len(got) != 0 {
+		t.Errorf("answers %v", got)
+	}
+}
+
+// "other" is not satisfied when the run doesn't say who runs it: nobody can be
+// told apart from them.
+func TestOtherNeedsToKnowTheRunner(t *testing.T) {
+	pr := &principals{groups: map[string][]string{"dba": {"AROADBA:*"}}}
+	tgt := &target{name: "prod"}
+	rule := confirmRule{Groups: []string{"dba"}, Other: true}
+	if why := rule.refusesID(tgt, pr, "AROADBA:bob", ""); !strings.Contains(why, "doesn't say who runs it") {
+		t.Errorf("an unknown runner: %q", why)
+	}
+	if why := rule.refusesID(tgt, pr, "AROADBA:bob", "AROADBA:bob2"); !strings.Contains(why, "person running it") {
+		t.Errorf("the runner's own role: %q", why)
+	}
+	if why := rule.refusesID(tgt, pr, "AROADBA:bob", "AROAOPS:carol"); why != "" {
+		t.Errorf("someone else: %q", why)
+	}
+}
+
+// A run waiting in the history of a build that didn't ask by identity has no ask
+// to answer under: confirm says so and writes nothing.
+func TestAnAwaitingLineWithoutAnAskIsNotAnswered(t *testing.T) {
+	w := newIDWorld(t)
+	asID(w, "carol", "AROAOPS:carol")
+	_, _, err := w.exec("", append(promoteArgs[:len(promoteArgs):len(promoteArgs)], "--confirm-wait", "0")...)
+	if ExitCode(err) != ExitNeedsPerson {
+		t.Fatalf("the run: exit %d, %v", ExitCode(err), err)
+	}
+	run := w.awaiting("promote")
+	_ = filepath.WalkDir(w.state, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "audit.jsonl" {
+			return nil
+		}
+		data, _ := os.ReadFile(path)
+		var out strings.Builder
+		for line := range strings.Lines(string(data)) {
+			var m map[string]any
+			if json.Unmarshal([]byte(line), &m) != nil {
+				t.Fatalf("a line of the audit log: %q", line)
+			}
+			delete(m, "ask")
+			b, _ := json.Marshal(m)
+			out.Write(b)
+			out.WriteByte('\n')
+		}
+		if err := os.WriteFile(path, []byte(out.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	})
+	asID(w, "bob", "AROADBB:bob")
+	_, _, err = w.exec("", "runs", "confirm", run, "promote", "--yes")
+	if ExitCode(err) != ExitUsage || !strings.Contains(err.Error(), "didn't ask by identity") {
+		t.Errorf("exit %d, %v", ExitCode(err), err)
+	}
+	if got := answerFiles(t, w.state); len(got) != 0 {
+		t.Errorf("answers %v", got)
 	}
 }
