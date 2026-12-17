@@ -68,7 +68,7 @@ An S3 bucket
 
 #### aws bucket version
 
-Turn on versioning of an S3 bucket that exists
+Turn on versioning of an S3 bucket that exists (a bucket that is not there fails the run: it is not created)
 
 Drawn from the steps as built for the command below.
 

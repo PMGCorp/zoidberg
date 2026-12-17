@@ -219,9 +219,9 @@ func TestStepStrictCheck(t *testing.T) {
 		{"unset: any exit is not done", Step{}, "", exit(1, "expired token"), false, ""},
 		{"unset: a signal is not done", Step{}, "", killed, false, ""},
 		{"unset: exit 0 is done", Step{}, "", nil, true, ""},
-		{"listed exit is not done", Step{NotDoneExit: []int{254}}, "", exit(254, "Not Found"), false, ""},
-		{"exit 0 is done", Step{NotDoneExit: []int{254}}, "", nil, true, ""},
-		{"an exit not listed fails with its stderr", Step{NotDoneExit: []int{254}}, "", exit(1, "expired token"), false, "expired token"},
+		{"listed exit is not done", Step{NotDoneExit: []int{3}}, "", exit(3, "Not Found"), false, ""},
+		{"exit 0 is done", Step{NotDoneExit: []int{3}}, "", nil, true, ""},
+		{"an exit not listed fails with its stderr", Step{NotDoneExit: []int{3}}, "", exit(1, "expired token"), false, "expired token"},
 		{"a signal is not a listed exit", Step{NotDoneExit: []int{-1}}, "", killed, false, "killed"},
 		{"DoneWhen: empty output is not done", Step{DoneWhen: func(out string) bool { return out == "app:1" }}, "\n", nil, false, ""},
 		{"DoneWhen: the wanted output is done, trimmed", Step{DoneWhen: func(out string) bool { return out == "app:1" }}, "app:1\n", nil, true, ""},
@@ -250,7 +250,7 @@ func TestStrictCheckErrorHasNoSecrets(t *testing.T) {
 		return nil, nil, &ExitError{Argv: argv, Code: 1, Stderr: []byte("denied for " + hunter)}
 	}}
 	st := secretStep(f)
-	st.NotDoneExit = []int{254}
+	st.NotDoneExit = []int{3}
 	_, err := st.Check(t.Context(), &engine.Env{})
 	if err == nil || strings.Contains(err.Error(), hunter) || !strings.Contains(err.Error(), "denied for") {
 		t.Errorf("error: %v", err)
@@ -262,8 +262,11 @@ func TestStepDocSaysHowACheckReads(t *testing.T) {
 	if plain != "check: c\napply: a" {
 		t.Errorf("a step with neither field has a new Doc: %q", plain)
 	}
-	if d := (&Step{StepName: "s", CheckArgv: []string{"c"}, ApplyArgv: []string{"a"}, NotDoneExit: []int{3, 254}}).Doc(); !strings.Contains(d, "not done: exit 3, 254; any other failure stops the run") {
+	if d := (&Step{StepName: "s", CheckArgv: []string{"c"}, ApplyArgv: []string{"a"}, NotDoneExit: []int{1, 3}}).Doc(); !strings.Contains(d, "not done: exit 1, 3; any other failure stops the run") {
 		t.Errorf("Doc = %q", d)
+	}
+	if d := (&Step{StepName: "s", CheckArgv: []string{"c"}, ApplyArgv: []string{"a"}, NotDoneExit: []int{3}, DoneWhen: func(string) bool { return true }}).Doc(); !strings.Contains(d, "exit 3; any other failure stops the run; done when its output says so") {
+		t.Errorf("Doc with both fields = %q", d)
 	}
 }
 
@@ -275,7 +278,7 @@ func TestStrictCheckStopsTheRunBeforeTheApply(t *testing.T) {
 			fake := &Fake{Func: func(argv []string) ([]byte, []byte, error) {
 				return nil, nil, &ExitError{Argv: argv, Code: 1, Stderr: []byte("ExpiredToken: the security token is expired")}
 			}}
-			step := &Step{StepName: "bucket", CheckArgv: []string{"aws", "head"}, ApplyArgv: []string{"aws", "create"}, NotDoneExit: []int{254}, Exec: fake}
+			step := &Step{StepName: "bucket", CheckArgv: []string{"aws", "head"}, ApplyArgv: []string{"aws", "create"}, NotDoneExit: []int{3}, Exec: fake}
 			r := &engine.Runner{Steps: []engine.Step{step}}
 			var out bytes.Buffer
 			err := r.Run(t.Context(), &engine.Env{Out: &out, DryRun: dry})
@@ -306,11 +309,11 @@ func TestStrictCheckStillApplies(t *testing.T) {
 			return nil, nil, nil
 		}
 		if !made {
-			return nil, nil, &ExitError{Argv: argv, Code: 254, Stderr: []byte("Not Found")}
+			return nil, nil, &ExitError{Argv: argv, Code: 3, Stderr: []byte("Not Found")}
 		}
 		return nil, nil, nil
 	}}
-	step := &Step{StepName: "bucket", CheckArgv: []string{"aws", "head"}, ApplyArgv: []string{"aws", "create"}, NotDoneExit: []int{254}, Exec: fake}
+	step := &Step{StepName: "bucket", CheckArgv: []string{"aws", "head"}, ApplyArgv: []string{"aws", "create"}, NotDoneExit: []int{3}, Exec: fake}
 	if err := (&engine.Runner{Steps: []engine.Step{step}}).Run(t.Context(), &engine.Env{Out: &bytes.Buffer{}}); err != nil || !made {
 		t.Fatalf("Run = %v, applied %v", err, made)
 	}
