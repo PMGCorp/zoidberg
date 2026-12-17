@@ -42,10 +42,11 @@ runs, in a run, a dry run and a plan alike.
   case, a CLI that says "not there" by printing nothing, or `None`.
 - `NotDoneExit []int` lists the exit codes that mean "not done", for a command that uses a code for
   that and nothing else: `grep -q` exits 1 for no match (and 2 for an error), `systemctl is-active`
-  exits 3 for inactive, `diff` exits 1 for "differs" (and 2 for trouble). **The cloud CLIs don't:**
+  exits 3 for inactive, `diff` exits 1 for "differs" (and 2 for trouble). **These don't:**
   `aws` exits 254 for every error its service returns, a missing bucket, a missing permission and an
-  expired login alike (253 is missing configuration), and `kubectl` and `psql` exit 1 for every
-  failure, and `psql` exits 0 for a query that finds nothing. Listing such a code reads a failure as
+  expired login alike (253 is missing configuration), `kubectl` exits 1 for every failure, and `psql`
+  exits 1, 2 or 3 for a failure (its own error, a lost connection, a script error) and 0 for a query
+  that finds nothing. Listing such a code reads a failure as
   "not done", and the apply runs. For them, read a command that prints the answer (a `list` with a
   `--query` or `--filter`, `psql -Atc "select ..."`) and use `DoneWhen`.
 

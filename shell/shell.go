@@ -199,8 +199,9 @@ type Step struct {
 	// NotDoneExit lists the exit codes of CheckArgv that mean "not done", and nothing else:
 	// 1 for grep -q (no match; 2 is an error) or 3 for systemctl is-active (inactive). Only
 	// list a code the command uses for that alone. aws exits 254 for every error its service
-	// returns (not found, no permission, an expired login), kubectl and psql 1 for every
-	// failure: for those, print the answer and read it with DoneWhen. When it or DoneWhen is set, the
+	// returns (not found, no permission, an expired login) and kubectl 1 for every failure;
+	// psql has no code for "nothing found" (a query that finds nothing exits 0, a failure is 1, 2
+	// or 3): for those, print the answer and read it with DoneWhen. When it or DoneWhen is set, the
 	// check is strict: any other non-zero exit, and a command ended by a signal, fails the
 	// step with what the command said (its stderr), and no apply runs, in a run, a dry run
 	// and a plan alike. Empty with DoneWhen nil, a non-zero exit is "not done", as it always
