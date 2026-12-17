@@ -369,7 +369,11 @@ func projectTool(dir string) (string, error) {
 	return string(m[1]), nil
 }
 
-var goModGitHubRE = regexp.MustCompile(`github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+`)
+// goModGitHubRE is the repository at the start of a require line's module
+// path: not one inside the path of another host, such as
+// gitlab.com/org/github.com/x/y, and with a major-version or package suffix
+// (/v2) left off.
+var goModGitHubRE = regexp.MustCompile(`^github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+`)
 
 // requiredFromGitHub is the GitHub repositories that go.mod requires, as
 // written there: the require lines only, not comments or other directives.
@@ -393,7 +397,9 @@ func requiredFromGitHub(gomod string) []string {
 			}
 			line = rest
 		}
-		used = append(used, goModGitHubRE.FindAllString(line, -1)...)
+		if repo := goModGitHubRE.FindString(line); repo != "" {
+			used = append(used, repo)
+		}
 	}
 	return used
 }
