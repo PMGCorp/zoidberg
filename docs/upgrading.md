@@ -17,6 +17,10 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+**New, nothing to change:** `shell.Step` has two fields that make its check able to say "couldn't tell": `NotDoneExit` (the exit codes of the check that mean "not done") and `DoneWhen` (reads what a check that exited 0 printed). With either set, any other non-zero exit, or a command killed by a signal, fails the step with the command's stderr before any apply runs, in a run, a dry run and a plan. A step that sets neither is unchanged: a non-zero exit is still "not done". See [cloud CLIs](guides/cloud-clis.md).
+
 ## v0.23.0
 
 **New, nothing to change:** a target can set `min_build`, and a run by an older build, one with no version or one made with local changes is refused on it with the new exit code 13 (`old-build`). A target without it is unchanged. A script that treats an unknown exit code as a failure needs nothing; one that lists codes can add 13. See [keeping builds up to date](guides/teams.md#keeping-builds-up-to-date).
