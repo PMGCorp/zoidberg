@@ -26,6 +26,10 @@ func archiveStep(dir, file string) *shell.Step {
 ```
 
 - A check command that can't start (not found, for example) is an error, not "not done".
+- A non-zero exit of a check is "not done", unless the step sets `NotDoneExit` (the exit codes that
+  mean it) or `DoneWhen` (reads what the check printed): then any other failure stops the run with what
+  the command said, before the apply. For a CLI that can fail for a reason other than "not there", see
+  [Kubernetes, AWS and Google Cloud](cloud-clis.md).
 - Only the first 1 MiB of each of a command's stdout and stderr is kept.
 - A command can start a service and leave it running, but redirect the service's output, for
   example to a log file: its pipes close when the step ends, and a process that writes to a

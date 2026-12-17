@@ -101,9 +101,8 @@ Steps, as built for the command above:
 1. `versioning` (tried up to 4 times, 2s apart, doubling)
 
    ```
-   check: aws s3api get-bucket-versioning prints Enabled for <bucket>
-   apply: aws s3api put-bucket-versioning --versioning-configuration Status=Enabled
-   a bucket that doesn't exist fails the run: this step turns on versioning, it doesn't create buckets
+   check: aws --profile '<profile>' --region '<region>' s3api get-bucket-versioning --bucket '<bucket>' --query Status --output text (done when its output says so; a failure stops the run)
+   apply: aws --profile '<profile>' --region '<region>' s3api put-bucket-versioning --bucket '<bucket>' --versioning-configuration Status=Enabled
    ```
 
 ## gcloud
@@ -150,8 +149,8 @@ Steps, as built for the command above:
 1. `topic`
 
    ```
-   check: gcloud pubsub topics list finds projects/<project>/topics/<topic>
-   apply: gcloud pubsub topics create <topic>
+   check: gcloud --project '<project>' pubsub topics list '--filter=name=projects/<project>/topics/<topic>' '--format=value(name)' (done when its output says so; a failure stops the run)
+   apply: gcloud --project '<project>' pubsub topics create '<topic>' --quiet
    ```
 
 ## kube

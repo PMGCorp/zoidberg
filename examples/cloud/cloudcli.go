@@ -26,6 +26,11 @@ type cloudCLI struct {
 	where []string
 }
 
+// argv is the command line for args: the CLI, the flags that name the place, then args.
+func (c cloudCLI) argv(args ...string) []string {
+	return append([]string{c.bin}, append(slices.Clone(c.where), args...)...)
+}
+
 // out runs the CLI with args and returns what it prints. A command that fails,
 // for any reason, is an error and never "not done": a check that read an
 // unreachable cluster as "the Deployment is missing" would create it again.
