@@ -180,3 +180,27 @@ func TestTheNewestAcceptedAnswerWinsAndAnotherVersionIsIgnored(t *testing.T) {
 		t.Errorf("another version isn't said:\n%s", a.out.String())
 	}
 }
+
+// Of two answers by people the run accepts, the newer one decides, whichever
+// way: a decline given after a confirm is the answer.
+func TestANewerDeclineBeatsAnOlderConfirm(t *testing.T) {
+	a := newAnswersRun(t)
+	if err := a.run(t.Context()); !Awaited(err) {
+		t.Fatal(err)
+	}
+	run, ask := <-a.runID, a.ask()
+	a.put("AROAX:erin", run, ask, Answer{Result: Confirmed})
+	a.put("AROAX:dana", run, ask, Answer{Result: Refused, Error: "no"})
+	older := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(a.base, "answers", AnswerName("AROAX:erin", run, "promote", ask)), older, older); err != nil {
+		t.Fatal(err)
+	}
+	a.r.Resume = true
+	err := a.run(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "declined by AROAX:dana") {
+		t.Fatalf("err = %v\n%s", err, a.out.String())
+	}
+	if a.after.applies != 0 {
+		t.Errorf("the step after it ran %d times", a.after.applies)
+	}
+}
