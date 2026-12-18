@@ -1663,3 +1663,20 @@ func TestScriptACallOnTheDefinitionsLineIsAStepNotState(t *testing.T) {
 		t.Errorf("redirect: steps %v prelude %v", scriptNames(d), d.Prelude)
 	}
 }
+
+// A here-document body or a comment that holds what looks like a nested definition is text, not code: the script is
+// valid and imports. A real nested definition next to them is still refused.
+func TestScriptADefinitionInAHereDocumentOrCommentIsText(t *testing.T) {
+	for name, text := range map[string]string{
+		"heredoc, append":  "#!/bin/bash\ncat <<'EOF' >> res.txt\nouter() { inner() { echo i; }; inner; }\nEOF\necho end\n",
+		"heredoc, if":      "#!/bin/bash\ncat <<'EOF'\nif true; then f() { echo f; }; fi\nEOF\n",
+		"heredoc, example": "#!/bin/bash\ncat <<EOT\nexample: a; bar() { echo hi; }\nEOT\n",
+		"comment":          "#!/bin/bash\necho ok >> res.txt # do this; baz() { later\necho end\n",
+	} {
+		if d, err := parseScript("deploy.sh", []byte(text)); err != nil || len(d.Steps) == 0 {
+			t.Errorf("%s: %v for:\n%s", name, err, text)
+		}
+	}
+	refused(t, "#!/bin/bash\ncat <<'EOF' && f() { echo f; }\ntext\nEOF\nf\n", "a function defined inside another command")
+	refused(t, "#!/bin/bash\necho a; f() { echo f; } # a note\nf\n", "a function defined inside another command")
+}

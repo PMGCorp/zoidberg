@@ -503,7 +503,7 @@ func hasSubstitution(text string) bool {
 
 // classify says what a complete command is: state for the commands after it
 // (prelude), or a step. It refuses what can't be carried.
-func classify(text string, words []string, line int) (prelude bool, err error) {
+func classify(text string, words []string, bodies []int, line int) (prelude bool, err error) {
 	t := strings.TrimSpace(text)
 	first := strings.Fields(t)
 	if len(first) == 0 {
@@ -528,7 +528,7 @@ func classify(text string, words []string, line int) (prelude bool, err error) {
 	if name, _, _, ok := selfDefault(t); ok && w == ":" && name != "" {
 		return true, nil // : "${X:=default}", on its own, sets a default and does nothing else
 	}
-	if !funcRE.MatchString(t) && definesFunction(t) {
+	if !funcRE.MatchString(t) && definesFunction(shellCode(text, bodies)) {
 		// A definition kept as state is given to every step after it. One inside another command (after &&,
 		// in an if or a loop) exists only while that command runs, so a later call of it would fail.
 		return false, fmt.Errorf("line %d: a function defined inside another command (after && or ||, in an if, for or while) exists only while that command runs, and the steps after it can't call it. Put the definition on a line of its own, and the condition around the call", line)
@@ -651,7 +651,8 @@ func afterRedirects(text string, i int) int {
 // word then, do or else. function name { and name() { are both definitions.
 var nestedFuncRE = regexp.MustCompile(`(?:[;&|({]|\b(?:then|do|else)\b)\s*(?:function\s+[A-Za-z_][\w.:-]*\s*(?:\(\s*\))?|[A-Za-z_][\w.:-]*\s*\(\s*\))\s*\{`)
 
-// definesFunction says a command that is not itself a definition has one inside it.
+// definesFunction says the code of a command that is not itself a definition (not its comments or
+// here-document bodies, which are text) has one inside it.
 func definesFunction(text string) bool {
 	return nestedFuncRE.MatchString(blankQuoted(text))
 }
@@ -1357,7 +1358,7 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 		cmd := strings.Join(lines[first:i], "\n")
 		trimmed = strings.TrimRight(cmd, " \t\n")
 
-		prelude, err := classify(trimmed, sc.list, first+1)
+		prelude, err := classify(trimmed, sc.list, bodies, first+1)
 		if err != nil {
 			return nil, err
 		}
