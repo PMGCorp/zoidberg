@@ -76,6 +76,42 @@ step's instruction, a gate's plan and the text of `docs` are printed the same wa
 copied from a runbook can't hide anything. The zero-width joiner and non-joiner (`\u200d`,
 `\u200c`) stay, since emoji sequences and Persian and Indic scripts need them. `--output json` keeps the text exact, and writes those characters as `\uXXXX` escapes, so a line that is printed as it is shows them too ([JSON events](../reference/json-events.md)).
 
+## A step you fixed by hand
+
+A run stopped at step 4, and you fixed it yourself, from a console or another tool. A plain `--resume`
+checks step 4 again, and if its check doesn't see your fix, it applies step 4 again or fails. To say the
+step is done and go on from step 5, give the step's name and why:
+
+```sh
+guide site release deploy --notice=5 --version=1.4.0 --resume \
+  --mark-done upload --reason "CHG-1234 uploaded from the console"
+```
+
+The failure message and `runs show` print this line for a run whose step failed. The run goes on from the
+next step, and the history says so, apart from a step that ran:
+
+```
+  19:41:02  marked-done upload (by hand, by you): CHG-1234 uploaded from the console
+```
+
+`runs show --output markdown` says it too, in the table of steps, and the target's webhook says on its start
+message that the resume marked the step (`marked_done`, with the `reason`).
+
+What a mark can and can't do:
+
+- **Only the step the run stopped at,** and only one that failed or needs a person's fix. Another step's name is
+  refused with the one the run stopped at. `--reason` is required.
+- **Not a way round an approval.** A gate, a manual step, a step handed to another person, a parked run and a
+  revert can't be marked done: answer the gate or manual step, wait for the park or end it with `--abandon`.
+  The steps after a marked one run as usual, and ask as usual.
+- **The step sets no output.** A later step that reads one of its outputs fails with a message that says the
+  step was marked done by hand; the step that needs the value has to get it another way.
+- **A revert leaves it alone.** The run didn't change the step, so `--revert` (and `--undo-on-failure`) don't
+  undo it, and each says so: `note: step "upload" was marked done by hand in run 3f9a1c2e, so its undo is not
+  run`.
+- **A plan's `apply FILE --resume` can mark a step too.** The line in the history carries the plan's ID like
+  its other lines. Not with `--targets`: a fleet's runs are marked one target at a time, with `--target`.
+
 ## A change record
 
 Change management wants every production change in a ticket, and an incident wants a timeline.

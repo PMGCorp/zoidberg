@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"syscall"
 
 	"github.com/PMGCorp/zoidberg/engine"
@@ -114,10 +115,21 @@ func runCode(ctx context.Context, err error) int {
 		return ExitNeedsPerson
 	case errors.Is(err, engine.ErrNotApproved):
 		return ExitPlanRefused
-	case errors.Is(err, engine.ErrNoPreviousRun), errors.Is(err, engine.ErrAbandoned), errors.Is(err, engine.ErrChanged), isRevertMismatch(err):
+	case errors.Is(err, engine.ErrNoPreviousRun), errors.Is(err, engine.ErrAbandoned), errors.Is(err, engine.ErrChanged), isRevertMismatch(err), isMarkDone(err):
 		return ExitUsage
 	}
 	return ExitFailed
+}
+
+// isMarkDone is a --mark-done the run refused before it wrote anything.
+func isMarkDone(err error) bool {
+	_, ok := errors.AsType[*engine.MarkDoneError](err)
+	return ok
+}
+
+// markDoneHint tells a person whose run stopped at a step that they can say they did it by hand.
+func markDoneHint(step string) string {
+	return fmt.Sprintf("if you fixed step %s by hand, run the same command with --resume --mark-done %s --reason \"why it is done\" to go on from the next step", printable.Line(strconv.Quote(step)), shellQuote(step))
 }
 
 // endResults names each exit code in the end event.

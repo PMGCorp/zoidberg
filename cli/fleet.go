@@ -177,6 +177,7 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 		{o.unlock, "--unlock", "break a lock on one target, with --target"},
 		{o.abandon, "--abandon", "end a parked run on one target, with --target"},
 		{o.exitCode, "--exit-code", "its code is for one dry run"},
+		{o.markDone != "", "--mark-done", "a step is marked done on one target, with --target"},
 		{o.allowChanged, "--allow-changed", "a fleet resumes only runs whose steps haven't changed"},
 	} {
 		if no.on {

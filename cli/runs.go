@@ -77,6 +77,8 @@ type auditLine struct {
 	// confirmation was in, where they wrote it.
 	Groups      []string `json:"groups,omitempty"`
 	ConfirmedBy string   `json:"confirmed_by,omitempty"`
+	// MarkedBy is on the line of a step marked done by hand: who. Reason is why.
+	MarkedBy string `json:"marked_by,omitempty"`
 	// Plan is on the start line of an invocation that carried out an
 	// approved plan.
 	Plan *engine.PlanRef `json:"plan,omitempty"`
@@ -923,6 +925,9 @@ func runShowCmd(g *globals) *cobra.Command {
 					if l.ConfirmedBy != "" {
 						line += ", confirmed by " + l.ConfirmedBy
 					}
+					if l.MarkedBy != "" {
+						line += " (by hand, by " + l.MarkedBy + "): " + l.Reason
+					}
 					if l.Error != "" {
 						line += ": " + l.Error
 					}
@@ -930,6 +935,9 @@ func runShowCmd(g *globals) *cobra.Command {
 				}
 			}
 			if r.Resumable {
+				if step := r.stoppedAtFailure(); step != "" {
+					fmt.Fprintf(out, "%s\n", markDoneHint(step))
+				}
 				fmt.Fprintf(out, "continue it with: %s\n", resumeCommand(g, r))
 			}
 			return nil
@@ -1043,4 +1051,22 @@ func (r *runInfo) recoveryRow() string {
 		return took + ", over the recovery time of " + r.RecoveryTime
 	}
 	return took + " so far, not judged against the recovery time of " + r.RecoveryTime + " (the run didn't end ok)"
+}
+
+// stoppedAtFailure is the step a run stopped at when that step failed, which can be marked done: the
+// last step line of the run says failed, and is not a gate or a manual step. A revert, and a run stopped at a refusal, at a person's answer or parked, have none.
+func (r *runInfo) stoppedAtFailure() string {
+	if r.Reverts != "" {
+		return ""
+	}
+	for _, l := range slices.Backward(r.Lines) {
+		if l.Step == "" || l.Run != "" || l.Lease != "" {
+			continue
+		}
+		if l.Result == string(engine.Failed) && l.Kind == "" && l.Step == r.FailedStep {
+			return l.Step
+		}
+		return ""
+	}
+	return ""
 }

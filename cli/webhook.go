@@ -59,6 +59,9 @@ type runMessage struct {
 	// before the real due time is refused, so due is never before it).
 	ParkedStep string `json:"parked_step,omitempty"`
 	Due        string `json:"due,omitempty"`
+	// MarkedDone is on the start and end messages of a resume that marked a step done
+	// by hand: the step. Reason says why.
+	MarkedDone string `json:"marked_done,omitempty"`
 	// Step, Who and Command are on an awaiting message: the step another person
 	// must confirm, who may, and what they type.
 	Step    string `json:"step,omitempty"`
@@ -71,13 +74,14 @@ type runMessage struct {
 // them: a character that prints as nothing or reorders the text around it (a zero-width space, a
 // right-to-left override), or a control character, is written as an escape such as \u202e, so what the
 // chat shows is what is there. The chat service decodes the JSON, so escaping it there would not help.
-// The text, the reason, the user, the step a run failed at, parked at or waits at, and who may confirm it and what
+// The text, the reason, the user, the step a run failed at, parked at, waits at or was told is done by hand, and who may confirm it and what
 // they type are for people; the tool, the action, the target, the values (which a receiver may match
 // on, and which the text already shows in the form above), the run it reverts, the result and the time
 // are for programs, and stay exact (the time a parked run is due among them).
 func (m runMessage) forPeople() runMessage {
 	m.Text, m.Reason, m.User = printable.Line(m.Text), printable.Line(m.Reason), printable.Line(m.User)
 	m.FailedStep, m.ParkedStep, m.Step = printable.Line(m.FailedStep), printable.Line(m.ParkedStep), printable.Line(m.Step)
+	m.MarkedDone = printable.Line(m.MarkedDone)
 	m.Who, m.Command = printable.Line(m.Who), printable.Line(m.Command)
 	return m
 }
@@ -126,6 +130,9 @@ func (w *webhook) start(ctx context.Context) {
 	}
 	if w.msg.Reverts != "" {
 		what += ", undoing run " + w.msg.Reverts
+	}
+	if w.msg.MarkedDone != "" {
+		what += ", marking step " + w.msg.MarkedDone + " done by hand"
 	}
 	w.send(ctx, "start", what)
 	if context.Cause(ctx) != nil && !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {

@@ -75,6 +75,7 @@ Flags:
       --explain                 same as --dry-run
       --fleet string            with --targets and --resume: the fleet run to continue, by ID or the start of one, from its summary or 'runs --fleet': failed and interrupted targets resume their runs, targets that didn't start start, targets that succeeded are left alone
   -h, --help                    help for deploy
+      --mark-done string        with --resume and --reason: say the step the run stopped at was done by hand, and continue at the next one without checking or applying it; the audit log records who and why
       --max-failures string     with --targets: stop starting targets once more than this many failed (0: the first failure stops it): a number, or a percentage of the targets, such as 10% (rounded down); running targets finish
       --non-interactive         never ask: a manual step or gate that needs an answer fails (exit code 3); the default when stdin is not a terminal
       --notice int              minutes of notice the announcement gives (default 5)

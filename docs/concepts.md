@@ -71,7 +71,7 @@ different run, with its own state and lock; a parameter marked `SameRun` only ad
 
 A run saves its progress after every step, in a state directory (`--state-dir`, by default
 `$XDG_STATE_HOME/<tool>`, or `~/.local/state/<tool>` when that is unset). If a run fails,
-`--resume` skips the steps that were done and carries on from the one that failed. The run remembers the build of the tool that started it, and a
+`--resume` skips the steps that were done and carries on from the one that failed (a step you fixed by hand can be [marked done](guides/run-history.md#a-step-you-fixed-by-hand) instead of checked again). The run remembers the build of the tool that started it, and a
 `--resume` by another build says so. A second run of the same action on the same target while one is in
 progress fails at once with a clear message, instead of interleaving with the first.
 

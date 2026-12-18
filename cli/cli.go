@@ -22,6 +22,7 @@
 //	--resume    continue the last run of this action after a failure
 //	--yes       pass confirmation gates without asking
 //	--allow-changed    with --resume: continue even though the action's steps changed
+//	--mark-done STEP   with --resume and --reason: the step the run stopped at was done by hand; go on from the next
 //	--non-interactive  never ask; a step that needs an answer fails
 //	--output json      write the run as JSON events on stdout
 //	--exit-code        with --dry-run: exit 5 when a step would change something
@@ -434,7 +435,9 @@ type globals struct {
 type runOpts struct {
 	dryRun, resume, yes, allowChanged, nonInteractive, exitCode, outsideWindow bool
 	output, reason, change                                                     string
-	flagValues                                                                 map[string]*paramValue
+	// markDone is the step to mark done by hand, with --resume.
+	markDone   string
+	flagValues map[string]*paramValue
 	// plan is a file to save the dry run to, as a plan; apply is the
 	// approved plan to carry out, from planPath.
 	plan     string
@@ -539,6 +542,14 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if allowChanged && !resume {
 		return withCode(ExitUsage, errors.New("--allow-changed only applies with --resume"))
 	}
+	o.markDone = strings.TrimSpace(o.markDone)
+	switch {
+	case o.markDone == "":
+	case !resume:
+		return withCode(ExitUsage, errors.New("--mark-done only applies with --resume"))
+	case o.revert != "":
+		return withCode(ExitUsage, errors.New("--mark-done is not for a revert: its undo steps are the tool's to run"))
+	}
 	if exitCode && !dryRun {
 		return withCode(ExitUsage, errors.New("--exit-code only applies with --dry-run"))
 	}
@@ -563,6 +574,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	}
 	reason = strings.TrimSpace(reason)
 	given := reason // what the person said, for --outside-window
+	if o.markDone != "" && given == "" {
+		return withCode(ExitUsage, errors.New("--mark-done needs --reason, saying why the step is done, such as --reason \"CHG-1234 fixed in the console\""))
+	}
 	if reason == "" && o.apply != nil {
 		reason = o.apply.Reason // the plan's, unless apply is given its own
 	}
@@ -728,6 +742,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			}
 			return withCode(ExitUsage, fmt.Errorf("%s: %w", name, err))
 		}
+		reverting.noteMarked(env.Prompt)
 		if len(reverting.steps) == 0 {
 			fmt.Fprintf(env.Out, "run %s changed nothing, so there is nothing to undo\n", reverting.id)
 			if parkedRunID(cmd.Context(), dir) == reverting.id {
@@ -860,6 +875,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		ConfirmPoll:      confirmPoll,
 		Dir:              dir,
 		Resume:           resume,
+		MarkDone:         o.markDone,
 		ResumeParked:     o.resumeParked,
 		Params:           values,
 		Target:           targetName,
@@ -901,6 +917,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		ctx = usesCtx
 	}
 	wh := newWebhook(g.tool, strings.Join(path, " "), tgt, values, reason, change, revertID, resume, outside, standard, env.Prompt)
+	if wh != nil {
+		wh.msg.MarkedDone = o.markDone
+	}
 	if wh != nil && !dryRun {
 		// Only a run that starts, holding its lock, is told of: a
 		// run that finds another one running sends nothing. A
@@ -911,6 +930,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		defer func() { wh.end(cmd.Context(), err) }()
 	}
 	err = r.Run(ctx, env)
+	if se, ok := errors.AsType[*engine.StepError](err); ok && resume && se.Phase != "ask" && !dryRun && reverting == nil && !o.undoOnFailure && ctx.Err() == nil {
+		// A resume that failed again, at a step that isn't a gate or a manual step: the person is trying to go
+		// on, and may have fixed the step by hand. The first failure stays as it is; runs show has the hint.
+		fmt.Fprintf(env.Prompt, "note: %s\n", markDoneHint(se.Step))
+	}
 	if o.stopped != nil && ctx.Err() != nil {
 		o.stopped(context.Cause(ctx))
 	}
@@ -1003,7 +1027,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 
 func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 	var dryRun, resume, yes, allowChanged, nonInteractive, exitCode, outsideWindow bool
-	var output, reason, change, planFile, revertRun string
+	var output, reason, change, planFile, revertRun, markDone string
 	var undoOnFailure, unlock, abandon bool
 	var confirmWait time.Duration
 	var fleet fleetOpts
@@ -1019,7 +1043,7 @@ func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 			}
 			o := &runOpts{
 				dryRun: dryRun, resume: resume, yes: yes, allowChanged: allowChanged, nonInteractive: nonInteractive,
-				exitCode: exitCode, outsideWindow: outsideWindow, output: output, reason: reason, change: change, flagValues: flagValues, plan: planFile, revert: revertRun, undoOnFailure: undoOnFailure, unlock: unlock, abandon: abandon,
+				exitCode: exitCode, outsideWindow: outsideWindow, output: output, reason: reason, change: change, markDone: markDone, flagValues: flagValues, plan: planFile, revert: revertRun, undoOnFailure: undoOnFailure, unlock: unlock, abandon: abandon,
 				confirmWait: confirmWait,
 			}
 			fleet.concurrencyGiven = cmd.Flags().Changed("concurrency")
@@ -1047,6 +1071,7 @@ func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 	f.BoolVar(&dryRun, "dry-run", false, "run each step's Check only and print the plan; change nothing")
 	f.BoolVar(&dryRun, "explain", false, "same as --dry-run")
 	f.BoolVar(&resume, "resume", false, "continue the last run of this action, skipping steps it completed")
+	f.StringVar(&markDone, "mark-done", "", "with --resume and --reason: say the step the run stopped at was done by hand, and continue at the next one without checking or applying it; the audit log records who and why")
 	f.BoolVar(&allowChanged, "allow-changed", false, "with --resume: continue even though the action's steps changed since the run started")
 	f.BoolVar(&yes, "yes", false, "pass confirmation gates without asking; manual steps still need a person")
 	f.BoolVar(&nonInteractive, "non-interactive", false, "never ask: a manual step or gate that needs an answer fails (exit code 3); the default when stdin is not a terminal")
@@ -1142,7 +1167,7 @@ func examples(command string, exs []Example, indent string) string {
 
 // sharedFlags are the flags every action takes, which a parameter can't be
 // named.
-var sharedFlags = []string{"dry-run", "explain", "resume", "yes", "allow-changed", "non-interactive", "output", "exit-code", "reason", "change", "outside-window", "confirm-wait", "plan", "revert", "undo-on-failure", "unlock", "abandon", "targets", "concurrency", "canary", "max-failures", "fleet", "state-dir", "config", "target", "help"}
+var sharedFlags = []string{"dry-run", "explain", "resume", "yes", "allow-changed", "non-interactive", "output", "exit-code", "reason", "change", "outside-window", "confirm-wait", "plan", "revert", "undo-on-failure", "unlock", "abandon", "targets", "concurrency", "canary", "max-failures", "mark-done", "fleet", "state-dir", "config", "target", "help"}
 
 // ReservedFlagNames are the names an action's parameter can't have, since they are the flags
 // every action takes: a tool that makes parameters from something else, such as the variables

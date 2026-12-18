@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"encoding/json/v2"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/printable"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -19,6 +22,8 @@ type revert struct {
 	id     string
 	steps  []engine.Step
 	failed []string
+	// marked are the steps an operator marked done by hand: the run didn't change them.
+	marked []string
 	// unfinished is set when the run didn't end well: it failed, or was killed.
 	unfinished bool
 }
@@ -71,7 +76,14 @@ func revertOf(ctx context.Context, audit store.Audit, run string, steps []engine
 		return nil, fmt.Errorf("run %s changed %s after run %s, so undoing run %s now would undo that change; revert run %s instead",
 			short(l.ID), strings.Join(l.Steps, ", "), short(id), short(id), short(l.ID))
 	}
-	return &revert{id: id, steps: engine.Revert(steps, changes.Changed), failed: changes.Failed, unfinished: changes.Result != "ok"}, nil
+	return &revert{id: id, steps: engine.Revert(steps, changes.Changed), failed: changes.Failed, marked: changes.MarkedDone, unfinished: changes.Result != "ok"}, nil
+}
+
+// noteMarked says which steps of the run a revert undoes were marked done by hand: it doesn't undo them.
+func (rv *revert) noteMarked(w io.Writer) {
+	for _, s := range rv.marked {
+		fmt.Fprintf(w, "note: step %s was marked done by hand in run %s, so its undo is not run\n", printable.Line(strconv.Quote(s)), short(rv.id))
+	}
 }
 
 // notUndone lists the revert steps a run found to have no undo, from the
@@ -99,7 +111,8 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 		return failure // it changed nothing
 	}
 	fmt.Fprintf(env.Prompt, "run %s failed; undoing the steps it changed\n", id)
-	o.Resume, o.AllowChanged, o.Reverts = false, false, id
+	rv.noteMarked(env.Prompt)
+	o.Resume, o.AllowChanged, o.Reverts, o.MarkDone = false, false, id, ""
 	o.Plan, o.NoChange, o.Started = nil, nil, nil
 	before := env.NotUndone
 	// The undo is a run like any other: the target's webhook hears of it.
