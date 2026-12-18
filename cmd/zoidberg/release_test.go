@@ -394,11 +394,15 @@ require (
 
 require gitlab.com/org/github.com/y/inside-single v1.0.0
 require "github.com/f/quoted-single" v1.0.0
+require	github.com/g/tabbed v1.0.0
+require	(
+	github.com/h/tabbed-block v1.0.0
+)
 
 replace github.com/b/block => github.com/Fork/block v1.0.1
 `)
 	// A path that holds github.com/x/y inside another host's is not a GitHub repository.
-	if want := []string{"github.com/a/single", "github.com/b/block", "github.com/c/other", "github.com/d/dotted.name", "github.com/e/quoted", "github.com/f/quoted-single"}; !slices.Equal(got, want) {
+	if want := []string{"github.com/a/single", "github.com/b/block", "github.com/c/other", "github.com/d/dotted.name", "github.com/e/quoted", "github.com/f/quoted-single", "github.com/g/tabbed", "github.com/h/tabbed-block"}; !slices.Equal(got, want) {
 		t.Errorf("requiredFromGitHub = %v, want %v", got, want)
 	}
 }
