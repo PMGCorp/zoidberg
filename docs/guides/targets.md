@@ -120,7 +120,7 @@ it on the start line of each run and each resume, and so do the JSON start event
   An `apply` uses the plan's ticket and refuses a different `--change`; a resume gives its own.
   Whether the ticket is approved is not checked: the webhook only tells, and can't stop a run.
 - **`"webhook"`** is a [reference](secrets.md#secrets) to a URL that gets a JSON message when a run
-  against the target starts and when it ends. The URL is a secret, since whoever has a chat
+  against the target starts, when it waits for a person, and when it ends. The URL is a secret, since whoever has a chat
   service's webhook URL can post to it, so it must be a reference.
 
 With that target:
@@ -142,33 +142,54 @@ Error: step "announce": ask: a manual step needs a person to confirm it, but thi
 exit status 3
 ```
 
-The webhook got these two messages (your login appears where these show `you`):
+The webhook got these two messages (a run that waits for another person to confirm a step sends a third, an `awaiting` message, between them) (your login appears where these show `you`):
 
 ```json
 {"v":1,"event":"start","text":"guide: site release deploy on prod (notice=30 version=1.4.0): started by you: CHG-1234 release 1.4.0","tool":"guide","action":"site release deploy","target":"prod","values":{"notice":"30","version":"1.4.0"},"reason":"CHG-1234 release 1.4.0","user":"you","time":"2026-11-22T18:39:51Z"}
 {"v":1,"event":"end","text":"guide: site release deploy on prod (notice=30 version=1.4.0): needs-person at announce: CHG-1234 release 1.4.0","tool":"guide","action":"site release deploy","target":"prod","values":{"notice":"30","version":"1.4.0"},"reason":"CHG-1234 release 1.4.0","user":"you","result":"needs-person","failed_step":"announce","time":"2026-11-22T18:39:51Z"}
 ```
 
-- **The fields:** `v` (1), `event` (`start` or `end`), `text` (all of it in one line, for a
+- **The events.** `event` says which message it is:
+  - `start` when the run starts. A resume sends its own, with `resume` set.
+  - `awaiting` when the run begins to wait for another person to confirm a step, so that whoever may can be told. It adds `step` (the step), `who` (who may confirm it) and `command` (what they type).
+  - `end` when the run ends, however it ends.
+- **The fields of every message:** `v` (1), `event`, `text` (all of it in one line, for a
   person), `tool`, `action`, `target`, `values`, `reason`, `change` when a ticket was given, `standard` for a [standard change](safe-production-changes.md#standard-changes), `user`, `resume` on a resume's
-  messages, and on `end` the `result`, as the [JSON output's](ci-cron-and-bots.md#running-from-ci-cron-and-bots)
-  end event says it (`ok`, `failed`, `needs-person`, `interrupted`, ...), with
-  `failed_step` when a step stopped the run. `time` is UTC.
+  messages, `outside_window` when the run was started outside the maintenance window, `reverts` (the run a revert undoes) and `time` (UTC).
+- **The fields of `end`.** `result` is as the [JSON output's](ci-cron-and-bots.md#running-from-ci-cron-and-bots)
+  end event says it (`ok`, `failed`, `needs-person`, `parked`, `interrupted`, ...). Two more tell where a run stopped, so
+  that a program matches them and doesn't read `text`:
+  - `failed_step` is the step that stopped the run, when one did (`failed`, `needs-person`).
+  - `parked_step` and `due` are on a run that parked: the step it waits at, and when it can be resumed with `--resume`, in UTC
+    (`2026-03-03T09:00:00Z`).
+
+  A failed run:
+
+  ```json
+  {"v":1,"event":"end","text":"guide: site release deploy on prod (version=1.4.0): failed at build","tool":"guide","action":"site release deploy","target":"prod","values":{"version":"1.4.0"},"user":"you","result":"failed","failed_step":"build","time":"2026-03-02T09:00:00Z"}
+  ```
+
+  A run that parked:
+
+  ```json
+  {"v":1,"event":"end","text":"guide: site release deploy on prod (version=1.4.0): parked at soak until Tue 2026-03-03 09:00 UTC","tool":"guide","action":"site release deploy","target":"prod","values":{"version":"1.4.0"},"user":"you","result":"parked","parked_step":"soak","due":"2026-03-03T09:00:00Z","time":"2026-03-02T09:00:00Z"}
+  ```
+
+  A message that doesn't apply leaves its field out: a failed run has no `parked_step`, and a run that ended `ok` has neither.
 - **Invisible characters are escapes.** A chat service decodes the JSON and shows the text, so a step
   name or a value with a zero-width space or a right-to-left override in it would read differently there
-  than it is. In `text`, `reason`, `user`, `failed_step`, `step`, `who` and `command` such a character, and a
+  than it is. In `text`, `reason`, `user`, `failed_step`, `parked_step`, `step`, `who` and `command` such a character, and a
   control character, is written as an escape, `\u202e` and so on, as the text output of a run shows it. The
-  fields a program matches on, `values` among them, are exact.
+  fields a program matches on, `values` and `due` among them, are exact.
 - **No secrets:** `values` are the action's parameters, with a target's secrets as their
   references. The run's error is left out, since it can quote what a step printed;
-  `failed_step` says where to look, and `runs show` has the rest.
+  `failed_step` and `parked_step` say where to look, and `runs show` has the rest.
 - **It never fails the run.** The reference is resolved first, which can wait for a password
   manager to be unlocked; then each message is a POST of at most 5 seconds, and redirects are
   followed only to the same host. One that fails, takes longer or can't be sent leaves a
   warning on stderr that says why, never with the URL, and the run goes on. Ctrl-C or SIGTERM
   while the start message is being sent stops it, and the run, at once, and no end message
-  is sent. A run that doesn't start sends none: a dry run, one that finds another run in progress (exit code 4),
-  or a `--resume` that is refused.
+  is sent. A run that doesn't start sends none: a dry run, one that finds another run in progress (exit code 4), a new run that finds a parked one (it is refused, exit code 4), or a `--resume` that is refused or comes before the run is due (exit code 12).
 - It is one generic message, not an integration with a chat service: Slack's and Teams'
   webhooks each want a format of their own, so point the webhook at something that reshapes
   it, such as a small relay or a workflow that reads JSON.
