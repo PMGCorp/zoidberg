@@ -220,7 +220,7 @@ func TestFinalResultIsTheResultsThatEndAStep(t *testing.T) {
 			t.Errorf("%s ends a step", r)
 		}
 	}
-	for _, r := range []Result{Awaiting, "waiting", "retrying", "credential-made"} {
+	for _, r := range []Result{Awaiting, MarkedDone, "waiting", "retrying", "credential-made"} {
 		if FinalResult(r) {
 			t.Errorf("%s doesn't end a step", r)
 		}

@@ -1041,6 +1041,9 @@ func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 			if cmd.Flags().Changed("revert") && strings.TrimSpace(revertRun) == "" {
 				return withCode(ExitUsage, errors.New("--revert needs the ID of a run, from runs"))
 			}
+			if cmd.Flags().Changed("mark-done") && strings.TrimSpace(markDone) == "" {
+				return withCode(ExitUsage, errors.New("--mark-done needs the name of the step the run stopped at, from the failure message or runs show"))
+			}
 			o := &runOpts{
 				dryRun: dryRun, resume: resume, yes: yes, allowChanged: allowChanged, nonInteractive: nonInteractive,
 				exitCode: exitCode, outsideWindow: outsideWindow, output: output, reason: reason, change: change, markDone: markDone, flagValues: flagValues, plan: planFile, revert: revertRun, undoOnFailure: undoOnFailure, unlock: unlock, abandon: abandon,
