@@ -542,6 +542,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if allowChanged && !resume {
 		return withCode(ExitUsage, errors.New("--allow-changed only applies with --resume"))
 	}
+	if cmd.Flags().Changed("mark-done") && strings.TrimSpace(o.markDone) == "" {
+		return withCode(ExitUsage, errors.New("--mark-done needs the name of the step the run stopped at, from the failure message or runs show"))
+	}
 	o.markDone = strings.TrimSpace(o.markDone)
 	switch {
 	case o.markDone == "":
@@ -1040,9 +1043,6 @@ func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Flags().Changed("revert") && strings.TrimSpace(revertRun) == "" {
 				return withCode(ExitUsage, errors.New("--revert needs the ID of a run, from runs"))
-			}
-			if cmd.Flags().Changed("mark-done") && strings.TrimSpace(markDone) == "" {
-				return withCode(ExitUsage, errors.New("--mark-done needs the name of the step the run stopped at, from the failure message or runs show"))
 			}
 			o := &runOpts{
 				dryRun: dryRun, resume: resume, yes: yes, allowChanged: allowChanged, nonInteractive: nonInteractive,

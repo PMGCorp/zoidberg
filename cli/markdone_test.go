@@ -205,6 +205,16 @@ func TestMarkDoneInAPlansApply(t *testing.T) {
 	p.tool.c.applyErr = nil
 	_, _, err := p.run("apply", p.plan, "--resume", "--mark-done", "c")
 	wantCode(t, err, ExitUsage, "--mark-done needs --reason")
+	// A blank step name is refused here too, not read as a plain resume that applies c again.
+	for _, blank := range []string{"--mark-done= ", "--mark-done="} {
+		_, _, err = p.run("apply", p.plan, "--resume", blank, "--reason", "x")
+		wantCode(t, err, ExitUsage, "--mark-done needs the name of the step")
+	}
+	_, _, err = p.run("apply", p.plan, "--resume", "--mark-done", " ", "--reason", "x")
+	wantCode(t, err, ExitUsage, "--mark-done needs the name of the step")
+	if p.tool.c.applies != 1 {
+		t.Errorf("c applies = %d after the refusals, want 1", p.tool.c.applies)
+	}
 	out := p.mustRun("apply", p.plan, "--resume", "--mark-done", "c", "--reason", "CHG-9 done by hand")
 	// c's apply ran once, in the run that failed, and not again.
 	if !strings.Contains(out, "marked-done c (by hand, by "+engine.Operator()+": CHG-9 done by hand)") || p.tool.c.applies != 1 {
