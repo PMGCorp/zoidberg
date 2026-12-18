@@ -87,8 +87,8 @@ guide site release deploy --notice=5 --version=1.4.0 --resume \
   --mark-done upload --reason "CHG-1234 uploaded from the console"
 ```
 
-The failure message and `runs show` print this line for a run whose step failed. The run goes on from the
-next step, and the history says so, apart from a step that ran:
+`runs show` prints this line for a run whose step failed, and so does the failure message of a `--resume` that
+fails again. The run goes on from the next step, and the history says so, apart from a step that ran:
 
 ```
   19:41:02  marked-done upload (by hand, by you): CHG-1234 uploaded from the console
