@@ -85,6 +85,8 @@ func TestMarkDoneRefusals(t *testing.T) {
 		"a later step":      {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "c", "--reason", "x"}, `stopped at step "b"`},
 		"with --targets":    {[]string{"--targets", "prod", "s", "r", "ship", "--resume", "--fleet", "f", "--mark-done", "b", "--reason", "x"}, "--targets can't be used with --mark-done"},
 		"an unknown step":   {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "zz", "--reason", "x"}, `stopped at step "b"`},
+		"a blank step":      {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", " ", "--reason", "x"}, "--mark-done needs the name of the step"},
+		"an empty step":     {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done=", "--reason", "x"}, "--mark-done needs the name of the step"},
 		"whitespace reason": {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "b", "--reason", "  "}, "--mark-done needs --reason"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -210,6 +212,25 @@ func TestMarkDoneInAPlansApply(t *testing.T) {
 	}
 	if p.read().Applied == nil {
 		t.Error("the plan wasn't marked applied")
+	}
+	// The marked line itself carries the plan, as every line of a plan's run does.
+	var marked string
+	for line := range strings.SplitSeq(readAudits(t, p.state), "\n") {
+		if strings.Contains(line, `"result":"marked-done"`) {
+			marked = line
+		}
+	}
+	if !strings.Contains(marked, `"plan":{"id":"`) || !strings.Contains(marked, `"marked_by":`) || !strings.Contains(marked, `"reason":"CHG-9 done by hand"`) {
+		t.Errorf("the marked line: %q", marked)
+	}
+}
+
+// The webhook shows the step marked the way the text output shows it: an invisible or reordering character is
+// an escape, so a chat reads what is there.
+func TestMarkDoneInTheWebhookIsEscaped(t *testing.T) {
+	m := runMessage{MarkedDone: "up\u202eload"}.forPeople()
+	if m.MarkedDone != `up\u202eload` {
+		t.Errorf("marked_done = %q", m.MarkedDone)
 	}
 }
 
