@@ -399,3 +399,23 @@ func (todoStep) Check(context.Context, *engine.Env) (bool, error) { return false
 
 func (todoStep) Lint() []engine.Finding                   { return []engine.Finding{{Rule: engine.RuleNoCheck}} }
 func (todoStep) Apply(context.Context, *engine.Env) error { return errors.New("not implemented yet") }
+
+// The mark that says a Build's values are placeholders is on while it builds and gone after it, whether the
+// Build gives steps or an error: the map is freed, and its address may be given to a real run's values.
+func TestLintRemovesThePlaceholderMark(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		var seen Values
+		var during bool
+		act := Action{Name: "a", Params: []Param{{Name: "host"}}, Build: func(v Values) ([]engine.Step, error) {
+			seen, during = v, arePlaceholders(v)
+			if fail {
+				return nil, errors.New("no")
+			}
+			return []engine.Step{&fakeStep{name: "x"}}, nil
+		}}
+		lintAction(checkItem{path: []string{"s", "r", "a"}, act: act})
+		if !during || seen == nil || arePlaceholders(seen) {
+			t.Errorf("fail=%v: marked while building %v, still marked after %v", fail, during, arePlaceholders(seen))
+		}
+	}
+}
