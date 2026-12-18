@@ -419,6 +419,7 @@ checks: it is the plan's own run, and the plan is approved, unedited and not exp
 	f.BoolVar(&o.nonInteractive, "non-interactive", false, "never ask: a manual step or gate that needs an answer fails (exit code 3); the default when stdin is not a terminal")
 	f.StringVar(&o.output, "output", "text", "text, or json for one JSON event per line on stdout")
 	f.BoolVar(&o.outsideWindow, "outside-window", false, "run although the target's maintenance window is closed; needs --reason")
+	f.StringVar(&o.markDone, "mark-done", "", "with --resume and --reason: say the step the apply stopped at was done by hand, and continue at the next one without checking or applying it; the audit log records who and why")
 	f.StringVar(&o.reason, "reason", "", "why you apply it; the plan's own reason is used when this is left out")
 	f.StringVar(&o.change, "change", "", "the change ticket; the plan's own is used, and a different one is refused")
 	spanVar(f, &o.confirmWait, "confirm-wait", 15*time.Minute, "how long to wait for a step that the target's rules hand to another person (rules.confirm); the plan's approver is not that person; when none confirms in time the apply stops, exit code 3, and --resume goes on; 0 stops at once")

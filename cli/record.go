@@ -238,6 +238,14 @@ func stepResult(l auditLine) string {
 		s = "done in an earlier attempt"
 	case "waited":
 		s = "done, after waiting"
+	case "marked-done":
+		s = "marked done by hand"
+		if l.MarkedBy != "" {
+			s += " by " + mdCode(l.MarkedBy)
+		}
+		if l.Reason != "" {
+			s += ": " + mdText(l.Reason)
+		}
 	case "confirmed":
 		s = "confirmed"
 		if l.ConfirmedBy != "" {

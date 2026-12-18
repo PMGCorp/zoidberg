@@ -155,7 +155,7 @@ The webhook got these two messages (a run that waits for another person to confi
   - `end` when the run ends, however it ends.
 - **The fields of every message:** `v` (1), `event`, `text` (all of it in one line, for a
   person), `tool`, `action`, `target`, `values`, `reason`, `change` when a ticket was given, `standard` for a [standard change](safe-production-changes.md#standard-changes), `user`, `resume` on a resume's
-  messages, `outside_window` when the run was started outside the maintenance window, `reverts` (the run a revert undoes) and `time` (UTC).
+  messages, `marked_done` (the step) on the messages of a resume that [marked a step done by hand](run-history.md#a-step-you-fixed-by-hand), with its `reason`, `outside_window` when the run was started outside the maintenance window, `reverts` (the run a revert undoes) and `time` (UTC).
 - **The fields of `end`.** `result` is as the [JSON output's](ci-cron-and-bots.md#running-from-ci-cron-and-bots)
   end event says it (`ok`, `failed`, `needs-person`, `parked`, `interrupted`, ...). Two more tell where a run stopped, so
   that a program matches them and doesn't read `text`:

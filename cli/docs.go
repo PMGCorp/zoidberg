@@ -64,6 +64,7 @@ func markdown(tool string, systems []System) string {
 		{"`--exit-code`", "With `--dry-run`: exit 5 when a step would change something."},
 		{"`--resume`", "Continue a failed run. It refuses if the action's steps changed since."},
 		{"`--allow-changed`", "With `--resume`: continue even though the action's steps changed."},
+		{"`--mark-done STEP`", "With `--resume` and `--reason`: say the step the run stopped at was done by hand, and go on from the next one without checking or applying it. Only a failed step can be marked, not a gate, a manual step, a parked run or a revert; the audit log records who and why."},
 		{"`--yes`", "Pass confirmation gates without asking. Manual steps still need a person."},
 		{"`--non-interactive`", "Never ask: a step that needs an answer fails. The default when stdin is not a terminal."},
 		{"`--output json`", "Write the run to stdout as JSON events, one per line."},
