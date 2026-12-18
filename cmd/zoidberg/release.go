@@ -382,7 +382,8 @@ func requiredFromGitHub(gomod string) []string {
 	inBlock := false
 	for line := range strings.Lines(gomod) {
 		line, _, _ = strings.Cut(line, "//")
-		line = strings.TrimSpace(line)
+		// go.mod separates the words with spaces or tabs.
+		line = strings.Join(strings.Fields(line), " ")
 		switch {
 		case inBlock && line == ")":
 			inBlock = false
