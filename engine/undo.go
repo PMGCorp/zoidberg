@@ -148,6 +148,9 @@ type RunChanges struct {
 	Changed []string
 	// Failed are the steps that failed, which may have changed something.
 	Failed []string
+	// MarkedDone are the steps an operator marked done by hand. The run didn't
+	// change them, so a revert has nothing to undo there.
+	MarkedDone []string
 	// Reverts is the run this run reverts, when it was a revert.
 	Reverts string
 	// Result is how the run's last invocation ended: "ok", "failed", or ""
@@ -238,6 +241,11 @@ func (c *RunChanges) note(rec auditRecord) {
 	case rec.Result == Applied, rec.Result == Confirmed && rec.Kind == "manual":
 		if !slices.Contains(c.Changed, rec.Step) {
 			c.Changed = append(c.Changed, rec.Step)
+		}
+		c.Failed = slices.DeleteFunc(c.Failed, func(s string) bool { return s == rec.Step })
+	case rec.Result == MarkedDone:
+		if !slices.Contains(c.MarkedDone, rec.Step) {
+			c.MarkedDone = append(c.MarkedDone, rec.Step)
 		}
 		c.Failed = slices.DeleteFunc(c.Failed, func(s string) bool { return s == rec.Step })
 	case rec.Result == Failed:

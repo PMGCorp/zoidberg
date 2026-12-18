@@ -39,12 +39,13 @@ of the same shape: see [JSON events](json-events.md).
 | `build` | The build of the tool that made the invocation (its `--version`), on a `start` line. |
 | `policy` | On the `start` line of a run against a target the [shared policy](../guides/teams.md#a-policy-engineers-cant-edit) governs: the version of the policy object (its version ID when the bucket keeps versions) and a short hash of its text, such as `3Lg0… sha256:9f2c41ab07de`. Targets the policy doesn't govern, and tools without one, have none. |
 | `started_by_build` | On the `start` line of a resume by another build than the one that started the run: the build that started it. The resume also prints a warning. Runs started before builds were recorded have none, and say nothing. |
-| `reason` | Why the run was started (`--reason`), on a `start` line. |
+| `reason` | Why the run was started (`--reason`), on a `start` line; why a step was marked done, on a `marked-done` line. |
 | `change` | The change ticket the invocation was made under (`--change`), on a `start` line, and on the line of a `--unlock` or `--abandon` given one. |
 | `recovery_time` | The objective the target set for the action when the invocation started, as written (`"30m"`), on a `start` line. The run is judged by the first start line's. |
 | `standard` | `true` on a `start` line of an invocation made as a standard change, without a plan. |
 | `outside_window` | `true` on a `start` line of a run that began outside its target's maintenance window, by an override. |
-| `plan` | On a `start` line, the approved plan the run carries out: its `id`, `planned_by`, `planned_at`, `approved_by` and `approved_at`. |
+| `marked_by` | On the `marked-done` line of a step an operator said was done by hand (`--resume --mark-done STEP --reason ...`): who. `reason` says why. |
+| `plan` | On a `start` line, the approved plan the run carries out (and on a `marked-done` line of such a run): its `id`, `planned_by`, `planned_at`, `approved_by` and `approved_at`. |
 | `reverts` | The run this run undoes, on a `start` line. |
 | `fleet` | The fleet run this run is one target of, on a `start` line. |
 | `fleet_targets` | The targets a fleet run selected, on a `start` line, so `--resume --fleet` can tell a different selection. |

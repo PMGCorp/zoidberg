@@ -77,7 +77,7 @@ func (e *Env) Output(step, key string) (string, error) {
 	step = e.scope + step // inside a scope, the names the process knows
 	v, ok := e.outputs[step][key]
 	if !ok {
-		return "", noOutputError{step, key, e.ran[step]}
+		return "", noOutputError{step, key, e.ran[step], e.marked[step]}
 	}
 	return v, nil
 }
@@ -122,10 +122,14 @@ func (e *Env) Target() string {
 type noOutputError struct {
 	step, key string
 	ran       bool
+	marked    bool // the step was marked done by hand
 }
 
 func (e noOutputError) Error() string {
 	msg := fmt.Sprintf("step %q has not set output %q", e.step, e.key)
+	if e.marked {
+		return msg + "; it was marked done by hand, which sets no output, so a step that needs it can't go on: run the step that makes it, or give the value another way"
+	}
 	if e.ran {
 		msg += "; it ran, so it doesn't set that output, or its Check reports done without setting it"
 	}
@@ -202,4 +206,14 @@ func loadOutputs(saved []savedOutput) (map[string]map[string]string, error) {
 		outputs[o.Step][o.Key] = o.Value
 	}
 	return outputs, nil
+}
+
+// A MarkDoneError is a refused Options.MarkDone: nothing was written.
+type MarkDoneError struct {
+	Step string
+	Why  string
+}
+
+func (e *MarkDoneError) Error() string {
+	return fmt.Sprintf("can't mark step %q done: %s", e.Step, e.Why)
 }

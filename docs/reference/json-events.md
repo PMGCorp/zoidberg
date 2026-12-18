@@ -49,7 +49,8 @@ targets interleave, and every one carries `target`.
 | `resume` | `true` on `start` of a resumed run. |
 | `params` | The action's parameter values, on `start`. A target's secrets show as their references. |
 | `target` | The target, on `start`, and on every event of a run that is one target of a fleet. |
-| `reason` | Why the run was started (`--reason`), on `start`. |
+| `reason` | Why the run was started (`--reason`), on `start`; why a step was marked done, on a `marked-done` step. |
+| `marked_by` | Who marked the step done by hand, on a `marked-done` step. |
 | `change` | The change ticket the run was made under (`--change`), on `start`. |
 | `standard` | `true` on `start` of a run made as a [standard change](../guides/safe-production-changes.md#standard-changes): its target lists the action, so it needed no plan. |
 | `outside_window` | `true` on `start` of a run that began outside its target's maintenance window, by an override. |
@@ -107,6 +108,7 @@ The `result` of a `step` event, and of the same line in the [audit log](audit-lo
 | `applied` | The check said not done, and the apply succeeded. |
 | `skipped` | The check said done. |
 | `resumed` | Recorded as completed by an earlier run, so not checked. |
+| `marked-done` | An operator said the step was done by hand (`--resume --mark-done STEP --reason ...`): it was not checked or applied, and the run went on from the next step. Fields: `marked_by` and `reason`. The step sets no output. |
 | `not-undone` | A revert's result for a step that has no undo: the run changed it, and the revert can't change it back. |
 | `failed` | The check or the apply returned an error. |
 | `retrying` | An attempt failed and the step's limits allow another: the runner waits and tries again. |

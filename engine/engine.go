@@ -45,6 +45,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -128,6 +129,7 @@ type Env struct {
 	outputs map[string]map[string]string
 	step    string
 	ran     map[string]bool // steps completed so far, for missing-output errors
+	marked  map[string]bool // steps an operator marked done by hand: they set no output
 	params  map[string]string
 	target  string
 	// scope is what the running step's name starts with when it is a step of
@@ -168,6 +170,9 @@ const (
 	Applied Result = "applied" // Check said not done; Apply succeeded.
 	Skipped Result = "skipped" // Check said done.
 	Resumed Result = "resumed" // Recorded as completed by an earlier run; not checked.
+	// MarkedDone is a step an operator said was done by hand (Options.MarkDone):
+	// the run went on from it without checking or applying it.
+	MarkedDone Result = "marked-done"
 	// NotUndone is a revert's result for a step that has no undo: the run
 	// changed it, and the revert can't change it back.
 	NotUndone Result = "not-undone"
@@ -264,6 +269,15 @@ type Options struct {
 	// AllowChanged resumes a run even though the process fingerprint
 	// changed since it started. Without it, Resume fails with ErrChanged.
 	AllowChanged bool
+	// MarkDone, with Resume, names the step the run stopped at and says it was
+	// done by hand: the run goes on from the step after it without checking or
+	// applying it. It must be the first step the run didn't complete, an
+	// ordinary one (not a gate, a manual step or one handed to another person),
+	// in a run that isn't parked, abandoned or a revert, and Reason must say
+	// why. Run returns a *MarkDoneError when it can't. The step's line in the
+	// audit log is MarkedDone, with who and why; it sets no output, so a later
+	// step that reads one of its outputs fails with ErrNoOutput.
+	MarkDone string
 	// Reason says why this run, or this resume of one, was started, such as
 	// a change ticket. The start event and the audit log's start line for
 	// this invocation record it.
@@ -413,8 +427,11 @@ type auditRecord struct {
 	Run string `json:"run,omitempty"`
 	// Resume is set on the start line of a resumed run.
 	Resume bool `json:"resume,omitzero"`
-	// Reason is on a start line: why this invocation was started.
+	// Reason is on a start line: why this invocation was started. On a
+	// marked-done step's line it is why the step was marked.
 	Reason string `json:"reason,omitempty"`
+	// MarkedBy is on the line of a marked-done step: who marked it.
+	MarkedBy string `json:"marked_by,omitempty"`
 	// Change is on a start line: the change ticket this invocation was made under.
 	Change string `json:"change,omitempty"`
 	// Standard is on a start line: this invocation ran as a standard change, without a plan.
@@ -428,6 +445,7 @@ type auditRecord struct {
 	// its target's maintenance window, by an override.
 	OutsideWindow bool `json:"outside_window,omitzero"`
 	// Plan is on a start line: the approved plan this invocation carries out.
+	// A marked-done step's line has it too, when the run carries out a plan.
 	Plan *PlanRef `json:"plan,omitempty"`
 	// Reverts is on a start line: the run this invocation undoes.
 	Reverts string `json:"reverts,omitempty"`
@@ -601,6 +619,14 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		if loaded.Reverts != r.Reverts {
 			return &RevertMismatchError{Started: loaded.Reverts, Now: r.Reverts}
 		}
+		if r.MarkDone != "" {
+			switch {
+			case loaded.Parked != nil:
+				return &MarkDoneError{Step: r.MarkDone, Why: "the run is parked at step " + strconv.Quote(loaded.Parked.Step) + ", waiting for its time: it goes on with --resume once it is due, or ends with --abandon"}
+			case loaded.Reverts != "":
+				return &MarkDoneError{Step: r.MarkDone, Why: "the run is a revert, and its undo steps are the tool's to run"}
+			}
+		}
 		// A parked run resumed before it is due has nothing to do: it says so and
 		// writes nothing, since a cron line that looks every few minutes would
 		// fill the history. The resume that finds it due is the one on record.
@@ -626,7 +652,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		st.Outputs = map[string]map[string]string{}
 	}
 	env.outputs = st.Outputs
-	env.ran = map[string]bool{}
+	env.ran, env.marked = map[string]bool{}, map[string]bool{}
 	env.params, env.runParams, env.target = r.Params, r.Params, r.Target
 	completed := make(map[string]bool, len(st.Completed))
 	for _, name := range st.Completed {
@@ -648,6 +674,33 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			delete(completed, name)
 			st.Completed = slices.DeleteFunc(st.Completed, func(c string) bool { return c == name })
 		}
+	}
+
+	// The step the run stopped at is the first it hasn't completed. Marking it done
+	// is checked before anything is written.
+	marked := ""
+	if r.MarkDone != "" {
+		if !r.Resume {
+			return &MarkDoneError{Step: r.MarkDone, Why: "only a resume can mark a step done"}
+		}
+		if strings.TrimSpace(r.Reason) == "" {
+			return &MarkDoneError{Step: r.MarkDone, Why: "say why it is done: a reason is needed"}
+		}
+		stopped := slices.IndexFunc(r.Steps, func(s Step) bool { return !completed[s.Name()] })
+		switch {
+		case stopped < 0:
+			return &MarkDoneError{Step: r.MarkDone, Why: "the run has no step left: it finished"}
+		case r.Steps[stopped].Name() != r.MarkDone:
+			return &MarkDoneError{Step: r.MarkDone, Why: "the run stopped at step " + strconv.Quote(r.Steps[stopped].Name()) + ", and only that step can be marked done"}
+		}
+		if q, asks := r.Steps[stopped].(question); asks {
+			kind := "a manual step"
+			if _, gate := q.question(); gate {
+				kind = "a gate"
+			}
+			return &MarkDoneError{Step: r.MarkDone, Why: "it is " + kind + ", which a person answers: answering is the only way past it, and marking it done would go round the approval"}
+		}
+		marked = r.MarkDone
 	}
 
 	var audit store.Appender
@@ -708,7 +761,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	// write reports a step's result and appends it to the audit log; rec
 	// brings the step, the result and who answered, if anyone did.
 	write := func(rec auditRecord, stepErr error) error {
-		e := Event{Event: "step", Step: rec.Step, Result: rec.Result, Attempt: rec.Attempt, Checks: rec.Checks, Waited: rec.Waited}
+		e := Event{Event: "step", Step: rec.Step, Result: rec.Result, Attempt: rec.Attempt, Checks: rec.Checks, Waited: rec.Waited, MarkedBy: rec.MarkedBy, Reason: rec.Reason}
 		if hist != nil && !env.DryRun && FinalResult(rec.Result) {
 			// A step's time is from the line that ended the step before it, to
 			// its own: the line is stamped here, so the number is the same one
@@ -865,6 +918,18 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		if completed[name] {
 			env.ran[name] = true
 			if err := record(name, Resumed, nil); err != nil {
+				return err
+			}
+			continue
+		}
+		if name == marked {
+			// Done by hand: no check, no apply, and no output for later steps.
+			env.ran[name], env.marked[name] = true, true
+			// A dry run says so and writes nothing: write and complete do nothing in one.
+			if err := write(auditRecord{Step: name, Result: MarkedDone, MarkedBy: Operator(), Reason: r.Reason, Plan: r.Plan}, nil); err != nil {
+				return err
+			}
+			if err := complete(name); err != nil {
 				return err
 			}
 			continue
