@@ -284,6 +284,17 @@ func writeCheckText(out io.Writer, tgt *target, results []checkResult, counts [4
 		plural(len(results), "action"), counts[0], counts[1], counts[2], counts[3])
 }
 
+// buildRecovered builds an action's steps, with a panic in its Build as an
+// error: a bug in one action must not end the check of the others.
+func buildRecovered(act Action, values Values) (steps []engine.Step, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			steps, err = nil, fmt.Errorf("Build panicked: %v", r)
+		}
+	}()
+	return act.Build(values)
+}
+
 // checkOne runs the checks of one action as a dry run does, and says
 // what they found. The dry run takes no lock and writes no state or audit
 // log, but a run in progress has changed some steps and not others, so it
@@ -310,8 +321,8 @@ func checkOne(ctx context.Context, g *globals, st store.Store, tgt *target, it c
 	}
 	steps := it.act.Steps
 	if it.act.Build != nil {
-		if steps, err = it.act.Build(maps.Clone(values)); err != nil {
-			res.Status, res.Error = checkCouldNot, err.Error()
+		if steps, err = buildRecovered(it.act, maps.Clone(values)); err != nil {
+			res.Status, res.Error = checkCouldNot, printable.Line(err.Error())
 			return res
 		}
 	}
