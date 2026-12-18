@@ -55,7 +55,8 @@ type runMessage struct {
 	Result     string `json:"result,omitempty"`
 	FailedStep string `json:"failed_step,omitempty"`
 	// ParkedStep and Due are on the end message of a run that parked: the step
-	// it waits at, and when it can be resumed (RFC3339, UTC).
+	// it waits at, and when it can be resumed (RFC3339, UTC, to the second, rounded up: a resume
+	// before the real due time is refused, so due is never before it).
 	ParkedStep string `json:"parked_step,omitempty"`
 	Due        string `json:"due,omitempty"`
 	// Step, Who and Command are on an awaiting message: the step another person
@@ -160,13 +161,23 @@ func (w *webhook) end(ctx context.Context, err error) {
 	text := w.msg.Result
 	if p, ok := errors.AsType[*engine.ParkedError](err); ok && !p.Fresh {
 		text += " at " + p.Step + " until " + p.Due.UTC().Format("Mon 2006-01-02 15:04 UTC")
-		w.msg.ParkedStep, w.msg.Due = p.Step, p.Due.UTC().Format(time.RFC3339)
+		w.msg.ParkedStep, w.msg.Due = p.Step, parkedDue(p.Due)
 	}
 	if stepErr, ok := errors.AsType[*engine.StepError](err); ok {
 		w.msg.FailedStep = stepErr.Step
 		text += " at " + stepErr.Step
 	}
 	w.send(ctx, "end", text)
+}
+
+// parkedDue is a park's due time as the webhook says it: UTC, to the second, and
+// never before the real time, since a resume before that is refused.
+func parkedDue(due time.Time) string {
+	due = due.UTC()
+	if due.Nanosecond() != 0 {
+		due = due.Truncate(time.Second).Add(time.Second)
+	}
+	return due.Format(time.RFC3339)
 }
 
 func (w *webhook) send(ctx context.Context, event, what string) {

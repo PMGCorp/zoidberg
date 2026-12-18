@@ -637,6 +637,7 @@ func TestWebhookEndForAParkedErrorIsUTC(t *testing.T) {
 		step, want string
 	}{
 		{"plain", &engine.ParkedError{Step: "soak", Due: due}, "soak", "2026-03-03T09:00:00Z"},
+		{"sub-second", &engine.ParkedError{Step: "soak", Due: due.Add(400 * time.Millisecond)}, "soak", "2026-03-03T09:00:01Z"},
 		{"fresh", &engine.ParkedError{Step: "soak", Due: due, Fresh: true}, "", ""},
 	} {
 		before := len(hook.got())

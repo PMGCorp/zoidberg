@@ -161,7 +161,8 @@ The webhook got these two messages (a run that waits for another person to confi
   that a program matches them and doesn't read `text`:
   - `failed_step` is the step that stopped the run, when one did (`failed`, `needs-person`).
   - `parked_step` and `due` are on a run that parked: the step it waits at, and when it can be resumed with `--resume`, in UTC
-    (`2026-03-03T09:00:00Z`).
+    (`2026-03-03T09:00:00Z`), rounded up to the next whole second, so that a resume at `due`
+    is never refused as too early.
 
   A failed run:
 
