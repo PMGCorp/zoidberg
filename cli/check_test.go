@@ -369,3 +369,16 @@ func TestCheckNeverCollides(t *testing.T) {
 	})
 	wg.Wait()
 }
+
+// A bug in one action's Build is an error naming that action, not a panic that ends the check of the others.
+func TestCheckBuildPanic(t *testing.T) {
+	systems := []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{
+		{Name: "a", Build: func(Values) ([]engine.Step, error) { var m map[string]int; m["x"] = 1; return nil, nil }},
+		{Name: "b", Steps: []engine.Step{&fakeStep{name: "x", done: true}}},
+	}}}}}
+	out, _, err := check(t, t.TempDir(), systems)
+	wantExit(t, err, ExitCouldntCheck)
+	if !strings.Contains(out, "s r a  could not check: Build panicked") || !strings.Contains(out, "s r b  in place") {
+		t.Errorf("output:\n%s", out)
+	}
+}
