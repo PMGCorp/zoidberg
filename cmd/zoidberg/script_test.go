@@ -1584,7 +1584,7 @@ func TestAFunctionWrittenWithTheKeywordIsAccepted(t *testing.T) {
 		"redirect, two":      {"function hello { echo hi; } > /tmp/x 2>> /tmp/y\nhello\n", 1},
 		// What the review ran: the call on the definition's line goes with the definition (backlog), and
 		// a later call has the definition above it.
-		"defined, called, called again": {"#!/bin/bash\nf() { echo hi; }; f\nf\necho end\n", 2},
+		"defined, called, called again": {"#!/bin/bash\nf() { echo hi; }; f\nf\necho end\n", 3},
 		"redirect, space, called":       {"f() { echo hi; } > /tmp/x\nf\n", 1},
 	} {
 		d, err := parseScript("deploy.sh", []byte(tc.text))
@@ -1629,4 +1629,37 @@ func TestAFunctionWrittenWithTheKeywordIsAccepted(t *testing.T) {
 
 func TestAnUnclosedBraceSaysHowToWriteOneOnOneLine(t *testing.T) {
 	refused(t, "#!/bin/zsh\nfunction hello { echo hi }\nhello\n", "line 2: a { that is never closed (a group or function body on one line is written { command; }, with the ; before the })")
+}
+
+// A definition with a call after it on the same line (f() { ...; }; f) is state for the steps below it and a step of
+// its own: the call is made once, where it is written, and not again in every step after it. A script of only
+// such lines has steps.
+func TestScriptACallOnTheDefinitionsLineIsAStepNotState(t *testing.T) {
+	d := mustParse(t, "#!/bin/bash\nf() { echo first >> res.txt; }; f\nf\necho end\n")
+	if got := scriptNames(d); len(got) != 3 {
+		t.Fatalf("steps %v, want the call on the line, the call below it and the echo", got)
+	}
+	if len(d.Prelude) != 1 || d.Prelude[0].Text != "f() { echo first >> res.txt; }" {
+		t.Errorf("prelude %+v, want the definition alone", d.Prelude)
+	}
+	if d.Steps[0].Text != "f" || d.Steps[0].Prelude != 1 || d.Steps[1].Prelude != 1 {
+		t.Errorf("steps %+v", d.Steps)
+	}
+	// Only definitions and calls: not "no commands found".
+	for name, text := range map[string]string{
+		"two calls":   "f() { echo a; }; f; f\n",
+		"keyword":     "function a { echo a; }; function b { echo b; }; a; b\n",
+		"and":         "f() { echo a; } && f\n",
+		"quoted semi": "f() { echo \"a; }\"; }; f\n",
+		"comment":     "f() { echo a; # {\n}; f\n",
+	} {
+		d, err := parseScript("deploy.sh", []byte(text))
+		if err != nil || len(d.Steps) != 1 || len(d.Prelude) == 0 || d.Steps[0].Prelude != len(d.Prelude) {
+			t.Errorf("%s: %v steps %+v prelude %+v for:\n%s", name, err, d.Steps, d.Prelude, text)
+		}
+	}
+	// A definition alone, or with a redirect, is only state, as before.
+	if d := mustParse(t, "f() { echo r; } >> res.txt\nf\n"); len(d.Steps) != 1 || len(d.Prelude) != 1 {
+		t.Errorf("redirect: steps %v prelude %v", scriptNames(d), d.Prelude)
+	}
 }
