@@ -79,15 +79,17 @@ func TestMarkDoneRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		"without --resume":  {[]string{"--target", "prod", "s", "r", "ship", "--mark-done", "b", "--reason", "x"}, "--mark-done only applies with --resume"},
-		"without --reason":  {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "b"}, "--mark-done needs --reason"},
-		"with --revert":     {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--revert", id, "--mark-done", "b", "--reason", "x"}, "not for a revert"},
-		"a later step":      {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "c", "--reason", "x"}, `stopped at step "b"`},
-		"with --targets":    {[]string{"--targets", "prod", "s", "r", "ship", "--resume", "--fleet", "f", "--mark-done", "b", "--reason", "x"}, "--targets can't be used with --mark-done"},
-		"an unknown step":   {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "zz", "--reason", "x"}, `stopped at step "b"`},
-		"a blank step":      {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", " ", "--reason", "x"}, "--mark-done needs the name of the step"},
-		"an empty step":     {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done=", "--reason", "x"}, "--mark-done needs the name of the step"},
-		"whitespace reason": {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "b", "--reason", "  "}, "--mark-done needs --reason"},
+		"without --resume":      {[]string{"--target", "prod", "s", "r", "ship", "--mark-done", "b", "--reason", "x"}, "--mark-done only applies with --resume"},
+		"without --reason":      {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "b"}, "--mark-done needs --reason"},
+		"with --revert":         {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--revert", id, "--mark-done", "b", "--reason", "x"}, "not for a revert"},
+		"a later step":          {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "c", "--reason", "x"}, `stopped at step "b"`},
+		"with --targets":        {[]string{"--targets", "prod", "s", "r", "ship", "--resume", "--fleet", "f", "--mark-done", "b", "--reason", "x"}, "--targets can't be used with --mark-done"},
+		"--targets, blank":      {[]string{"--targets", "prod", "s", "r", "ship", "--resume", "--fleet", "f", "--mark-done=", "--reason", "x"}, "--mark-done needs the name of the step"},
+		"--targets, blank step": {[]string{"--targets", "prod", "s", "r", "ship", "--resume", "--fleet", "f", "--mark-done", " ", "--reason", "x"}, "--mark-done needs the name of the step"},
+		"an unknown step":       {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "zz", "--reason", "x"}, `stopped at step "b"`},
+		"a blank step":          {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", " ", "--reason", "x"}, "--mark-done needs the name of the step"},
+		"an empty step":         {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done=", "--reason", "x"}, "--mark-done needs the name of the step"},
+		"whitespace reason":     {[]string{"--target", "prod", "s", "r", "ship", "--resume", "--mark-done", "b", "--reason", "  "}, "--mark-done needs --reason"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := c.tool.c.applies
