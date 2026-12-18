@@ -55,8 +55,11 @@ type Event struct {
 	// Target is on the start event, and on every event of a run that is one
 	// target of a fleet (see Fleet), whose events interleave with the others'.
 	Target string `json:"target,omitempty"`
-	// Reason is why the run was started, on a start event.
+	// Reason is why the run was started, on a start event; why a step was
+	// marked done, on a marked-done step.
 	Reason string `json:"reason,omitempty"`
+	// MarkedBy is who marked the step done, on a marked-done step.
+	MarkedBy string `json:"marked_by,omitempty"`
 	// Change is the change ticket the run was made under, on a start event.
 	Change string `json:"change,omitempty"`
 	// Standard is set on a start event of a run made without a plan, as a
@@ -222,6 +225,8 @@ func writeStepText(out io.Writer, e Event) {
 		fmt.Fprintf(out, "%-11s %s (would park until %s)\n", e.Result, step, e.Due.UTC().Format("Mon 2006-01-02 15:04 UTC"))
 	case NotUndone:
 		fmt.Fprintf(out, "%-11s %s (it has no undo)\n", e.Result, step)
+	case MarkedDone:
+		fmt.Fprintf(out, "%-11s %s (by hand, by %s: %s)\n", e.Result, step, printable.Line(e.MarkedBy), printable.Line(e.Reason))
 	case Waited:
 		fmt.Fprintf(out, "%-11s %s (done after %s, %d checks)\n", e.Result, step, e.Waited, e.Checks)
 	case Retrying:
