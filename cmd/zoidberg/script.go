@@ -1366,7 +1366,10 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 			// f() { ...; }; f is a definition, state for the steps below it, and a call, a step: the call
 			// made again in every step after it would be wrong.
 			defs, rest := splitDefinitions(trimmed)
-			if rest != "" {
+			// What follows is classified like any command: state (set, export, ...) stays with the
+			// definitions, as before; only a command becomes a step.
+			restState, restErr := classify(rest, strings.Fields(rest), nil, first+1)
+			if rest != "" && !restState && restErr == nil {
 				for _, def := range defs {
 					d.Prelude = append(d.Prelude, preludeLine{def, first + 1})
 				}

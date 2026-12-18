@@ -1658,6 +1658,17 @@ func TestScriptACallOnTheDefinitionsLineIsAStepNotState(t *testing.T) {
 			t.Errorf("%s: %v steps %+v prelude %+v for:\n%s", name, err, d.Steps, d.Prelude, text)
 		}
 	}
+	// What follows a definition is classified like any command: state stays in the prelude, so the steps below keep it.
+	for name, text := range map[string]string{
+		"set":    "die() { echo \"$*\" >&2; exit 1; }; set -euo pipefail\ndeploy one\ndeploy two\n",
+		"export": "f() { echo hi; }; export X=1\ndeploy one\ndeploy two\n",
+		"assign": "f() { echo hi; }; X=1\ndeploy one\ndeploy two\n",
+	} {
+		d, err := parseScript("deploy.sh", []byte(text))
+		if err != nil || len(d.Steps) != 2 || len(d.Prelude) != 1 || d.Steps[0].Prelude != 1 {
+			t.Errorf("%s: %v steps %+v prelude %+v for:\n%s", name, err, d.Steps, d.Prelude, text)
+		}
+	}
 	// A definition alone, or with a redirect, is only state, as before.
 	if d := mustParse(t, "f() { echo r; } >> res.txt\nf\n"); len(d.Steps) != 1 || len(d.Prelude) != 1 {
 		t.Errorf("redirect: steps %v prelude %v", scriptNames(d), d.Prelude)
