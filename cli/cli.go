@@ -473,6 +473,15 @@ type runOpts struct {
 	cfg *config
 }
 
+// blankMarkDone refuses --mark-done given with no step name: left alone it would read as a plain resume,
+// which applies the stopped step again.
+func blankMarkDone(cmd *cobra.Command, step string) error {
+	if cmd.Flags().Changed("mark-done") && strings.TrimSpace(step) == "" {
+		return withCode(ExitUsage, errors.New("--mark-done needs the name of the step the run stopped at, from the failure message or runs show"))
+	}
+	return nil
+}
+
 // runAction runs an action, or checks it with a dry run, as o says: the code
 // behind an action's command and behind apply.
 func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *runOpts) (err error) {
@@ -542,8 +551,8 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if allowChanged && !resume {
 		return withCode(ExitUsage, errors.New("--allow-changed only applies with --resume"))
 	}
-	if cmd.Flags().Changed("mark-done") && strings.TrimSpace(o.markDone) == "" {
-		return withCode(ExitUsage, errors.New("--mark-done needs the name of the step the run stopped at, from the failure message or runs show"))
+	if err := blankMarkDone(cmd, o.markDone); err != nil {
+		return err
 	}
 	o.markDone = strings.TrimSpace(o.markDone)
 	switch {
@@ -1043,6 +1052,10 @@ func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Flags().Changed("revert") && strings.TrimSpace(revertRun) == "" {
 				return withCode(ExitUsage, errors.New("--revert needs the ID of a run, from runs"))
+			}
+			// Before the fork to a fleet, which only looks at a mark that has a name.
+			if err := blankMarkDone(cmd, markDone); err != nil {
+				return err
 			}
 			o := &runOpts{
 				dryRun: dryRun, resume: resume, yes: yes, allowChanged: allowChanged, nonInteractive: nonInteractive,
