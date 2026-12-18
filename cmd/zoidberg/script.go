@@ -570,6 +570,83 @@ func classify(text string, words []string, line int) (prelude bool, err error) {
 	return true, nil
 }
 
+// splitDefinitions cuts the function definitions off the front of a command that
+// starts with one: f() { ...; }; g() { ...; }; f; g gives the two definitions
+// and what follows, "f; g". A redirect after a definition belongs to it. rest is
+// empty when the command is only definitions (the command is then all state).
+func splitDefinitions(text string) (defs []string, rest string) {
+	for funcRE.MatchString(text) {
+		end := definitionEnd(text)
+		if end < 0 {
+			break
+		}
+		defs = append(defs, strings.TrimSpace(text[:end]))
+		text = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(text[end:]), ";"), "&&"))
+	}
+	return defs, text
+}
+
+// definitionEnd is where the definition at the start of text ends: after its
+// closing }, and the redirects that go with it, at the ; or && that follows (or
+// at the end of text). It is -1 when text has no body to close. Quotes and
+// comments are read as the shell reads them, so a } in one is not the end.
+func definitionEnd(text string) int {
+	depth, started := 0, false
+	var q byte
+	i := 0
+	for ; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case c == '\\' && q != '\'' && i+1 < len(text):
+			i++
+		case q != 0:
+			if c == q {
+				q = 0
+			}
+		case c == '"' || c == '\'':
+			q = c
+		case c == '#' && (i == 0 || strings.IndexByte(" \t\n;&|(", text[i-1]) >= 0):
+			for i < len(text) && text[i] != '\n' {
+				i++
+			}
+		case c == '{':
+			depth++
+			started = true
+		case c == '}':
+			depth--
+		}
+		if started && depth == 0 && c == '}' {
+			return afterRedirects(text, i+1)
+		}
+	}
+	if started && depth == 0 {
+		return len(text)
+	}
+	return -1
+}
+
+// afterRedirects is where a command ends that has its words up to i: at the next
+// ; or && outside quotes, or the end of text.
+func afterRedirects(text string, i int) int {
+	var q byte
+	for ; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case c == '\\' && q != '\'' && i+1 < len(text):
+			i++
+		case q != 0:
+			if c == q {
+				q = 0
+			}
+		case c == '"' || c == '\'':
+			q = c
+		case c == ';' || c == '&' && i+1 < len(text) && text[i+1] == '&':
+			return i
+		}
+	}
+	return len(text)
+}
+
 // nestedFuncRE finds a function definition after something else in a command: after a ; & | ( or {, or the
 // word then, do or else. function name { and name() { are both definitions.
 var nestedFuncRE = regexp.MustCompile(`(?:[;&|({]|\b(?:then|do|else)\b)\s*(?:function\s+[A-Za-z_][\w.:-]*\s*(?:\(\s*\))?|[A-Za-z_][\w.:-]*\s*\(\s*\))\s*\{`)
@@ -1283,6 +1360,20 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 		prelude, err := classify(trimmed, sc.list, first+1)
 		if err != nil {
 			return nil, err
+		}
+		if prelude && len(bodies) == 0 && funcRE.MatchString(trimmed) {
+			// f() { ...; }; f is a definition, state for the steps below it, and a call, a step: the call
+			// made again in every step after it would be wrong.
+			defs, rest := splitDefinitions(trimmed)
+			if rest != "" {
+				for _, def := range defs {
+					d.Prelude = append(d.Prelude, preludeLine{def, first + 1})
+				}
+				word, _, _ := strings.Cut(rest, " ")
+				d.Steps = append(d.Steps, scriptStep{Text: rest, Line: first + 1, Comment: pending, Prelude: len(d.Prelude), Block: openers[word] || word == "{" || strings.HasPrefix(rest, "(")})
+				pending = nil
+				continue
+			}
 		}
 		if prelude {
 			d.Prelude = append(d.Prelude, preludeLine{trimmed, first + 1})
