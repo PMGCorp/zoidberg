@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -318,6 +319,73 @@ func TestTheWebhookHearsThePark(t *testing.T) {
 	}
 }
 
+// A receiver matches a parked run by fields: the step it waits at and when it is due. A failed run and a
+// run that ended ok have neither (the negative control), and a resume that is too early, or a new run over a
+// parked one, never started and sends nothing.
+func TestTheWebhookSaysWhereARunParkedAndWhenItIsDue(t *testing.T) {
+	people(t, teamPeople)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	hook := newHookServer(t)
+	t.Setenv("TEST_RUN_WEBHOOK", hook.URL)
+	cfg := writeConfig(t, `{"targets": {"prod": {"webhook": "env:TEST_RUN_WEBHOOK"}}}`)
+	state, tool := t.TempDir(), newParkTool()
+	// run returns the end message of the run, or says that none was sent.
+	run := func(who string, args ...string) (runMessage, int, error) {
+		t.Helper()
+		as(t, who)
+		asUser(t, who)
+		before := len(hook.raw)
+		_, _, err := execute(t.Context(), state, tool.systems(), strings.NewReader(""), append([]string{"--config", cfg, "--target", "prod"}, args...)...)
+		msgs := hook.got()[before:]
+		if len(msgs) == 0 {
+			return runMessage{}, 0, err
+		}
+		return msgs[len(msgs)-1], len(msgs), err
+	}
+	noKeys := func(raw string, keys ...string) {
+		t.Helper()
+		for _, k := range keys {
+			if strings.Contains(raw, `"`+k+`"`) {
+				t.Errorf("the message has %q: %s", k, raw)
+			}
+		}
+	}
+	setClock(t, utcTime("2026-03-02 09:00"), "UTC")
+
+	// A failed run: a failed step, and nothing about a park.
+	tool.before.applyErr = errors.New("boom")
+	end, n, err := run("alice", "s", "r", "soak")
+	if ExitCode(err) != ExitFailed || n != 2 || end.Result != "failed" || end.FailedStep != "lower" || end.ParkedStep != "" || end.Due != "" {
+		t.Errorf("failed: %v, %d messages, %+v", err, n, end)
+	}
+	noKeys(hook.raw[len(hook.raw)-1], "parked_step", "due")
+	tool.before.applyErr = nil
+
+	// A run that parks: the step and the due time, and no failed step.
+	end, n, err = run("alice", "s", "r", "soak")
+	if ExitCode(err) != ExitParked || n != 2 || end.Result != "parked" || end.ParkedStep != "soak" || end.Due != "2026-03-03T09:00:00Z" || end.FailedStep != "" {
+		t.Errorf("parked: %v, %d messages, %+v", err, n, end)
+	}
+	noKeys(hook.raw[len(hook.raw)-1], "failed_step")
+
+	// Too early, and a new run over it: nothing is sent.
+	setClock(t, utcTime("2026-03-03 08:59"), "UTC")
+	if _, n, err = run("bob", "s", "r", "soak", "--resume"); ExitCode(err) != ExitParked || n != 0 {
+		t.Errorf("early resume: %v, %d messages", err, n)
+	}
+	if _, n, err = run("bob", "s", "r", "soak"); ExitCode(err) != ExitLocked || n != 0 {
+		t.Errorf("new run over a park: %v, %d messages", err, n)
+	}
+
+	// Due: the resume ends ok, with neither field.
+	setClock(t, utcTime("2026-03-03 09:00"), "UTC")
+	end, n, err = run("bob", "s", "r", "soak", "--resume")
+	if err != nil || n != 2 || end.Result != "ok" || end.ParkedStep != "" || end.Due != "" {
+		t.Errorf("resume: %v, %d messages, %+v", err, n, end)
+	}
+	noKeys(hook.raw[len(hook.raw)-1], "parked_step", "due", "failed_step")
+}
+
 // A new run over a parked one is refused, and the refusal's own advice works:
 // --revert of the parked run ends the park (on its lines) and undoes what it
 // changed; the too-early resumes leave no trail.
@@ -554,5 +622,29 @@ func TestARevertDeclinedAtTheGateLeavesTheRunParked(t *testing.T) {
 	show, _, err := run("", "runs", "show", id)
 	if err != nil || !strings.Contains(show, "abandoned by alice (by --revert): CHG-5") {
 		t.Errorf("runs show: %v\n%s", err, show)
+	}
+}
+
+// due is UTC however the engine holds it, and a Fresh park (a new run refused over a parked one, which the
+// webhook is not told of in a real run) names no parked step.
+func TestWebhookEndForAParkedErrorIsUTC(t *testing.T) {
+	hook := newHookServer(t)
+	zone := time.FixedZone("plus2", 2*3600)
+	due := time.Date(2026, 3, 3, 11, 0, 0, 0, zone)
+	for _, tc := range []struct {
+		name       string
+		err        *engine.ParkedError
+		step, want string
+	}{
+		{"plain", &engine.ParkedError{Step: "soak", Due: due}, "soak", "2026-03-03T09:00:00Z"},
+		{"fresh", &engine.ParkedError{Step: "soak", Due: due, Fresh: true}, "", ""},
+	} {
+		before := len(hook.got())
+		w := &webhook{url: hook.URL, warn: io.Discard, msg: runMessage{V: 1, Tool: "tool", Action: "s r a", Target: "prod"}}
+		w.end(t.Context(), &parkedError{msg: "parked", p: tc.err})
+		msgs := hook.got()[before:]
+		if len(msgs) != 1 || msgs[0].ParkedStep != tc.step || msgs[0].Due != tc.want {
+			t.Errorf("%s: %+v", tc.name, msgs)
+		}
 	}
 }

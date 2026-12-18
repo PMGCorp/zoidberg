@@ -54,6 +54,10 @@ type runMessage struct {
 	// ok, failed, needs-person, interrupted, ...
 	Result     string `json:"result,omitempty"`
 	FailedStep string `json:"failed_step,omitempty"`
+	// ParkedStep and Due are on the end message of a run that parked: the step
+	// it waits at, and when it can be resumed (RFC3339, UTC).
+	ParkedStep string `json:"parked_step,omitempty"`
+	Due        string `json:"due,omitempty"`
 	// Step, Who and Command are on an awaiting message: the step another person
 	// must confirm, who may, and what they type.
 	Step    string `json:"step,omitempty"`
@@ -66,13 +70,13 @@ type runMessage struct {
 // them: a character that prints as nothing or reorders the text around it (a zero-width space, a
 // right-to-left override), or a control character, is written as an escape such as \u202e, so what the
 // chat shows is what is there. The chat service decodes the JSON, so escaping it there would not help.
-// The text, the reason, the user, the step a run failed at or waits at, and who may confirm it and what
+// The text, the reason, the user, the step a run failed at, parked at or waits at, and who may confirm it and what
 // they type are for people; the tool, the action, the target, the values (which a receiver may match
 // on, and which the text already shows in the form above), the run it reverts, the result and the time
-// are for programs, and stay exact.
+// are for programs, and stay exact (the time a parked run is due among them).
 func (m runMessage) forPeople() runMessage {
 	m.Text, m.Reason, m.User = printable.Line(m.Text), printable.Line(m.Reason), printable.Line(m.User)
-	m.FailedStep, m.Step = printable.Line(m.FailedStep), printable.Line(m.Step)
+	m.FailedStep, m.ParkedStep, m.Step = printable.Line(m.FailedStep), printable.Line(m.ParkedStep), printable.Line(m.Step)
 	m.Who, m.Command = printable.Line(m.Who), printable.Line(m.Command)
 	return m
 }
@@ -156,6 +160,7 @@ func (w *webhook) end(ctx context.Context, err error) {
 	text := w.msg.Result
 	if p, ok := errors.AsType[*engine.ParkedError](err); ok && !p.Fresh {
 		text += " at " + p.Step + " until " + p.Due.UTC().Format("Mon 2006-01-02 15:04 UTC")
+		w.msg.ParkedStep, w.msg.Due = p.Step, p.Due.UTC().Format(time.RFC3339)
 	}
 	if stepErr, ok := errors.AsType[*engine.StepError](err); ok {
 		w.msg.FailedStep = stepErr.Step

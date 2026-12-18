@@ -297,16 +297,16 @@ func TestWebhookShowsInvisibleCharactersAsEscapes(t *testing.T) {
 func TestWebhookMessageForPeople(t *testing.T) {
 	m := runMessage{V: 1, Event: "awaiting", Text: "t" + hidden, Tool: "tool", Action: "s r a", Target: "prod",
 		Values: map[string]string{"k": hidden}, Reason: "r" + hidden, User: "u" + hidden, Reverts: "run1",
-		Result: "failed", FailedStep: "f" + hidden, Step: "s" + hidden, Who: "w" + hidden, Command: "c" + hidden, Time: "2026-01-01T00:00:00Z"}
+		Result: "failed", FailedStep: "f" + hidden, ParkedStep: "p" + hidden, Due: "2026-01-02T00:00:00Z", Step: "s" + hidden, Who: "w" + hidden, Command: "c" + hidden, Time: "2026-01-01T00:00:00Z"}
 	got := m.forPeople()
 	for name, v := range map[string]string{"text": got.Text, "reason": got.Reason, "user": got.User,
-		"failed_step": got.FailedStep, "step": got.Step, "who": got.Who, "command": got.Command} {
+		"failed_step": got.FailedStep, "parked_step": got.ParkedStep, "step": got.Step, "who": got.Who, "command": got.Command} {
 		if !strings.HasSuffix(v, shown) {
 			t.Errorf("%s = %q, want it to end with the escapes %q", name, v, shown)
 		}
 		noHidden(t, name, v)
 	}
-	if got.Values["k"] != hidden || got.Tool != "tool" || got.Action != "s r a" || got.Target != "prod" || got.Reverts != "run1" || got.Result != "failed" {
+	if got.Values["k"] != hidden || got.Tool != "tool" || got.Action != "s r a" || got.Target != "prod" || got.Reverts != "run1" || got.Result != "failed" || got.Due != "2026-01-02T00:00:00Z" {
 		t.Errorf("a field for programs was changed: %+v", got)
 	}
 	if m.Text != "t"+hidden || m.Values["k"] != hidden {
