@@ -145,7 +145,7 @@ func initProject(dir string, p project) error {
 		}
 		return err
 	}
-	if p.Module == "" || strings.ContainsAny(p.Module, " \t\n\"'`") {
+	if p.Module == "" || strings.ContainsAny(p.Module, " \t\n\"'`") || slices.Contains(strings.Split(p.Module, "/"), "") {
 		return fmt.Errorf("module path %q: use a path such as example.com/%s", p.Module, p.Tool)
 	}
 	if reservedModules[p.Module] {

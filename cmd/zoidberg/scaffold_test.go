@@ -628,7 +628,7 @@ func TestInitNotesAModulePathWithNoDot(t *testing.T) {
 			args, path = append(args, "--module", tc.module), tc.module
 		}
 		out := initOut(args...)
-		for _, want := range []string{`the module path "` + path + `" has no dot`, "cd " + tc.tool + " && go mod edit -module github.com/you/" + tc.tool} {
+		for _, want := range []string{`the module path "` + path + `" has no dot in its first element`, "cd " + tc.tool + " && go mod edit -module github.com/you/" + tc.tool} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v: no %q in:\n%s", args, want, out)
 			}
@@ -637,6 +637,26 @@ func TestInitNotesAModulePathWithNoDot(t *testing.T) {
 	for _, args := range [][]string{{"init", "dotted", "--module", "example.com/dotted"}, {"init", "hub", "--module", "github.com/you/hub"}, {"init", "bare", "--module", "example.com"}} {
 		if out := initOut(args...); strings.Contains(out, "has no dot") {
 			t.Errorf("%v: a note for a path with a dot:\n%s", args, out)
+		}
+	}
+}
+
+// A module path with an empty element, such as "/" or "acme/", is refused like any other bad path, and nothing is created.
+func TestInitRefusesAModulePathWithAnEmptyElement(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, module := range []string{"/", "acme/", "/acme", "acme//ops"} {
+		var out strings.Builder
+		cmd := command()
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs([]string{"init", "ops", "--module", module})
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), "module path") {
+			t.Errorf("--module %q: err %v\n%s", module, err, out.String())
+		}
+		if _, statErr := os.Stat("ops"); statErr == nil {
+			t.Errorf("--module %q created the project", module)
+			os.RemoveAll("ops")
 		}
 	}
 }
