@@ -442,7 +442,7 @@ const guideURL = "https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/"
 
 // prose makes text that is shown as Markdown (not in a code span or block) show
 // as written: a "<" that starts a name, such as <host>, would be read as an HTML
-// tag and vanish, so it gets a backslash, unless it already has one. A code span in the text is left as it is.
+// tag and vanish, so it gets a backslash, unless it already has one. An autolink, <https://example.com>, is left as it is. A code span in the text is left as it is.
 func prose(s string) string {
 	if !strings.Contains(s, "<") {
 		return s
@@ -464,6 +464,10 @@ func prose(s string) string {
 			}
 			b.WriteString(s[i : i+n+end+n])
 			i += n + end + n
+		case c == '<' && backslashes(s[:i])%2 == 0 && autolinkLen(s[i:]) > 0:
+			n := autolinkLen(s[i:])
+			b.WriteString(s[i : i+n])
+			i += n
 		case c == '<' && i+1 < len(s) && (s[i+1] >= 'a' && s[i+1] <= 'z' || s[i+1] >= 'A' && s[i+1] <= 'Z' || s[i+1] == '/' || s[i+1] == '!' || s[i+1] == '?'):
 			if backslashes(s[:i])%2 == 1 { // already escaped by its author
 				b.WriteByte('<')
@@ -477,6 +481,21 @@ func prose(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// autolinkLen is the length of an autolink such as <https://example.com/x> at
+// the start of s, or 0 if s doesn't start with one. It stands as written: that
+// is how Markdown makes a link of it, and it is no tag. Only http and https
+// ones are: another "<word:rest>" is more likely a placeholder.
+func autolinkLen(s string) int {
+	if !strings.HasPrefix(s, "<http://") && !strings.HasPrefix(s, "<https://") {
+		return 0
+	}
+	end := strings.IndexAny(s[1:], "> \t\n<")
+	if end < 0 || s[1+end] != '>' || end == len("http://") || end == len("https://") {
+		return 0
+	}
+	return end + 2
 }
 
 // backslashes counts the backslashes at the end of s.

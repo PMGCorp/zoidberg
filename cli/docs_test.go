@@ -592,16 +592,20 @@ func TestExampleDocsHaveNoBareTags(t *testing.T) {
 // backslashes before it the backslash is escaped and the "<" still needs its own.
 func TestProse(t *testing.T) {
 	for in, want := range map[string]string{
-		"plain":                  "plain",
-		"a<b and 1 < 2":          `a\<b and 1 < 2`, // a "<" before a space is not a name
-		"<host>":                 `\<host>`,
-		`\<host>`:                `\<host>`,
-		`\\<host>`:               `\\\<host>`,
-		`\\\<host>`:              `\\\<host>`,
-		"</x> <!-- x --> <?x ?>": `\</x> \<!-- x --> \<?x ?>`,
-		"in `<host>` and <user>": "in `<host>` and \\<user>",
-		"``<a>`` <b> `<c>`":      "``<a>`` \\<b> `<c>`",
-		"one ` and <b>":          "one ` and \\<b>",
+		"plain":         "plain",
+		"a<b and 1 < 2": `a\<b and 1 < 2`, // a "<" before a space is not a name
+		"<host>":        `\<host>`,
+		"see <https://a.example/x?y=1> and <host>": `see <https://a.example/x?y=1> and \<host>`,
+		`\<https://a.example>`:                     `\<https://a.example>`,
+		"<https://> <http://a b> <https://a<b>":    `\<https://> \<http://a b> \<https://a\<b>`,
+		"<id:5>":                                   `\<id:5>`,
+		`\<host>`:                                  `\<host>`,
+		`\\<host>`:                                 `\\\<host>`,
+		`\\\<host>`:                                `\\\<host>`,
+		"</x> <!-- x --> <?x ?>":                   `\</x> \<!-- x --> \<?x ?>`,
+		"in `<host>` and <user>":                   "in `<host>` and \\<user>",
+		"``<a>`` <b> `<c>`":                        "``<a>`` \\<b> `<c>`",
+		"one ` and <b>":                            "one ` and \\<b>",
 	} {
 		if got := prose(in); got != want {
 			t.Errorf("prose(%q) = %q, want %q", in, got, want)
