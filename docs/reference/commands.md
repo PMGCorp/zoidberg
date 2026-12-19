@@ -73,7 +73,7 @@ Every action takes these, besides its own parameters. A parameter can't have one
 | `--confirm-wait` | How long to wait for a manual step or gate that the target's rules hand to another person ([`rules.confirm`](targets-file.md#a-confirm-rule)): they confirm it with [`runs confirm`](../guides/second-person.md). When nobody does in time the run stops with exit code 3, and `--resume` goes on; `0` stops at once. 15 minutes when left out. |
 | `--explain` | The same as `--dry-run`. |
 | `--fleet` | With `--targets` and `--resume`: the fleet run to continue, by ID or the start of one. |
-| `--mark-done` | With `--resume` and `--reason`: say the step the run stopped at was done by hand, and continue at the next one without checking or applying it. Only a step that failed or needs a person is marked, not a gate, a manual step, a parked run or a revert. The audit log records who and why. |
+| `--mark-done` | With `--resume` and `--reason`: say the step the run stopped at was done by hand, and continue at the next one without checking or applying it. Only a step that failed, needs a person's fix or was in progress when the run was killed is marked, not a gate, a manual step, a parked run or a revert. The audit log records who and why. |
 | `--max-failures` | With `--targets`: stop starting targets once more than this many failed. A number, or a percentage of the targets such as `10%`, which is rounded down. 0 means the first failure stops it. |
 | `--non-interactive` | Never ask: a manual step or gate that needs an answer fails with exit code 3. The default when stdin is not a terminal. |
 | `--output` | `text`, or `json` for one JSON event per line on stdout: see [JSON events](json-events.md). |
