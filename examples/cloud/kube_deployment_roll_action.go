@@ -72,10 +72,9 @@ func kubeDeploymentRoll() cli.Action {
 				// Not kubectl rollout status: it blocks inside one command, and its
 				// exit code doesn't say whether it timed out or the rollout failed.
 				// This reads the counts, and the engine waits and polls.
-				engine.Limit(&cloudStep{
-					name: "rollout",
-					doc:  "check: the Deployment's controller has seen its latest spec, and all its replicas are updated and available\napply: none, the run waits for it",
-					check: func(ctx context.Context) (bool, error) {
+				engine.WaitUntilDone("rollout",
+					"the Deployment's controller has seen its latest spec, and all its replicas are updated and available",
+					func(ctx context.Context, _ *engine.Env) (bool, error) {
 						// --ignore-not-found: before the first apply (a dry run reads this
 						// too) there is no Deployment to read, and that is "not yet".
 						out, err := k.out(ctx, "get", "deployment", name, "--ignore-not-found", "-o",
@@ -84,8 +83,7 @@ func kubeDeploymentRoll() cli.Action {
 							return false, err
 						}
 						return rolledOut(out)
-					},
-				}, engine.Limits{Poll: rolloutPoll, Within: rolloutWithin}),
+					}, engine.Limits{Poll: rolloutPoll, Within: rolloutWithin}),
 			}, nil
 		},
 	}
