@@ -148,11 +148,10 @@ func kubeNodeUpgrade() cli.Action {
 						return err
 					},
 				}, "the new kubelet is the one running"), engine.Limits{Timeout: 2 * time.Minute}),
-				engine.Limit(engine.Purpose(&nodeStep{
-					name:  "wait-ready",
-					doc:   "check: the node is Ready and reports kubelet " + reported + "\napply: none, the run waits for it",
-					check: func(ctx context.Context) (bool, error) { return k.ready(ctx, node, reported) },
-				}, "the node is back in service before pods are placed on it again"), engine.Limits{Poll: readyPoll, Within: readyWithin}),
+				engine.Purpose(engine.WaitUntilDone("wait-ready", "the node is Ready and reports kubelet "+reported,
+					func(ctx context.Context, _ *engine.Env) (bool, error) { return k.ready(ctx, node, reported) },
+					engine.Limits{Poll: readyPoll, Within: readyWithin}),
+					"the node is back in service before pods are placed on it again"),
 				engine.Purpose(&nodeStep{
 					name: "uncordon",
 					doc: "check: kubectl get node " + node + ", spec.unschedulable is not true, or the node doesn't carry the annotation " + cordonMark + " (it was cordoned by someone else, and stays so)\n" +

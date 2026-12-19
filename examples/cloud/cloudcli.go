@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -59,12 +58,7 @@ func (s *cloudStep) Name() string { return s.name }
 
 func (s *cloudStep) Check(ctx context.Context, _ *engine.Env) (bool, error) { return s.check(ctx) }
 
-func (s *cloudStep) Apply(ctx context.Context, _ *engine.Env) error {
-	if s.apply == nil {
-		return errors.New(s.name + " only checks") // not reached: its check fails or waits instead
-	}
-	return s.apply(ctx)
-}
+func (s *cloudStep) Apply(ctx context.Context, _ *engine.Env) error { return s.apply(ctx) }
 
 // Doc says what the step checks and does, for docs.
 func (s *cloudStep) Doc() string { return s.doc }
