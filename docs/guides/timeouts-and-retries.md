@@ -146,6 +146,12 @@ func exportSteps(name string, exec httpexec.Executor) ([]engine.Step, error) {
   `waited`.
 - When `Within` passes, the step fails with `not done after 30m (181 checks)`. `--resume`
   doesn't start the export again, and waits again; so does a new run, whose check finds it.
+- A step of your own that only waits needs no `Apply`: `engine.WaitUntilDone(name, checks, check, limits)` takes the name,
+  a few words on what it waits for (the docs show it as the step's check, and "apply: none, the run waits for it"), the
+  check as a function and the limits. It panics without `Poll` and `Within`, as `Limit` does for one of them, so a wait that
+  could not wait is found when the tool is built, not when the run reaches it. `Park`, `Attempts` and `Timeout` work as they
+  do here. The ready-made steps above need no such wrapper: an `httpexec.Step` or `shell.Step` with only a check is a wait
+  once it has `Poll` and `Within`.
 - Waiting isn't an attempt. A check that fails, such as on a network blip or a 429, is an
   attempt: give the step `Attempts` too, as above, or the first failure ends the wait.
   `Attempts` counts failures in a row: after a check that answers, they start again from one,

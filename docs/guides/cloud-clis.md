@@ -128,18 +128,17 @@ That is the Deployment, and the pods are another thing. The next step reads the 
 Deployment's controller keeps, and says the rollout is done when it has seen the latest spec and every
 wanted replica is updated and available, and the old replicas have been told to stop (a pod that is
 shutting down is not counted, so it may be running still: wait for it yourself if the next step
-needs the old version gone). It has no apply: with `Poll` and
-`Within` the run waits for it, and fails if it takes too long ([Timeouts and
+needs the old version gone). It has no apply: `engine.WaitUntilDone` takes a name, what it checks, the
+check and `Poll` and `Within`, and the run waits for it, and fails if it takes too long ([Timeouts and
 retries](timeouts-and-retries.md)):
 
 ```go
 // Not kubectl rollout status: it blocks inside one command, and its
 // exit code doesn't say whether it timed out or the rollout failed.
 // This reads the counts, and the engine waits and polls.
-engine.Limit(&cloudStep{
-	name: "rollout",
-	doc:  "check: the Deployment's controller has seen its latest spec, and all its replicas are updated and available\napply: none, the run waits for it",
-	check: func(ctx context.Context) (bool, error) {
+engine.WaitUntilDone("rollout",
+	"the Deployment's controller has seen its latest spec, and all its replicas are updated and available",
+	func(ctx context.Context, _ *engine.Env) (bool, error) {
 		// --ignore-not-found: before the first apply (a dry run reads this
 		// too) there is no Deployment to read, and that is "not yet".
 		out, err := k.out(ctx, "get", "deployment", name, "--ignore-not-found", "-o",
@@ -148,8 +147,7 @@ engine.Limit(&cloudStep{
 			return false, err
 		}
 		return rolledOut(out)
-	},
-}, engine.Limits{Poll: rolloutPoll, Within: rolloutWithin}),
+	}, engine.Limits{Poll: rolloutPoll, Within: rolloutWithin}),
 ```
 
 `kubectl rollout status` does the same in one blocking command, and that is why it isn't used:
