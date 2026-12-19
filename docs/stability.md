@@ -7,8 +7,8 @@ someone deciding whether to build on zoidberg, and for someone who contributes t
 
 In short:
 
-- A **patch** release (`v0.23.1`) never breaks anything. It fixes bugs, and may close a security hole.
-- A **minor** release (`v0.23.0`) breaks only a part marked experimental, or something that an earlier
+- A **patch** release (`v0.24.1`) never breaks anything. It fixes bugs, and may close a security hole.
+- A **minor** release (`v0.24.0`) breaks only a part marked experimental, or something that an earlier
   minor release marked `Deprecated:` and that [Upgrading](upgrading.md) lists. Two exceptions, both
   said in [Upgrading](upgrading.md): a floor can rise (rule 4 below), and the maintainer can decide a
   break that skips the deprecation (rule 5).
