@@ -17,6 +17,10 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+**New, nothing to change:** `engine.WaitUntilDone(name, checks, check, limits)` makes a step that only waits, for a step of your own: no `Apply` to write that is never called, and the generated docs say "apply: none, the run waits for it". `limits` must have `Poll` and `Within`, or it panics when the tool is built. Steps that wait with `Limit` and `Poll` today work as before.
+
 ## v0.24.0
 
 **Fixed:** a command the tool prints for you to paste (`runs confirm`, a plan's approve and apply, the hint for marking a step done) wrote an invisible or reordering character in a step or file name, such as a right-to-left override, as `\u202e` inside `$'...'`. macOS's own bash (3.2) doesn't read that, so the pasted command named a different step and failed. The character is now written as the bytes of its UTF-8 (`\xe2\x80\xae`), which bash 3.2, newer bash and zsh read back as the same name; the dash that ships with macOS (`/bin/dash`) reads no `$'...'` at all. Only a name with such a character is printed differently. The guide and the commands page now say a step can be marked done when it failed, needs a person's fix or was in progress when the run was killed.
