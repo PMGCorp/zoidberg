@@ -547,6 +547,19 @@ func TestShellQuoteReadsBackInEveryShell(t *testing.T) {
 	}
 }
 
+// strconv.Quote never writes an escape above U+10FFFF, but utf8Escapes must not turn one into a character
+// if it is given one: it stays as written.
+func TestUtf8EscapesLeavesNonCharacters(t *testing.T) {
+	for _, in := range []string{`a\U00110000b`, `a\Uffffffffb`, `a\u12`, `a\`} {
+		if got := utf8Escapes(in); got != in {
+			t.Errorf("utf8Escapes(%q) = %q, want it unchanged", in, got)
+		}
+	}
+	if got, want := utf8Escapes(`a\U0010ffffb`), `a\xf4\x8f\xbf\xbfb`; got != want {
+		t.Errorf("utf8Escapes of the last character = %q, want %q", got, want)
+	}
+}
+
 // A log removed between being found and being read, as runs clean removes
 // one, has no runs, and runs doesn't warn that its runs are missing. A
 // dangling link stands in for it here.

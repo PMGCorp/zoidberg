@@ -1033,7 +1033,7 @@ func shellQuote(s string) string {
 
 // utf8Escapes writes the \uXXXX and \UXXXXXXXX escapes of a quoted string as the bytes of the character
 // (\xe2\x80\xae), which every bash reads: macOS's bash 3.2 reads no \u in $'...'. A backslash that is
-// itself escaped (\\u) is left alone.
+// itself escaped (\\u) is left alone, and so is an escape above U+10FFFF, which is no character.
 func utf8Escapes(body string) string {
 	var b strings.Builder
 	for i := 0; i < len(body); i++ {
@@ -1049,7 +1049,7 @@ func utf8Escapes(body string) string {
 			digits = 8
 		}
 		if digits > 0 && i+2+digits <= len(body) {
-			if r, err := strconv.ParseUint(body[i+2:i+2+digits], 16, 32); err == nil {
+			if r, err := strconv.ParseUint(body[i+2:i+2+digits], 16, 32); err == nil && r <= utf8.MaxRune {
 				for _, c := range utf8.AppendRune(nil, rune(r)) {
 					fmt.Fprintf(&b, `\x%02x`, c)
 				}
