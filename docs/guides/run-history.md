@@ -99,7 +99,7 @@ message that the resume marked the step (`marked_done`, with the `reason`).
 
 What a mark can and can't do:
 
-- **Only the step the run stopped at,** and only one that failed or needs a person's fix. Another step's name is
+- **Only the step the run stopped at,** and only one that failed, needs a person's fix, or was in progress when the run was killed. Another step's name is
   refused with the one the run stopped at. `--reason` is required.
 - **Not a way round an approval.** A gate, a manual step, a step handed to another person, a parked run and a
   revert can't be marked done: answer the gate or manual step, wait for the park or end it with `--abandon`.

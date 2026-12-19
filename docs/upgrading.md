@@ -19,6 +19,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**Fixed:** a command the tool prints for you to paste (`runs confirm`, a plan's approve and apply, the hint for marking a step done) wrote an invisible or reordering character in a step or file name, such as a right-to-left override, as `\u202e` inside `$'...'`. macOS's own bash (3.2) doesn't read that, so the pasted command named a different step and failed. The character is now written as the bytes of its UTF-8 (`\xe2\x80\xae`), which bash 3.2, newer bash and zsh read back as the same name; dash reads no `$'...'` at all. Only a name with such a character is printed differently. The guide and the commands page now say a step can be marked done when it failed, needs a person's fix or was in progress when the run was killed.
+
 **New, nothing to change:** `--resume --mark-done STEP --reason "..."` says the step a run stopped at was done by hand, and goes on from the next step without checking or applying it. The audit log gets a step line with the result `marked-done`, `marked_by` and `reason` (and `plan` for a plan's run); `runs show`, the change record and the target's webhook (`marked_done` on its messages) say who and why. A gate, a manual step, a parked run and a revert can't be marked. A revert and `--undo-on-failure` leave a marked step alone and say so. New in `engine`: `Options.MarkDone`, the result `MarkedDone`, `MarkDoneError` and `RunChanges.MarkedDone`. See [run history](guides/run-history.md#a-step-you-fixed-by-hand).
 
 **Changed:** `mark-done` is now a flag every action takes, so a parameter can't be called `mark-done`: `New` panics for one. Rename the parameter before you upgrade. Nothing else changes.
