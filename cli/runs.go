@@ -17,6 +17,7 @@ import (
 	"sync"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"encoding/json/v2"
 
@@ -1011,7 +1012,6 @@ func resumeCommandFor(g *globals, r *runInfo, keep func(name string) bool) strin
 
 var (
 	plainWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
-	c1Escape  = regexp.MustCompile(`\\u00([89][0-9a-f])`)
 )
 
 // shellQuote quotes s for a POSIX shell when it needs it. A value with a
@@ -1026,11 +1026,41 @@ func shellQuote(s string) string {
 		// $'...' reads, even in macOS's bash 3.2; other text stays as it
 		// is. Only a quote needs escaping there, and a double quote doesn't.
 		body := strings.ReplaceAll(q[1:len(q)-1], `\"`, `"`)
-		// bash 3.2 doesn't read \u: write a C1 control as its UTF-8 bytes.
-		body = c1Escape.ReplaceAllString(body, `\xc2\x$1`)
-		return "$'" + strings.ReplaceAll(body, "'", `\'`) + "'"
+		return "$'" + strings.ReplaceAll(utf8Escapes(body), "'", `\'`) + "'"
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// utf8Escapes writes the \uXXXX and \UXXXXXXXX escapes of a quoted string as the bytes of the character
+// (\xe2\x80\xae), which every bash reads: macOS's bash 3.2 reads no \u in $'...'. A backslash that is
+// itself escaped (\\u) is left alone.
+func utf8Escapes(body string) string {
+	var b strings.Builder
+	for i := 0; i < len(body); i++ {
+		if body[i] != '\\' || i+1 == len(body) {
+			b.WriteByte(body[i])
+			continue
+		}
+		digits := 0
+		switch body[i+1] {
+		case 'u':
+			digits = 4
+		case 'U':
+			digits = 8
+		}
+		if digits > 0 && i+2+digits <= len(body) {
+			if r, err := strconv.ParseUint(body[i+2:i+2+digits], 16, 32); err == nil {
+				for _, c := range utf8.AppendRune(nil, rune(r)) {
+					fmt.Fprintf(&b, `\x%02x`, c)
+				}
+				i += 1 + digits
+				continue
+			}
+		}
+		b.WriteString(body[i : i+2]) // an escape Quote writes and bash reads: \n, \x1b, \\
+		i++
+	}
+	return b.String()
 }
 
 func dash(s string) string {

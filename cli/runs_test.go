@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"runtime"
@@ -506,11 +507,43 @@ func TestShellQuoteControlCharacters(t *testing.T) {
 		"it's":            `'it'\''s'`,
 		"a\x1bb":          `$'a\x1bb'`,
 		"c1 \u009b31m":    `$'c1 \xc2\x9b31m'`,
+		"a\u202eb":        `$'a\xe2\x80\xaeb'`,
+		"a\U000e0001b":    `$'a\xf3\xa0\x80\x81b'`,
+		`a\u202eb`:        `'a\u202eb'`,
 		"it's\n\"x\"\\ ✓": `$'it\'s\n"x"\\ ✓'`,
 	} {
 		if got := shellQuote(in); got != want {
 			t.Errorf("shellQuote(%q) = %s, want %s", in, got, want)
 		}
+	}
+}
+
+// What shellQuote writes is read back as the same bytes by every shell a person pastes it into: macOS's
+// bash 3.2 reads no \u or \U in $'...', so a name with an invisible or reordering character must not use them.
+func TestShellQuoteReadsBackInEveryShell(t *testing.T) {
+	names := []string{
+		"plain", "it's", "a b", "a$b", "a`x`b", "a!b", `a"b`, `a\b`, "a\nb", "a\x1bb", "a\x7fb", "a\u0085b", "a\u009bb",
+		"a\u202eb", "a\u200bb", "a\u2028b", "a\ufeffb", "a\U000e0001b", "\u202e'\u202e", "é ✓", "a\xffb",
+		`a\u202eb`, `\\u202e`, `a\x1bb`, "\u202e\\u202e",
+	}
+	shells := map[string]string{"bash 3.2 or the system bash": "/bin/bash"}
+	for _, name := range []string{"bash", "zsh"} {
+		if path, err := exec.LookPath(name); err == nil {
+			shells[name] = path
+		}
+	}
+	for label, path := range shells {
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+		t.Run(label, func(t *testing.T) {
+			for _, name := range names {
+				out, err := exec.CommandContext(t.Context(), path, "-c", "printf %s "+shellQuote(name)).Output()
+				if err != nil || string(out) != name {
+					t.Errorf("%s reads %s as %q (%v), want %q", path, shellQuote(name), out, err, name)
+				}
+			}
+		})
 	}
 }
 
