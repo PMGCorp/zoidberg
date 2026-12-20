@@ -1691,3 +1691,132 @@ func TestScriptADefinitionInAHereDocumentOrCommentIsText(t *testing.T) {
 	refused(t, "#!/bin/bash\ncat <<'EOF' && f() { echo f; }\ntext\nEOF\nf\n", "a function defined inside another command")
 	refused(t, "#!/bin/bash\necho a; f() { echo f; } # a note\nf\n", "a function defined inside another command")
 }
+
+// inSteps runs a script as the imported tool would: each step in a shell of its own, after the prelude lines above
+// it, in one folder, and returns what they wrote to log. native runs the script itself.
+func inSteps(t *testing.T, bash string, d *scriptDraft) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, s := range d.Steps {
+		var lines []string
+		for _, p := range d.Prelude[:s.Prelude] {
+			lines = append(lines, p.Text)
+		}
+		cmd := exec.CommandContext(t.Context(), bash, "-c", strings.Join(append(lines, s.Text), "\n"))
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("step %q: %v\n%s", s.Text, err, out)
+		}
+	}
+	return readLog(t, dir)
+}
+
+func native(t *testing.T, bash, script string) string {
+	t.Helper()
+	dir := t.TempDir()
+	cmd := exec.CommandContext(t.Context(), bash, "-c", script)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("native: %v\n%s", err, out)
+	}
+	return readLog(t, dir)
+}
+
+func readLog(t *testing.T, dir string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(strings.Fields(string(b)), " ")
+}
+
+// A command after a definition on the same line is judged as the shell reads the list: state stays in the prelude,
+// the first command that does something starts a step that goes on to the end of the line, and the call is made
+// once, where it is written. Each case writes what it does to log, and the imported steps write the same, in the
+// same order, as the script run natively.
+func TestScriptACallAfterDefinitionAndStateIsAStepNotState(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	const f = "f() { echo f >> log; }"
+	for name, text := range map[string]string{
+		"export, call":      f + "; export X=1; f\necho end >> log\necho end2 >> log\n",
+		"set, call":         f + "; set -e; f\necho end >> log\necho end2 >> log\n",
+		"assign, call":      f + "; X=1; f\necho end >> log\n",
+		"and":               f + "; export X=1 && f\necho end >> log\n",
+		"two states":        f + "; export X=1; set -u; f\necho end >> log\n",
+		"call, state":       f + "; f; export Y=2\necho end >> log\n",
+		"semicolon in text": f + "; export X='a;b'; f\necho end >> log\n",
+		"redirect":          "f() { echo f; } >> log 2>&1; export X=1; f\necho end >> log\n",
+		"only state":        f + "; export X=1\nf\necho end >> log\n",
+		"call, then call":   f + "; export X=1; f; f\necho end >> log\n",
+		// The state is lost, as in the script: a background command is a shell of its own, and what follows ||
+		// runs only when the command before it fails.
+		"background export": "g() { echo x=$X >> log; }; export X=1 & g\nwait\necho end >> log\n",
+		"or":                f + "; export X=1 || f\necho end >> log\n",
+	} {
+		script := "#!/bin/bash\n" + text
+		d := mustParse(t, script)
+		if got, want := inSteps(t, bash, d), native(t, bash, script); got != want {
+			t.Errorf("%s: the steps write %q, the script run natively writes %q\nprelude %+v\nsteps %+v", name, got, want, d.Prelude, d.Steps)
+		}
+	}
+	// What stays state is in the prelude, and the call is the only step on the line.
+	d := mustParse(t, "#!/bin/bash\n"+f+"; export X=1; set -u; f\n")
+	if len(d.Prelude) != 3 || len(d.Steps) != 1 || d.Steps[0].Text != "f" || d.Steps[0].Prelude != 3 {
+		t.Errorf("prelude %+v, steps %+v: want the definition and the two states, and the call", d.Prelude, d.Steps)
+	}
+	// A call that comes first takes the rest of the line with it.
+	if d := mustParse(t, "#!/bin/bash\n"+f+"; f; export Y=2\n"); len(d.Steps) != 1 || d.Steps[0].Text != "f; export Y=2" {
+		t.Errorf("steps %+v", d.Steps)
+	}
+}
+
+// trap, read and exec are refused after a definition as they are at the start of a line: a trap would fire at the
+// end of every step, a read would wait in every one, and exec would replace each step's shell.
+func TestScriptTrapReadExecAfterADefinitionAreRefused(t *testing.T) {
+	const f = "f() { echo f; }"
+	for _, tc := range []struct{ line, want string }{
+		{f + "; trap 'echo bye' EXIT", "line 2: trap: a trap would fire at the end of every step"},
+		{f + "; read x", "line 2: read waits for input from a person"},
+		{f + "; exec true", "line 2: exec replaces the shell"},
+		{f + "; export X=1; trap 'echo bye' EXIT", "line 2: trap: a trap would fire at the end of every step"},
+		{f + "; set -e; read x", "line 2: read waits for input from a person"},
+		{f + " && exec true", "line 2: exec replaces the shell"},
+	} {
+		refused(t, "#!/bin/bash\n"+tc.line+"\necho end\n", tc.want)
+	}
+	// In the background, the definition is not made in the shell that calls it: bash says "f: command not found".
+	refused(t, "#!/bin/bash\nf() { echo f; } & f\n", "line 2: a function defined with & after it is made in the background")
+	// A trap that is only inside a call stays a step, as before.
+	if d := mustParse(t, "#!/bin/bash\n"+f+"; f; trap true EXIT\n"); len(d.Steps) != 1 {
+		t.Errorf("steps %+v", d.Steps)
+	}
+}
+
+func TestNextCommand(t *testing.T) {
+	for in, want := range map[string][3]string{
+		"export X=1; f":         {"export X=1", ";", "f"},
+		"a && b":                {"a", "&&", "b"},
+		"a || b":                {"a", "||", "b"},
+		"a & b":                 {"a", "&", "b"},
+		"a 2>&1; b":             {"a 2>&1", ";", "b"},
+		"a &>x; b":              {"a &>x", ";", "b"},
+		"a >&2 && b":            {"a >&2", "&&", "b"},
+		"a |& b; c":             {"a |& b", ";", "c"},
+		"x='a;b'; c":            {"x='a;b'", ";", "c"},
+		`x="a && b"; c`:         {`x="a && b"`, ";", "c"},
+		"x=$(a; b); c":          {"x=$(a; b)", ";", "c"},
+		"{ a; b; }; c":          {"{ a; b; }", ";", "c"},
+		"a # b; c\nd":           {"a # b; c", ";", "d"},
+		`a \; b; c`:             {`a \; b`, ";", "c"},
+		"export X=1":            {"export X=1", "", ""},
+		"export X=${Y:-a;b}; f": {"export X=${Y:-a;b}", ";", "f"},
+	} {
+		if cmd, sep, tail := nextCommand(in); [3]string{cmd, sep, tail} != want {
+			t.Errorf("nextCommand(%q) = %q %q %q, want %q", in, cmd, sep, tail, want)
+		}
+	}
+}

@@ -640,11 +640,66 @@ func afterRedirects(text string, i int) int {
 			}
 		case c == '"' || c == '\'':
 			q = c
-		case c == ';' || c == '&' && i+1 < len(text) && text[i+1] == '&':
+		case c == ';' || isListAmp(text, i):
 			return i
 		}
 	}
 	return len(text)
+}
+
+// isListAmp says text[i] is a & that ends a command: the & of && or a lone & that puts the command in the
+// background, and not one of a redirect (2>&1, &>file, >&2) or of |&.
+func isListAmp(text string, i int) bool {
+	if text[i] != '&' {
+		return false
+	}
+	if i+1 < len(text) && text[i+1] == '&' {
+		return true
+	}
+	if i > 0 && strings.IndexByte("&<>|", text[i-1]) >= 0 {
+		return false // the second & of &&, or the & of >&, <&, |&
+	}
+	return i+1 >= len(text) || text[i+1] != '>'
+}
+
+// nextCommand cuts the first command off a list: up to the ; && || or & that ends it (outside quotes, groups,
+// substitutions and comments), or the end of text. sep is the one that ended it, "" at the end, and tail what
+// follows it.
+func nextCommand(text string) (cmd, sep, tail string) {
+	var q byte
+	depth := 0
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case c == '\\' && q != '\'' && i+1 < len(text):
+			i++
+		case q != 0:
+			if c == q {
+				q = 0
+			}
+		case c == '"' || c == '\'' || c == '`':
+			q = c
+		case c == '#' && (i == 0 || strings.IndexByte(" \t\n;&|(", text[i-1]) >= 0):
+			for i+1 < len(text) && text[i+1] != '\n' {
+				i++
+			}
+		case c == '(' || c == '{':
+			depth++
+		case c == ')' || c == '}':
+			depth--
+		case depth > 0:
+		case c == ';' || c == '\n':
+			return strings.TrimSpace(text[:i]), ";", strings.TrimSpace(text[i+1:])
+		case c == '|' && i+1 < len(text) && text[i+1] == '|':
+			return strings.TrimSpace(text[:i]), "||", strings.TrimSpace(text[i+2:])
+		case isListAmp(text, i):
+			if i+1 < len(text) && text[i+1] == '&' {
+				return strings.TrimSpace(text[:i]), "&&", strings.TrimSpace(text[i+2:])
+			}
+			return strings.TrimSpace(text[:i]), "&", strings.TrimSpace(text[i+1:])
+		}
+	}
+	return strings.TrimSpace(text), "", ""
 }
 
 // nestedFuncRE finds a function definition after something else in a command: after a ; & | ( or {, or the
@@ -1366,12 +1421,32 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 			// f() { ...; }; f is a definition, state for the steps below it, and a call, a step: the call
 			// made again in every step after it would be wrong.
 			defs, rest := splitDefinitions(trimmed)
-			// What follows is classified like any command: state (set, export, ...) stays with the
-			// definitions, as before; only a command becomes a step.
-			restState, restErr := classify(rest, strings.Fields(rest), nil, first+1)
-			if rest != "" && !restState && restErr == nil {
+			// What follows is judged a command at a time, as the shell reads the list: state (set, export,
+			// ...) stays with the definitions, as before, and the first command that is not state starts a step
+			// that goes on to the end of the line, so a call is made once, where it is written. trap, read and
+			// exec are refused as they are when they start a line.
+			if strings.HasPrefix(rest, "&") {
+				return nil, fmt.Errorf("line %d: a function defined with & after it is made in the background, where the commands after it don't see it. Remove the &", first+1)
+			}
+			var state []string
+			for rest != "" {
+				cmd, sep, tail := nextCommand(rest)
+				isState, err := classify(cmd, strings.Fields(cmd), nil, first+1)
+				if err != nil {
+					return nil, err
+				}
+				if !isState || sep == "&" || sep == "||" {
+					break
+				}
+				state = append(state, cmd)
+				rest = tail
+			}
+			if rest != "" {
 				for _, def := range defs {
 					d.Prelude = append(d.Prelude, preludeLine{def, first + 1})
+				}
+				for _, st := range state {
+					d.Prelude = append(d.Prelude, preludeLine{st, first + 1})
 				}
 				word, _, _ := strings.Cut(rest, " ")
 				d.Steps = append(d.Steps, scriptStep{Text: rest, Line: first + 1, Comment: pending, Prelude: len(d.Prelude), Block: openers[word] || word == "{" || strings.HasPrefix(rest, "(")})
