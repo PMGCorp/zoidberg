@@ -281,6 +281,60 @@ mytool runs export --since all --change CHG-1234 --output json
 - **Not covered:** each step (`runs show`), the values, a PDF, and a signature or checksum of the file
   (`sha256sum` it, and keep the sum with it).
 
+## Sending runs to a central log
+
+A team that keeps its logs in one place (a log system, a SIEM) gets every run from the audit log. The tool sends nothing by itself: the log is a file, or objects in the team's bucket, and there are three ways to get it where the team looks.
+
+**Where the records are.**
+
+- **On a machine:** `<state-dir>/<system>/<resource>/<action>/audit.jsonl`, under `target-<name>/` for a run against a target, and under a folder named by a hash of the values for an action that has parameters. The state directory is `--state-dir`, or `$XDG_STATE_HOME/<tool>` (`~/.local/state/<tool>` when that is unset). One file for each action and target holds every run of it, and a run only ever appends to it.
+- **With [shared state](teams.md#sharing-state-between-machines):** objects in the team's bucket, under `<prefix>/<system>/<resource>/<action>/[target-<name>/]audit/yyyy/mm/dd/`, one object for each invocation of a run (a start, a resume), named for its time and the run's ID. Nothing is written to the machine's own file while the store is on.
+
+**What a line holds.** One JSON object a line, in three kinds: `start`, a step, and `end`. This is the start of a run and its steps, shown by picking four fields (the whole line has more: [the fields](../reference/audit-log.md#the-fields)):
+
+```console
+$ jq -c '{time,run_id:.run_id[0:8],run,step,result}' notes/site/publish/target-prod/audit.jsonl
+{"time":"2026-12-20T18:37:57.615166+01:00","run_id":"f0413b89","run":"start","step":null,"result":null}
+{"time":"2026-12-20T18:37:57.616662+01:00","run_id":"f0413b89","run":null,"step":"create-dir","result":"skipped"}
+{"time":"2026-12-20T18:37:57.650618+01:00","run_id":"f0413b89","run":null,"step":"publish","result":"applied"}
+{"time":"2026-12-20T18:37:57.661565+01:00","run_id":"f0413b89","run":"end","step":null,"result":"ok"}
+```
+
+- **A run is its `run_id`.** Group by it; a resumed run has more than one `start` and `end` under the same ID. `run` says `start` or `end`, `step` and `result` say what a step did, and `user`, `reason` and `change` on the `start` line say who started it and why.
+- **`time` is RFC 3339 in the writer's own time zone**, with its offset (`+01:00` above), not in UTC. A log system that reads RFC 3339 puts it on the right instant; give it the field to read as the event time.
+- **Secrets are not in it:** a secret shows as its reference and an error is cut as it is on screen. It has no step outputs. [The audit log](../reference/audit-log.md) says the rest.
+- **A half line.** A crash can leave the front of a line at the end of a file. A shipper that reads whole lines never sends it, and one that sends a partial line has sent something that is not JSON.
+
+**1. Read the bucket from the log system.** Point the log system's S3 input at the state prefix (or at `<prefix>/<system>/<resource>/<action>/…/audit/`), and give its role `s3:ListBucket` and `s3:GetObject` on the prefix and nothing else. Each object is JSON Lines. The tool writes each invocation's object again, whole, after every line of the run, so an input that reads an object each time it changes reads the earlier lines again: drop a line you have seen (the pair `run_id` and `time`, with `step` or `run`, names one), or read a day's folder once the day is over. With versioning on, as [the audit setup](teams.md#the-rest-of-the-bucket) asks, every version of an object is kept. This route is the one that doesn't depend on a machine being on. We have not run it against a real bucket or a particular log system.
+
+**2. Follow the local file with a shipper.** Any shipper that tails a JSON Lines file works: give it the files `<state-dir>/**/audit.jsonl`, the format JSON and `time` as the time. What it does is what this does, run here against a receiver on the same machine, with `tail` as the shipper and `curl` sending each line as it is written:
+
+```console
+$ tail -n 0 -F "$LOG" | while IFS= read -r line; do
+>   printf '%s' "$line" | curl -sS -X POST --data-binary @- http://127.0.0.1:8099/logs
+> done &
+$ mytool notes site publish --reason "second"
+$ # the receiver's log: one POST for each line of the run
+{"run":"start","step":null,"result":null}
+{"run":null,"step":"create-dir","result":"skipped"}
+{"run":null,"step":"write-page","result":"skipped"}
+{"run":null,"step":"publish","result":"skipped"}
+{"run":"end","step":null,"result":"ok"}
+```
+
+A shipper keeps its place in each file, so a restart picks up where it was; a new action or target is a new file, so use a pattern, not a list. Every machine that runs the tool needs one, and `runs clean` removes old runs from the file, so a shipper that was off for a while may miss a run that was cleaned meanwhile.
+
+**3. The webhook.** A target's `webhook` gets a message when a run starts and when it ends (and when it waits for another person), at a URL kept as a secret reference. It is not the audit log: it has no steps, but it is sent as the run happens, comes from every machine without a shipper on it, and its `time` is UTC. A receiver that is a log collector's HTTP input keeps these as events:
+
+```json
+{"v":1,"event":"start","text":"demo: notes site publish on prod: started by you (change CHG-1234): CHG-1234 publish","tool":"demo","action":"notes site publish","target":"prod","reason":"CHG-1234 publish","change":"CHG-1234","user":"you","time":"2026-12-20T17:37:57Z"}
+{"v":1,"event":"end","text":"demo: notes site publish on prod: ok (change CHG-1234): CHG-1234 publish","tool":"demo","action":"notes site publish","target":"prod","reason":"CHG-1234 publish","change":"CHG-1234","user":"you","result":"ok","time":"2026-12-20T17:37:57Z"}
+```
+
+A webhook that can't be reached only warns and the run goes on, so a message can be missing from the log: the audit log is the record, and the webhook is how people hear of it. [Schedules and alerts](schedules-and-alerts.md#what-a-person-sees) has the target's `webhook` and the failure case.
+
+**Which one.** The bucket for a team with shared state, which wants the record whole and from no machine in particular; the shipper for machines with their own state directories; the webhook for a channel or a collector that wants the news of a run without its steps. They can be used together, and the audit log is the one that can be checked against.
+
 ## Which manual step to automate next
 
 Once a runbook is a process, the audit log knows which steps still wait for a person, how
