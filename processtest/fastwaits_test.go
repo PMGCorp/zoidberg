@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -128,4 +129,54 @@ func TestFastWaitsAreWhatMakesTheRunShort(t *testing.T) {
 	if took := time.Since(start); took > 300*time.Millisecond {
 		t.Errorf("with FastWaits the run took %v: it should not wait for its polls", took)
 	}
+}
+
+// auditOrder is the lines of the audit log in the order Audit gives them.
+func auditOrder(tool *processtest.Tool) []string {
+	var out []string
+	for _, l := range tool.Audit() {
+		out = append(out, l.Run+" "+l.Step+" "+l.Result)
+	}
+	return out
+}
+
+// A run that fails and a Resume that goes on: the audit reads in the order
+// the lines were written, as it does without FastWaits, though the first run's
+// waits took a long time that the second run's clock would not know of.
+func TestFastWaitsKeepTheAuditInOrderAfterAResume(t *testing.T) {
+	order := func(l engine.Limits, fast bool) ([]string, int, int) {
+		var ready atomic.Bool
+		wait := engine.WaitUntilDone("wait-ready", "the job", func(context.Context, *engine.Env) (bool, error) {
+			return ready.Load(), nil
+		}, l)
+		tool := processtest.New(t, action(wait, processtest.NewStep("after")))
+		if fast {
+			tool.FastWaits()
+		}
+		first := tool.Run(nil)
+		ready.Store(true)
+		second := tool.Resume(nil)
+		return auditOrder(tool), first.Code, second.Code
+	}
+	want, code1, code2 := order(engine.Limits{Poll: 5 * time.Millisecond, Within: 20 * time.Millisecond}, false)
+	got, fastCode1, fastCode2 := order(engine.Limits{Poll: 10 * time.Second, Within: 5 * time.Minute}, true)
+	if !slices.Equal(got, want) {
+		t.Errorf("with FastWaits the audit reads\n%q\nwithout it\n%q", got, want)
+	}
+	if fastCode1 != code1 || fastCode2 != code2 || code1 == 0 || code2 != 0 {
+		t.Errorf("exit codes with FastWaits %d, %d; without %d, %d: want a failure and then a resume that works", fastCode1, fastCode2, code1, code2)
+	}
+}
+
+// A step that parks the run after a fast wait is due, as in a real run, a poll
+// after the run parked: the Resume that comes after the poll finds it done.
+func TestFastWaitsLetAParkedRunResumeAfterItsPoll(t *testing.T) {
+	var checks atomic.Int32
+	park := engine.WaitUntilDone("park", "the job", func(context.Context, *engine.Env) (bool, error) {
+		return checks.Add(1) > 1, nil
+	}, engine.Limits{Park: true, Poll: 200 * time.Millisecond, Within: time.Minute})
+	tool := processtest.New(t, action(pollsUntil(3, engine.Limits{Poll: 10 * time.Minute, Within: time.Hour}), park)).FastWaits()
+	tool.Run(nil) // waits twice, 20 minutes of virtual time, and parks
+	time.Sleep(300 * time.Millisecond)
+	tool.Resume(nil).AssertOK()
 }

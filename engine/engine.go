@@ -364,11 +364,12 @@ type Runner struct {
 	Options
 	// now is replaceable in tests.
 	now func() time.Time
-	// fast, set by a run whose context is marked by fastwait, makes a wait
-	// count its time in skew and return at once; the clock then runs that far
+	// skew, set by a run whose context is marked by fastwait, makes a wait
+	// count its time there and return at once; the clock then runs that far
 	// ahead, so the run judges Within and writes its lines as if it had waited.
-	fast bool
-	skew time.Duration
+	// It is shared by the runs of one marked context, so a later run goes on
+	// from where the last one's time ended.
+	skew *fastwait.Skew
 }
 
 // StepError reports which step stopped a run. Its Err has the values of the
@@ -534,7 +535,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	if env == nil {
 		env = &Env{}
 	}
-	r.fast, r.skew = fastwait.On(ctx), 0
+	r.skew = fastwait.From(ctx)
 	// Whatever the run shows or keeps has the values of its credentials taken
 	// out; the final line of the run's own error too.
 	scrub := &scrubber{}
@@ -1290,24 +1291,24 @@ func (r *Runner) validate() error {
 func (r *Runner) clock() time.Time {
 	switch {
 	case r.now != nil:
-		return r.now().Add(r.skew)
+		return r.now().Add(r.skew.Get())
 	case r.Clock != nil:
-		return r.Clock().Add(r.skew)
+		return r.Clock().Add(r.skew.Get())
 	}
-	return time.Now().Add(r.skew)
+	return time.Now().Add(r.skew.Get())
 }
 
 // after is time.After for a wait of d between a step's checks or attempts. In a
 // fast run the wait is counted and over already, unless the run was stopped:
 // then it never ends, so the caller's ctx.Done() is the case that is taken.
 func (r *Runner) after(ctx context.Context, d time.Duration) <-chan time.Time {
-	if !r.fast {
+	if r.skew == nil {
 		return time.After(d)
 	}
 	if ctx.Err() != nil {
 		return nil
 	}
-	r.skew += max(d, 0)
+	r.skew.Add(max(d, 0))
 	done := make(chan time.Time, 1)
 	done <- r.clock()
 	return done

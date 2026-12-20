@@ -169,10 +169,11 @@ call), waits its real pauses in a test as it does in a run, so a test of its fai
 attempt comes at once, and the run counts the time it would have waited. So `Within` still runs out, a retry that works on its third
 attempt still does, and the steps, the result and the audit lines are the ones a real run has, in milliseconds.
 What you can see differ is the time: the `time` of the audit lines and the `waited` a step reports are the virtual ones, as
-long after the start as the waits made them. It is off unless you ask, because a step whose check waits for something that really
+long after the start as the waits made them. The tool has one such clock for all its runs, so a `Resume` or a later run goes on
+from where the last one ended, and the audit reads in the order it was written. It is off unless you ask, because a step whose check waits for something that really
 takes time in the test (a goroutine, a real clock) would see its `Within` run out at once. It does not shorten a step's `Timeout`,
 which cuts a call that really blocks (a fake step returns `*engine.TimeoutError` to test one), a wait that parks the run (`Park`), or a step
-handed to another person.
+handed to another person. A parked run still waits its own poll before a `Resume` finds it due, as it does in a real run.
 
 [`examples/demo/process_test.go`](../../examples/demo/process_test.go) tests the demo's three kinds of
 action this way: a run and a second one that finds everything done, a failure and its resume, a dry run that

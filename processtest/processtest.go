@@ -58,7 +58,7 @@ type Tool struct {
 	// answers are the operator's answers, by step name.
 	answers        map[string]bool
 	nonInteractive bool
-	fastWaits      bool
+	fastWaits      *fastwait.Skew
 }
 
 // New returns a Tool for action, with a state directory the test removes.
@@ -112,14 +112,18 @@ func (x *Tool) NonInteractive() *Tool {
 // as a real one would, and a wait that runs out runs out, but the test takes
 // milliseconds instead of the wait. The steps and the result are the same as
 // without it; the times in the events and the audit lines, and the waited a
-// step reports, are the ones the wait would have made.
+// step reports, are the ones the wait would have made. The tool has one such
+// clock for all its runs, so a Resume or a later run goes on from where the
+// last one ended, as it would after a real wait.
 //
 // Leave it off for a step whose check waits for something that really takes
 // time in the test (a goroutine, a clock), which would see its Within run out
 // at once. It does not shorten a step's Limits.Timeout, which cuts a call that
 // really blocks, a parked wait (Limits.Park), or a step handed to another person.
 func (x *Tool) FastWaits() *Tool {
-	x.fastWaits = true
+	if x.fastWaits == nil {
+		x.fastWaits = new(fastwait.Skew)
+	}
 	return x
 }
 
@@ -239,8 +243,8 @@ func (x *Tool) execute(values cli.Values, flags ...string) *Result {
 	root.SetIn(asker)
 	root.SetArgs(args)
 	ctx := context.Background()
-	if x.fastWaits {
-		ctx = fastwait.With(ctx)
+	if x.fastWaits != nil {
+		ctx = fastwait.With(ctx, x.fastWaits)
 	}
 	err := root.ExecuteContext(ctx)
 
