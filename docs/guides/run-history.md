@@ -288,7 +288,7 @@ A team that keeps its logs in one place (a log system, a SIEM) gets every run fr
 **Where the records are.**
 
 - **On a machine:** `<state-dir>/<system>/<resource>/<action>/audit.jsonl`, under `target-<name>/` for a run against a target, and under a folder named by a hash of the values for an action that has parameters. The state directory is `--state-dir`, or `$XDG_STATE_HOME/<tool>` (`~/.local/state/<tool>` when that is unset). One file for each action and target holds every run of it, and a run only ever appends to it.
-- **With [shared state](teams.md#sharing-state-between-machines):** objects in the team's bucket, under `<prefix>/<system>/<resource>/<action>/[target-<name>/]audit/yyyy/mm/dd/`, one object for each invocation of a run (a start, a resume), named for its time and the run's ID. Nothing is written to the machine's own file while the store is on.
+- **With [shared state](teams.md#sharing-state-between-machines):** objects in the team's bucket, under `<prefix>/<system>/<resource>/<action>/[target-<name>/][<hash of the values>/]audit/yyyy/mm/dd/`, one object for each invocation of a run (a start, a resume), named for its time and the run's ID. Nothing is written to the machine's own file while the store is on.
 
 **What a line holds.** One JSON object a line, in three kinds: `start`, a step, and `end`. This is the start of a run and its steps, shown by picking four fields (the whole line has more: [the fields](../reference/audit-log.md#the-fields)):
 
