@@ -9,8 +9,7 @@ import (
 )
 
 func TestAWaitOfAFastRunIsCountedAndOver(t *testing.T) {
-	r := &Runner{}
-	r.fast = true
+	r := &Runner{skew: new(fastwait.Skew)}
 	before := r.clock()
 	select {
 	case <-r.after(context.Background(), time.Hour):
@@ -23,7 +22,7 @@ func TestAWaitOfAFastRunIsCountedAndOver(t *testing.T) {
 }
 
 func TestAStoppedFastRunDoesNotGoOnThroughItsWait(t *testing.T) {
-	r := &Runner{fast: true}
+	r := &Runner{skew: new(fastwait.Skew)}
 	ctx, stop := context.WithCancel(context.Background())
 	stop()
 	if ch := r.after(ctx, time.Hour); ch != nil {
@@ -31,10 +30,20 @@ func TestAStoppedFastRunDoesNotGoOnThroughItsWait(t *testing.T) {
 	}
 }
 
+func TestRunsThatShareASkewGoOnFromWhereTheLastEnded(t *testing.T) {
+	skew := new(fastwait.Skew)
+	first := &Runner{skew: skew}
+	<-first.after(context.Background(), time.Hour)
+	second := &Runner{skew: skew}
+	if got := second.clock().Sub(time.Now()); got < time.Hour-time.Minute {
+		t.Errorf("the clock of a later run is %v ahead, want the hour the first one waited", got)
+	}
+}
+
 func TestARunWhoseContextIsNotMarkedWaitsInRealTime(t *testing.T) {
 	r := &Runner{}
-	if r.fast || fastwait.On(context.Background()) {
-		t.Fatal("a run is fast without being asked")
+	if fastwait.From(context.Background()) != nil {
+		t.Fatal("a context is marked without being asked")
 	}
 	select {
 	case <-r.after(context.Background(), 50*time.Millisecond):
