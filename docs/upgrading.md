@@ -17,7 +17,7 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.25.0
 
 **New, nothing to change:** `processtest.Tool.FastWaits()` makes a test of an action whose steps wait or retry (`Poll`/`Within`, `Attempts`/`Wait`) take milliseconds instead of the wait: the runs count the time instead of sleeping it, and show the same steps, result and audit lines. It is off unless you ask. ([Testing](guides/testing.md#testing-a-whole-action))
 
