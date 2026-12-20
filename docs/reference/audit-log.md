@@ -27,7 +27,7 @@ of the same shape: see [JSON events](json-events.md).
 
 | Field | Meaning |
 |---|---|
-| `time` | When the line was written, in UTC. |
+| `time` | When the line was written, in RFC 3339 with the offset of the time zone of the machine that wrote it (`2026-12-20T18:37:57.615166+01:00`; `Z` where that is UTC). |
 | `run_id` | The run's ID. |
 | `step` | The step's name, on a step line. The `start` and `end` lines have none. |
 | `result` | A step's [result](json-events.md#step-results); on the `end` line, `ok` or `failed`, or `dry-run` for a dry run that made a credential. |
