@@ -45,6 +45,7 @@ import (
 
 	"github.com/PMGCorp/zoidberg/cli"
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/fastwait"
 )
 
 // A Tool is one action, run in a temporary state directory.
@@ -57,6 +58,7 @@ type Tool struct {
 	// answers are the operator's answers, by step name.
 	answers        map[string]bool
 	nonInteractive bool
+	fastWaits      bool
 }
 
 // New returns a Tool for action, with a state directory the test removes.
@@ -101,6 +103,23 @@ func (x *Tool) Answer(step string, yes bool) *Tool {
 // stops the run, with exit code 3, as it does in a script or a scheduled job.
 func (x *Tool) NonInteractive() *Tool {
 	x.nonInteractive = true
+	return x
+}
+
+// FastWaits makes the runs not sleep through the steps' waits: a step with
+// Limits.Poll and Within, or Attempts and Wait, is checked or tried again at
+// once, and the run counts the time it would have waited. So the run judges Within
+// as a real one would, and a wait that runs out runs out, but the test takes
+// milliseconds instead of the wait. The steps and the result are the same as
+// without it; the times in the events and the audit lines, and the waited a
+// step reports, are the ones the wait would have made.
+//
+// Leave it off for a step whose check waits for something that really takes
+// time in the test (a goroutine, a clock), which would see its Within run out
+// at once. It does not shorten a step's Limits.Timeout, which cuts a call that
+// really blocks, a parked wait (Limits.Park), or a step handed to another person.
+func (x *Tool) FastWaits() *Tool {
+	x.fastWaits = true
 	return x
 }
 
@@ -219,7 +238,11 @@ func (x *Tool) execute(values cli.Values, flags ...string) *Result {
 	}
 	root.SetIn(asker)
 	root.SetArgs(args)
-	err := root.ExecuteContext(context.Background())
+	ctx := context.Background()
+	if x.fastWaits {
+		ctx = fastwait.With(ctx)
+	}
+	err := root.ExecuteContext(ctx)
 
 	r := &Result{t: x.t, Err: err, Code: cli.ExitCode(err), Stderr: errOut.String(), Stdout: events.buf.String()}
 	for _, line := range events.lines {
