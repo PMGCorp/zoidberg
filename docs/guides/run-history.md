@@ -288,7 +288,7 @@ A team that keeps its logs in one place (a log system, a SIEM) gets every run fr
 **Where the records are.**
 
 - **On a machine:** `<state-dir>/<system>/<resource>/<action>/audit.jsonl`, under `target-<name>/` for a run against a target, and under a folder named by a hash of the values for an action that has parameters. The state directory is `--state-dir`, or `$XDG_STATE_HOME/<tool>` (`~/.local/state/<tool>` when that is unset). One file for each action and target holds every run of it, and a run only ever appends to it.
-- **With [shared state](teams.md#sharing-state-between-machines):** objects in the team's bucket, under `<prefix>/<system>/<resource>/<action>/[target-<name>/][<hash of the values>/]audit/yyyy/mm/dd/`, one object for each invocation of a run (a start, a resume), named for its time and the run's ID. Nothing is written to the machine's own file while the store is on.
+- **With [shared state](teams.md#sharing-state-between-machines):** objects in the team's bucket, under `<prefix>/<system>/<resource>/<action>/[target-<name>/][<hash of the values>/]audit/yyyy/mm/dd/`, one object for each invocation of a run (a start, a resume), named for the UTC time the invocation started and the run's ID (the folder's day is a UTC day, and the `time` of the lines in it is the writing machine's own). Nothing is written to the machine's own file while the store is on.
 
 **What a line holds.** One JSON object a line, in three kinds: `start`, a step, and `end`. This is the start of a run and its steps, shown by picking four fields (the whole line has more: [the fields](../reference/audit-log.md#the-fields)):
 
@@ -303,9 +303,9 @@ $ jq -c '{time,run_id:.run_id[0:8],run,step,result}' notes/site/publish/target-p
 - **A run is its `run_id`.** Group by it; a resumed run has more than one `start` and `end` under the same ID. `run` says `start` or `end`, `step` and `result` say what a step did, and `user`, `reason` and `change` on the `start` line say who started it and why.
 - **`time` is RFC 3339 in the writer's own time zone**, with its offset (`+01:00` above), not in UTC. A log system that reads RFC 3339 puts it on the right instant; give it the field to read as the event time.
 - **Secrets are not in it:** a secret shows as its reference and an error is cut as it is on screen. It has no step outputs. [The audit log](../reference/audit-log.md) says the rest.
-- **A half line.** A crash can leave the front of a line at the end of a file. A shipper that reads whole lines never sends it, and one that sends a partial line has sent something that is not JSON.
+- **A half line.** A crash can leave the front of a line at the end of a file. The next run starts its first line on a new line, which ends the half line, so a shipper that follows the file sends it then, as one line that is not JSON. Expect one, or drop what isn't JSON (`jq -e .` as a filter).
 
-**1. Read the bucket from the log system.** Point the log system's S3 input at the state prefix (or at `<prefix>/<system>/<resource>/<action>/…/audit/`), and give its role `s3:ListBucket` and `s3:GetObject` on the prefix and nothing else. Each object is JSON Lines. The tool writes each invocation's object again, whole, after every line of the run, so an input that reads an object each time it changes reads the earlier lines again: drop a line you have seen (the pair `run_id` and `time`, with `step` or `run`, names one), or read a day's folder once the day is over. With versioning on, as [the audit setup](teams.md#the-rest-of-the-bucket) asks, every version of an object is kept. This route is the one that doesn't depend on a machine being on. We have not run it against a real bucket or a particular log system.
+**1. Read the bucket from the log system.** Point the log system's S3 input at the state prefix (or at `<prefix>/<system>/<resource>/<action>/…/audit/`), and give its role `s3:ListBucket` and `s3:GetObject` on the prefix and nothing else. Each object is JSON Lines. The tool writes each invocation's object again, whole, after every line of the run, so an input that reads an object each time it changes reads the earlier lines again: drop a line you have seen (the pair `run_id` and `time`, with `step` or `run`, names one), or read a day's folder once the day is over (a UTC day, from the invocation's start: a run that crosses midnight UTC stays in the day it began). With versioning on, as [the audit setup](teams.md#the-rest-of-the-bucket) asks, every version of an object is kept. This route is the one that doesn't depend on a machine being on. We have not run it against a real bucket or a particular log system.
 
 **2. Follow the local file with a shipper.** Any shipper that tails a JSON Lines file works: give it the files `<state-dir>/**/audit.jsonl`, the format JSON and `time` as the time. What it does is what this does, run here against a receiver on the same machine, with `tail` as the shipper and `curl` sending each line as it is written:
 
@@ -314,7 +314,7 @@ $ tail -n 0 -F "$LOG" | while IFS= read -r line; do
 >   printf '%s' "$line" | curl -sS -X POST --data-binary @- http://127.0.0.1:8099/logs
 > done &
 $ mytool notes site publish --reason "second"
-$ # the receiver's log: one POST for each line of the run
+$ # the receiver's log, each line shown with its run, step and result picked: one POST for each line of the run
 {"run":"start","step":null,"result":null}
 {"run":null,"step":"create-dir","result":"skipped"}
 {"run":null,"step":"write-page","result":"skipped"}
