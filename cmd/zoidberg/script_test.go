@@ -1756,6 +1756,8 @@ func TestScriptACallAfterDefinitionAndStateIsAStepNotState(t *testing.T) {
 		// runs only when the command before it fails.
 		"background export": "g() { echo x=$X >> log; }; export X=1 & g\nwait\necho end >> log\n",
 		"or":                f + "; export X=1 || f\necho end >> log\n",
+		"cd or exit":        "mkdir -p sub\n" + f + "; cd sub || exit 1\necho in-sub >> ../log\necho end >> ../log\n",
+		"export or true":    f + "; export X=1 || true\ngg() { echo x=$X >> log; }\ngg\necho end >> log\n",
 	} {
 		script := "#!/bin/bash\n" + text
 		d := mustParse(t, script)

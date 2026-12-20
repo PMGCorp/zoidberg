@@ -1431,11 +1431,17 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 			var state []string
 			for rest != "" {
 				cmd, sep, tail := nextCommand(rest)
+				// A command and what follows its || is one command, as classify judges a whole line:
+				// cd dir || exit 1 and export X=1 || true stay state.
+				for sep == "||" {
+					next, nsep, ntail := nextCommand(tail)
+					cmd, sep, tail = cmd+" || "+next, nsep, ntail
+				}
 				isState, err := classify(cmd, strings.Fields(cmd), nil, first+1)
 				if err != nil {
 					return nil, err
 				}
-				if !isState || sep == "&" || sep == "||" {
+				if !isState || sep == "&" {
 					break
 				}
 				state = append(state, cmd)
