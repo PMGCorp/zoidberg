@@ -54,6 +54,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
+	"github.com/PMGCorp/zoidberg/internal/fastwait"
 	"github.com/PMGCorp/zoidberg/internal/printable"
 	"github.com/PMGCorp/zoidberg/store"
 )
@@ -363,6 +364,11 @@ type Runner struct {
 	Options
 	// now is replaceable in tests.
 	now func() time.Time
+	// fast, set by a run whose context is marked by fastwait, makes a wait
+	// count its time in skew and return at once; the clock then runs that far
+	// ahead, so the run judges Within and writes its lines as if it had waited.
+	fast bool
+	skew time.Duration
 }
 
 // StepError reports which step stopped a run. Its Err has the values of the
@@ -528,6 +534,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	if env == nil {
 		env = &Env{}
 	}
+	r.fast, r.skew = fastwait.On(ctx), 0
 	// Whatever the run shows or keeps has the values of its credentials taken
 	// out; the final line of the run's own error too.
 	scrub := &scrubber{}
@@ -992,7 +999,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				err := fmt.Errorf("stopped before %s: %w", next, context.Cause(ctx))
 				stepErr := &StepError{Step: name, Phase: "wait", Err: scrub.err(err)}
 				return errors.Join(stepErr, write(auditRecord{Step: name, Result: Failed, Attempt: attempt, Checks: checks}, err))
-			case <-time.After(d):
+			case <-r.after(ctx, d):
 				return nil
 			}
 		}
@@ -1281,13 +1288,29 @@ func (r *Runner) validate() error {
 }
 
 func (r *Runner) clock() time.Time {
-	if r.now != nil {
-		return r.now()
+	switch {
+	case r.now != nil:
+		return r.now().Add(r.skew)
+	case r.Clock != nil:
+		return r.Clock().Add(r.skew)
 	}
-	if r.Clock != nil {
-		return r.Clock()
+	return time.Now().Add(r.skew)
+}
+
+// after is time.After for a wait of d between a step's checks or attempts. In a
+// fast run the wait is counted and over already, unless the run was stopped:
+// then it never ends, so the caller's ctx.Done() is the case that is taken.
+func (r *Runner) after(ctx context.Context, d time.Duration) <-chan time.Time {
+	if !r.fast {
+		return time.After(d)
 	}
-	return time.Now()
+	if ctx.Err() != nil {
+		return nil
+	}
+	r.skew += max(d, 0)
+	done := make(chan time.Time, 1)
+	done <- r.clock()
+	return done
 }
 
 func loadState(ctx context.Context, dir store.Dir) (state, error) {
