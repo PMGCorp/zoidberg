@@ -155,6 +155,9 @@ func TestFastWaitsKeepTheAuditInOrderAfterAResume(t *testing.T) {
 		}
 		first := tool.Run(nil)
 		ready.Store(true)
+		if fast {
+			tool.FastWaits() // called again, as a helper that sets the tool up may: the clock goes on
+		}
 		second := tool.Resume(nil)
 		return auditOrder(tool), first.Code, second.Code
 	}
