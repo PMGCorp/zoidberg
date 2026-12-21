@@ -17,7 +17,7 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.26.0
 
 **New, nothing to change:** an `aws-sm:` secret reference reads a secret from AWS Secrets Manager with the `aws` CLI, anywhere a `vault:` reference goes: `aws-sm:prod/pgops#password` for a key of a JSON secret, `aws-sm:prod/webhook` for the whole text, `?version-stage=` or `?version-id=` before the `#` for another version. `secret.IsRef`, `secret.RequireRef` and the targets file accept it. A value that started with `aws-sm:` was refused before, so no existing reference changes. ([Secrets in AWS Secrets Manager](guides/secrets.md#secrets-in-aws-secrets-manager))
 
