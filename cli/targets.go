@@ -251,7 +251,7 @@ func checkTarget(name string, t *target, params map[string]bool, actions map[str
 	t.name = name
 	if t.Webhook != "" && !secret.IsRef(t.Webhook) {
 		// Don't show it: the URL is the secret.
-		return fmt.Errorf("target %s: webhook is not a reference such as env:NAME, keychain:item, op://vault/item/field or vault:mount/path#field; the URL is a secret, so put it there, not in this file", name)
+		return fmt.Errorf("target %s: webhook is not a reference such as env:NAME, keychain:item, op://vault/item/field, vault:mount/path#field or aws-sm:secret#key; the URL is a secret, so put it there, not in this file", name)
 	}
 	if t.ChangePattern != "" {
 		// The tool anchors it: the whole ID must match, so CHG[0-9]+ doesn't take "n/a CHG1".
@@ -332,7 +332,7 @@ func checkValues(name string, t *target, params map[string]bool) error {
 		}
 		if !secret.IsRef(ref) {
 			// Don't show it: it may be the secret itself.
-			return fmt.Errorf("target %s: secret %s is not a reference such as env:NAME, keychain:item, op://vault/item/field or vault:mount/path#field; put the secret there, not in this file", name, key)
+			return fmt.Errorf("target %s: secret %s is not a reference such as env:NAME, keychain:item, op://vault/item/field, vault:mount/path#field or aws-sm:secret#key; put the secret there, not in this file", name, key)
 		}
 	}
 	return nil

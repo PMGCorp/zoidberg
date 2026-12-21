@@ -10,6 +10,8 @@
 //	vault-lease:database/creds/app#password
 //	                              a field of a credential Vault makes for the run and revokes when it
 //	                              ends (see lease.go)
+//	aws-sm:prod/db#password       a key of a JSON secret in AWS Secrets Manager, read with the aws CLI
+//	                              (see awssm.go)
 //
 // Resolve a reference in a step's Check or Apply, not when the action is
 // registered or built, so `docs`, `--help` and `config show` never prompt for
@@ -43,10 +45,10 @@ type Resolver interface {
 // schemes are the starts of the references Local resolves. The reference page
 // docs/reference/secret-references.md has a row for each, and a test holds it
 // to this list.
-var schemes = []string{"env:", "keychain:", "op://", "vault:", "vault-lease:"}
+var schemes = []string{"env:", "keychain:", "op://", "vault:", "vault-lease:", "aws-sm:"}
 
 // IsRef reports whether s starts with a scheme Local resolves: env:,
-// keychain:, op://, vault: or vault-lease:.
+// keychain:, op://, vault:, vault-lease: or aws-sm:.
 func IsRef(s string) bool {
 	for _, scheme := range schemes {
 		if strings.HasPrefix(s, scheme) {
@@ -68,13 +70,13 @@ func RequireRef(value string) error {
 }
 
 // Local resolves references on this machine: from the environment, the
-// macOS Keychain (/usr/bin/security), the 1Password CLI (op) and the HashiCorp
-// Vault CLI (vault).
+// macOS Keychain (/usr/bin/security), the 1Password CLI (op), the HashiCorp
+// Vault CLI (vault) and the AWS CLI (aws).
 //
 // An empty secret is an error, from every source: it is almost always a
 // variable or item that wasn't filled in.
 type Local struct {
-	// Exec runs security, op and vault. Nil means shell.Exec{}.
+	// Exec runs security, op, vault and aws. Nil means shell.Exec{}.
 	Exec shell.Executor
 	// LookupEnv reads env: references. Nil means os.LookupEnv.
 	LookupEnv func(string) (string, bool)
@@ -104,10 +106,12 @@ func (l *Local) Resolve(ctx context.Context, ref string) (string, error) {
 		value, err = l.vault(ctx, strings.TrimPrefix(ref, "vault:"))
 	case strings.HasPrefix(ref, "vault-lease:"):
 		value, err = l.vaultLease(ctx, strings.TrimPrefix(ref, "vault-lease:"))
+	case strings.HasPrefix(ref, "aws-sm:"):
+		value, err = l.awsSecretsManager(ctx, strings.TrimPrefix(ref, "aws-sm:"))
 	default:
 		// Don't quote it: a secret passed by mistake must not end up in
 		// the error.
-		return "", errors.New("not a secret reference: use env:NAME, keychain:service/account, op://vault/item/field, vault:mount/path#field or vault-lease:mount/path#field")
+		return "", errors.New("not a secret reference: use env:NAME, keychain:service/account, op://vault/item/field, vault:mount/path#field, vault-lease:mount/path#field or aws-sm:secret#key")
 	}
 	switch {
 	case err != nil:
