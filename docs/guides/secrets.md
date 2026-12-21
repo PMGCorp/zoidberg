@@ -8,11 +8,13 @@ value.
 environment variable), `keychain:pgops/admin` (the macOS Keychain, service `pgops`, account `admin`),
 `op://Ops/pg-admin/password` (a 1Password item, read with the `op` CLI) and
 `vault:secret/pgops/admin#password` (the field `password` of the HashiCorp Vault secret at
-`secret/pgops/admin`, read with the `vault` CLI), and `vault-lease:database/creds/app#password`, a
-credential that Vault makes for one run ([below](#credentials-made-for-a-run)).
+`secret/pgops/admin`, read with the `vault` CLI), `vault-lease:database/creds/app#password`, a
+credential that Vault makes for one run ([below](#credentials-made-for-a-run)), and
+`aws-sm:prod/pgops#password` (the key `password` of an AWS Secrets Manager secret, read with the
+`aws` CLI: [below](#secrets-in-aws-secrets-manager)).
 
 - **Resolve in `Check` or `Apply`**, never when the action is registered or built, so `docs`,
-  `--help` and `config show` never ask for Keychain, 1Password or Vault access.
+  `--help` and `config show` never ask for Keychain, 1Password, Vault or AWS access.
 - **Resolve only when you need the value.** The PostgreSQL example's `createUser` step reads the
   new user's password in `Apply` only, so a dry run, or a resume past it, doesn't need one.
 - **Keep the value out of everything the run records.** A reference may appear in errors,
@@ -181,3 +183,41 @@ cancelled run and a real SIGINT and SIGTERM sent to a running tool; that a role 
 the next run. The SSH one-time-password engine and PKI with leases (both write-style, so the tool writes after a read
 is refused) were run against a real Vault too, including a token that may make the credential and not revoke it. Not run:
 Linux, and the AWS engine or any other against a real service; they use the same code.
+
+## Secrets in AWS Secrets Manager
+
+An `aws-sm:` reference is `aws-sm:secret#key`: the secret's name or ARN, then `#` and the name of one key of the secret, which must be JSON. `aws-sm:prod/pgops#password` is the key `password` of the secret `prod/pgops`. Without `#key` the reference is the whole secret text, for a secret that is one password or token, not JSON: `aws-sm:prod/webhook`.
+
+```text
+aws-sm:prod/pgops#password
+aws-sm:arn:aws:secretsmanager:eu-west-1:123456789012:secret:prod/pgops-AbCdEf#password
+aws-sm:prod/pgops?version-stage=AWSPREVIOUS#password
+```
+
+- **A name** has only letters, digits and `/_+=.@-`, as Secrets Manager names do. **An ARN** must be a Secrets Manager secret's, and the call is made in the region it names, whatever region your settings use. A name is looked for in your settings' region.
+- **A version** other than the current one: `?version-stage=NAME` or `?version-id=ID`, one of them, before the `#`. Anything else after `?` is refused.
+- **With a key**, the key must hold a string or a number, as for `vault:`: an object, a list, `true`, `false` or `null` is refused, and so is a secret that isn't a JSON object. A secret that holds binary data (`SecretBinary`) is refused.
+- A reference with a space or control character in it, or with a name that isn't a name, is refused before anything runs.
+
+zoidberg runs `aws secretsmanager get-secret-value` and adds nothing of its own, so the AWS CLI's own settings apply: `AWS_PROFILE`, `AWS_REGION`, `aws configure`, and a login from `aws sso login` or access keys. It asks for JSON itself (`--output=json`), so `AWS_DEFAULT_OUTPUT` or a profile's `output` changes nothing, and the value is exactly what the secret holds. Like every secret it is kept out of errors, output, the audit log and plans. The errors say what went wrong in plain words: no CLI (`the AWS CLI (aws) is not installed`), no login or one that has expired, no region, no such secret (or version, or it is in another region), a secret scheduled for deletion, and access denied. AWS's own words follow for any other failure.
+
+A dry run or a plan resolves `aws-sm:` references when a step's check needs them, as it does for `vault:`, so an operator who plans needs a login that can read them.
+
+To set it up for a team, give the people who run the tool an IAM policy that lets them read only the secrets the tool needs, and have each of them log in as usual:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": "secretsmanager:GetSecretValue",
+    "Resource": "arn:aws:secretsmanager:eu-west-1:123456789012:secret:prod/pgops-*"
+  }]
+}
+```
+
+(The name in the ARN is followed by six characters AWS adds, hence the `-*`. A secret encrypted with your own KMS key also needs `kms:Decrypt` on the key.) Keep one secret per environment, such as `prod/pgops` and `staging/pgops`, and give each target its own reference in the targets file, so a policy per secret decides who can reach prod.
+
+### What was run
+
+The reference is resolved, in tests, against a stand-in for the `aws` command that prints what the real one does and fails the way it does. It was not run against a real AWS account, so the exact words of AWS's errors for your setup (a region, an SSO session) are the part to check first.

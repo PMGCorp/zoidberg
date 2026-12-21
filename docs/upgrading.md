@@ -17,6 +17,10 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+**New, nothing to change:** an `aws-sm:` secret reference reads a secret from AWS Secrets Manager with the `aws` CLI, anywhere a `vault:` reference goes: `aws-sm:prod/pgops#password` for a key of a JSON secret, `aws-sm:prod/webhook` for the whole text, `?version-stage=` or `?version-id=` before the `#` for another version. `secret.IsRef`, `secret.RequireRef` and the targets file accept it. A value that started with `aws-sm:` was refused before, so no existing reference changes. ([Secrets in AWS Secrets Manager](guides/secrets.md#secrets-in-aws-secrets-manager))
+
 ## v0.25.0
 
 **New, nothing to change:** `processtest.Tool.FastWaits()` makes a test of an action whose steps wait or retry (`Poll`/`Within`, `Attempts`/`Wait`) take milliseconds instead of the wait: the runs count the time instead of sleeping it, and show the same steps, result and audit lines. It is off unless you ask. ([Testing](guides/testing.md#testing-a-whole-action))
