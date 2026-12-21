@@ -1758,6 +1758,11 @@ func TestScriptACallAfterDefinitionAndStateIsAStepNotState(t *testing.T) {
 		"or":                f + "; export X=1 || f\necho end >> log\n",
 		"cd or exit":        "mkdir -p sub\n" + f + "; cd sub || exit 1\necho in-sub >> ../log\necho end >> ../log\n",
 		"export or true":    f + "; export X=1 || true\ngg() { echo x=$X >> log; }\ngg\necho end >> log\n",
+		// Each of these is read as one state command and then the call: a chain of two ||, a # inside a word,
+		// which starts no comment, and a backslash in single quotes, which escapes nothing.
+		"or, twice":       f + "; export X=1 || true || f\necho end >> log\n",
+		"hash in a word":  f + "; export X=a#b; f\necho end >> log\necho end2 >> log\n",
+		"quote backslash": f + "; export X='a\\'; f\necho end >> log\necho end2 >> log\n",
 	} {
 		script := "#!/bin/bash\n" + text
 		d := mustParse(t, script)

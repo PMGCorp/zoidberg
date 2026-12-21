@@ -36,6 +36,7 @@ func TestAWSSMRefs(t *testing.T) {
 		"aws-sm:arn:aws:secretsmanager:eu-west-1:123456789012:parameter:x#k", "aws-sm:arn:aws:secretsmanager::123:secret:x#k",
 		"aws-sm:prod/db?#k", "aws-sm:prod/db?version-stage=#k", "aws-sm:prod/db?version-stage=A&version-id=B#k",
 		"aws-sm:prod/db?region=us-east-1#k", "aws-sm:prod/db?version-id=file://x#k", "aws-sm:prod/db?version-id=a b#k",
+		"aws-sm:arn:aws:ssm:eu-west-1:123456789012:secret:x#k", "aws-sm:prod/db#a\tb",
 	} {
 		fake := &shell.Fake{}
 		_, err := (&Local{Exec: fake}).Resolve(t.Context(), ref)
@@ -95,6 +96,10 @@ func TestAWSSM(t *testing.T) {
 			err: exit("Error loading SSO Token: Token for https://x.awsapps.com/start does not exist\n")},
 		{name: "expired token, the CLI's words", ref: "aws-sm:prod/db", argv: name, wantErr: "run aws sso login",
 			err: exit("Token has expired and refresh failed\n")},
+		{name: "expired SSO session", ref: "aws-sm:prod/db", argv: name, wantErr: "AWS doesn't accept your login",
+			err: exit("The SSO session associated with this profile has expired or is otherwise invalid.\n")},
+		{name: "unknown access key", ref: "aws-sm:prod/db", argv: name, wantErr: "AWS doesn't accept your login",
+			err: exit("An error occurred (InvalidClientTokenId) when calling the GetSecretValue operation: The security token included in the request is invalid.\n")},
 		{name: "wrong key", ref: "aws-sm:prod/db", argv: name, wantErr: "AWS doesn't accept your login",
 			err: exit("An error occurred (UnrecognizedClientException) when calling the GetSecretValue operation: The security token included in the request is invalid.\n")},
 		{name: "no region", ref: "aws-sm:prod/db", argv: name, wantErr: "no AWS region: set AWS_REGION",
@@ -105,6 +110,8 @@ func TestAWSSM(t *testing.T) {
 			err: exit("An error occurred (ResourceNotFoundException) when calling the GetSecretValue operation: Secrets Manager can't find the specified secret.\n")},
 		{name: "deleted", ref: "aws-sm:prod/db", argv: name, wantErr: "scheduled for deletion",
 			err: exit("An error occurred (InvalidRequestException) when calling the GetSecretValue operation: You can't perform this operation on the secret because it was marked for deletion.\n")},
+		{name: "another invalid request", ref: "aws-sm:prod/db", argv: name, wantErr: "invalid value for a parameter",
+			err: exit("An error occurred (InvalidRequestException) when calling the GetSecretValue operation: invalid value for a parameter\n")},
 		{name: "denied", ref: "aws-sm:prod/db", argv: name, wantErr: "AWS denied access",
 			err: exit("An error occurred (AccessDeniedException) when calling the GetSecretValue operation: User: arn:aws:iam::123456789012:user/you is not authorized to perform: secretsmanager:GetSecretValue\n")},
 		{name: "denied, for a secret with a word in its name", ref: "aws-sm:prod/expired-certs", argv: []string{"aws", "secretsmanager", "get-secret-value", "--secret-id=prod/expired-certs", "--output=json"}, wantErr: "AWS denied access",
