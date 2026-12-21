@@ -60,31 +60,55 @@ func (l *Local) awsSecretsManager(ctx context.Context, ref string) (string, erro
 		return "", errors.New("the AWS CLI (aws) is not installed")
 	}
 	if exit, ok := errors.AsType[*shell.ExitError](err); ok {
-		// AWS's own text names the call and the error, never the secret.
-		msg := strings.ToLower(string(exit.Stderr))
-		switch {
-		case strings.Contains(msg, "unable to locate credentials"), strings.Contains(msg, "expired"),
-			strings.Contains(msg, "unrecognizedclientexception"), strings.Contains(msg, "invalidclienttokenid"),
-			strings.Contains(msg, "error loading sso token"), strings.Contains(msg, "sso session"):
-			return "", errors.New("AWS doesn't accept your login, which may be missing or expired: run aws sso login, or aws configure")
-		case strings.Contains(msg, "must specify a region"):
-			return "", errors.New("no AWS region: set AWS_REGION, or a region in your AWS profile")
-		case strings.Contains(msg, "marked for deletion"):
-			return "", errors.New("the secret is scheduled for deletion, so AWS won't give its value")
-		case strings.Contains(msg, "resourcenotfoundexception"):
+		// AWS's own text names the call and the error, never the secret, but it
+		// does name the secret asked for, which may have any word in its name
+		// (prod/expired-certs). So a service error is told by its code, the
+		// word in parentheses after "An error occurred", and only an error the
+		// CLI makes itself, which has no code and names no secret, by its words.
+		stderr := string(exit.Stderr)
+		switch code := awsErrorCode(stderr); code {
+		case "AccessDeniedException":
+			return "", errors.New("AWS denied access: your login may not be allowed secretsmanager:GetSecretValue on that secret, or kms:Decrypt on the key that protects it")
+		case "ExpiredTokenException", "UnrecognizedClientException", "InvalidClientTokenId":
+			return "", errAWSLogin
+		case "ResourceNotFoundException":
 			hint := ""
 			if region == "" {
 				hint = ", or it is in another region than your AWS settings use (use its ARN, or set AWS_REGION)"
 			}
 			return "", errors.New("AWS has no such secret, or no such version of it" + hint)
-		case strings.Contains(msg, "accessdenied"):
-			return "", errors.New("AWS denied access: your login may not be allowed secretsmanager:GetSecretValue on that secret, or kms:Decrypt on the key that protects it")
+		case "InvalidRequestException":
+			if strings.Contains(stderr, "marked for deletion") {
+				return "", errors.New("the secret is scheduled for deletion, so AWS won't give its value")
+			}
+		case "":
+			msg := strings.ToLower(stderr)
+			switch {
+			case strings.Contains(msg, "unable to locate credentials"), strings.Contains(msg, "error loading sso token"),
+				strings.Contains(msg, "sso session"), strings.Contains(msg, "token has expired"):
+				return "", errAWSLogin
+			case strings.Contains(msg, "must specify a region"):
+				return "", errors.New("no AWS region: set AWS_REGION, or a region in your AWS profile")
+			}
 		}
 	}
 	if err != nil {
 		return "", err
 	}
 	return awsSecretValue(out, key, hasKey)
+}
+
+var errAWSLogin = errors.New("AWS doesn't accept your login, which may be missing or expired: run aws sso login, or aws configure")
+
+// awsErrorCode is the code in "An error occurred (Code) when calling ...", or
+// "" for an error that didn't come from the service.
+func awsErrorCode(stderr string) string {
+	_, rest, ok := strings.Cut(stderr, "An error occurred (")
+	if !ok {
+		return ""
+	}
+	code, _, _ := strings.Cut(rest, ")")
+	return code
 }
 
 // awsSecretValue is the value in the JSON of get-secret-value. The secret is
