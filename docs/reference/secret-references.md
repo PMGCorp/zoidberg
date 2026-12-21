@@ -14,6 +14,7 @@ explains how to use them; this page lists the forms.
 | `op://` | `op://vault/item/field` | A 1Password item's field, read with the `op` command-line tool. |
 | `vault:` | `vault:mount/path#field` | The field of the HashiCorp Vault KV secret at that path, read with the `vault` command-line tool. The path has no `data/` after the mount. See [Secrets in Vault](../guides/secrets.md#secrets-in-vault). |
 | `vault-lease:` | `vault-lease:mount/path#field` | The field of a credential that Vault makes for the run that uses it, such as `database/creds/<role>`. Parameters for the request go after a `?`, as `key=value` pairs joined by `&`, before the `#`. Every reference to the same path and parameters in a run is served from one credential, and the run revokes it when it ends. Only for use in a run. See [Credentials made for a run](../guides/secrets.md#credentials-made-for-a-run). |
+| `aws-sm:` | `aws-sm:secret#key` | The key of a JSON secret in AWS Secrets Manager, read with the `aws` command-line tool. The secret is a name or an ARN; without `#key` the reference is the whole secret text. `?version-stage=NAME` or `?version-id=ID` before the `#` reads another version. See [Secrets in AWS Secrets Manager](../guides/secrets.md#secrets-in-aws-secrets-manager). |
 
 An empty secret is an error from every source: it is almost always a variable or an item that wasn't
 filled in. A reference itself isn't secret and may be shown, so `config show`, `docs` and the audit log

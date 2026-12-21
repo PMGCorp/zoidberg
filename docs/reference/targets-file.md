@@ -39,7 +39,7 @@ A tool built with a [shared policy](../guides/teams.md#a-policy-engineers-cant-e
 | Field | Meaning |
 |---|---|
 | `settings` | Values for the action's parameters, as strings. Every key must name a parameter of one of the tool's actions. A flag for a parameter the target sets is refused. A value that looks like it holds a password is refused: use `secrets`. |
-| `secrets` | The same, as references only (`env:`, `keychain:`, `op://`, `vault:`: see [Secret references](secret-references.md)). A value that isn't a reference is refused. |
+| `secrets` | The same, as references only (`env:`, `keychain:`, `op://`, `vault:`, `aws-sm:`: see [Secret references](secret-references.md)). A value that isn't a reference is refused. |
 | `confirm` | `true` makes every run against the target ask first, showing the target's values and the plan. |
 | `require_reason` | `true` refuses a run without `--reason`; a dry run needs none. |
 | `require_change` | `true` refuses a run without `--change`, the ID of the change ticket; a dry run needs none, but a dry run that makes a plan (`--plan`) does. `--unlock` and `--abandon` are never refused for lacking one. |
