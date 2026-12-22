@@ -11,10 +11,11 @@ environment variable), `keychain:pgops/admin` (the macOS Keychain, service `pgop
 `secret/pgops/admin`, read with the `vault` CLI), `vault-lease:database/creds/app#password`, a
 credential that Vault makes for one run ([below](#credentials-made-for-a-run)), and
 `aws-sm:prod/pgops#password` (the key `password` of an AWS Secrets Manager secret, read with the
-`aws` CLI: [below](#secrets-in-aws-secrets-manager)).
+`aws` CLI: [below](#secrets-in-aws-secrets-manager)), and `gcp-sm:prod-pgops#password` (the same in
+Google Cloud Secret Manager, read with `gcloud`: [below](#secrets-in-google-cloud-secret-manager)).
 
 - **Resolve in `Check` or `Apply`**, never when the action is registered or built, so `docs`,
-  `--help` and `config show` never ask for Keychain, 1Password, Vault or AWS access.
+  `--help` and `config show` never ask for Keychain, 1Password, Vault, AWS or Google Cloud access.
 - **Resolve only when you need the value.** The PostgreSQL example's `createUser` step reads the
   new user's password in `Apply` only, so a dry run, or a resume past it, doesn't need one.
 - **Keep the value out of everything the run records.** A reference may appear in errors,
@@ -221,3 +222,36 @@ To set it up for a team, give the people who run the tool an IAM policy that let
 ### What was run
 
 The reference is resolved, in tests, against a stand-in for the `aws` command that prints what the real one does and fails the way it does. It was not run against a real AWS account, so the exact words of AWS's errors for your setup (a region, an SSO session) are the part to check first.
+
+## Secrets in Google Cloud Secret Manager
+
+A `gcp-sm:` reference is `gcp-sm:secret#key`: the secret's name, then `#` and the name of one key of the secret, which must be JSON. `gcp-sm:prod-pgops#password` is the key `password` of the secret `prod-pgops`. Without `#key` the reference is the whole secret, byte for byte, for a secret that is one password, token or file, not JSON: `gcp-sm:prod-webhook`.
+
+```text
+gcp-sm:prod-pgops#password
+gcp-sm:projects/acme-ops/secrets/prod-pgops#password
+gcp-sm:projects/acme-ops/secrets/prod-pgops/versions/3#password
+```
+
+- **A project.** `gcp-sm:secret` is looked for in gcloud's own project. `projects/P/secrets/S`, Google's own name for a secret, names the project `P`.
+- **A version.** The latest unless you add `/versions/V` before the `#`: a number, `latest` or a version alias.
+- **With a key**, the secret must be a JSON object and the key hold a string or a number, as for `vault:`.
+- **Regional secrets** (`projects/P/locations/L/secrets/S`) are not supported.
+- A reference with a space or control character in it, or with a name that isn't a name, is refused before anything runs.
+
+zoidberg runs `gcloud secrets versions access`, so gcloud's own settings apply: the account from `gcloud auth login` or a service account, the project, and impersonation. It tells gcloud never to ask a question (`--quiet`), keeps the value out of gcloud's own log files (`--format=json[private]`) and turns off `log_http`, which would print the secret. Like every secret the value is kept out of errors, output, the audit log and plans. The errors say what went wrong in plain words: no CLI (`the Google Cloud CLI (gcloud) is not installed`), no login or one that has expired, no project set, no such secret or version, a disabled or destroyed version, access denied, the Secret Manager API not enabled, and impersonation refused. gcloud's own words follow for any other failure.
+
+A dry run or a plan resolves `gcp-sm:` references when a step's check needs them, so an operator who plans needs a login that can read them. A login that has to be renewed at a prompt fails in a run: run `gcloud auth login` first.
+
+To set it up for a team, give the people who run the tool the role Secret Manager Secret Accessor (`roles/secretmanager.secretAccessor`) on only the secrets the tool needs:
+
+```sh
+gcloud secrets add-iam-policy-binding prod-pgops --project=acme-ops \
+  --member=group:ops@example.com --role=roles/secretmanager.secretAccessor
+```
+
+Keep one secret per environment, such as `prod-pgops` and `staging-pgops`, and give each target its own reference in the targets file, so the roles on each secret decide who can reach prod.
+
+### What was run
+
+The reference is resolved, in tests, against a stand-in for the `gcloud` command. It was not run against a real Google Cloud project or a real `gcloud`: the command and the errors come from reading the Google Cloud CLI and Google's documentation, so the exact words of the errors for your setup are the part to check first.

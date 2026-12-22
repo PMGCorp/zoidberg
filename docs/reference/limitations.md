@@ -39,7 +39,8 @@
   steps. `op://` references need the 1Password CLI (`op`), and have only been tested against
   a stand-in for it so far. `vault:` references need the Vault CLI (`vault`) and are tested
   against a real Vault dev server. `aws-sm:` references need the AWS CLI (`aws`) and have only
-  been tested against a stand-in for it.
+  been tested against a stand-in for it. `gcp-sm:` references need the Google Cloud CLI
+  (`gcloud`), have only been tested against a stand-in for it, and can't read regional secrets.
 
 - **Shared state** is tested against versitygw, an S3 server that answers the conditional
   writes the lock needs as AWS documents. AWS S3, Cloudflare R2 and MinIO themselves have not

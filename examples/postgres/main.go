@@ -25,7 +25,8 @@
 // PGOPS_DSN and PGOPS_PASSWORD are always used as they are. To keep either
 // secret elsewhere, set PGOPS_DSN_REF or PGOPS_PASSWORD_REF instead, to a
 // secret reference such as keychain:pgops/new-user, env:NAME,
-// op://vault/item/field or vault:mount/path#field. Every reference is resolved when a step needs it.
+// op://vault/item/field, vault:mount/path#field, aws-sm:secret#key or
+// gcp-sm:secret#key. Every reference is resolved when a step needs it.
 // Setting both a variable and its _REF is an error.
 package main
 
