@@ -9,7 +9,7 @@ environment variable), `keychain:pgops/admin` (the macOS Keychain, service `pgop
 `op://Ops/pg-admin/password` (a 1Password item, read with the `op` CLI) and
 `vault:secret/pgops/admin#password` (the field `password` of the HashiCorp Vault secret at
 `secret/pgops/admin`, read with the `vault` CLI), `vault-lease:database/creds/app#password`, a
-credential that Vault makes for one run ([below](#credentials-made-for-a-run)), and
+credential that Vault makes for one run ([below](#credentials-made-for-a-run)),
 `aws-sm:prod/pgops#password` (the key `password` of an AWS Secrets Manager secret, read with the
 `aws` CLI: [below](#secrets-in-aws-secrets-manager)), and `gcp-sm:prod-pgops#password` (the same in
 Google Cloud Secret Manager, read with `gcloud`: [below](#secrets-in-google-cloud-secret-manager)).
