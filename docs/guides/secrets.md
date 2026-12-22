@@ -11,11 +11,13 @@ environment variable), `keychain:pgops/admin` (the macOS Keychain, service `pgop
 `secret/pgops/admin`, read with the `vault` CLI), `vault-lease:database/creds/app#password`, a
 credential that Vault makes for one run ([below](#credentials-made-for-a-run)),
 `aws-sm:prod/pgops#password` (the key `password` of an AWS Secrets Manager secret, read with the
-`aws` CLI: [below](#secrets-in-aws-secrets-manager)), and `gcp-sm:prod-pgops#password` (the same in
-Google Cloud Secret Manager, read with `gcloud`: [below](#secrets-in-google-cloud-secret-manager)).
+`aws` CLI: [below](#secrets-in-aws-secrets-manager)), `gcp-sm:prod-pgops#password` (the same in
+Google Cloud Secret Manager, read with `gcloud`: [below](#secrets-in-google-cloud-secret-manager)),
+and `azure-kv:acme-ops/prod-pgops#password` (the same in the Azure Key Vault `acme-ops`, read with
+`az`: [below](#secrets-in-azure-key-vault)).
 
 - **Resolve in `Check` or `Apply`**, never when the action is registered or built, so `docs`,
-  `--help` and `config show` never ask for Keychain, 1Password, Vault, AWS or Google Cloud access.
+  `--help` and `config show` never ask for Keychain, 1Password, Vault, AWS, Google Cloud or Azure access.
 - **Resolve only when you need the value.** The PostgreSQL example's `createUser` step reads the
   new user's password in `Apply` only, so a dry run, or a resume past it, doesn't need one.
 - **Keep the value out of everything the run records.** A reference may appear in errors,
@@ -198,7 +200,7 @@ aws-sm:prod/pgops?version-stage=AWSPREVIOUS#password
 - **A name** has only letters, digits and `/_+=.@-`, as Secrets Manager names do. **An ARN** must be a Secrets Manager secret's, and the call is made in the region it names, whatever region your settings use. A name is looked for in your settings' region.
 - **A version** other than the current one: `?version-stage=NAME` or `?version-id=ID`, one of them, before the `#`. Anything else after `?` is refused.
 - **With a key**, the key must hold a string or a number, as for `vault:`: an object, a list, `true`, `false` or `null` is refused, and so is a secret that isn't a JSON object. A secret that holds binary data (`SecretBinary`) is refused.
-- A reference with a space or control character in it, or with a name that isn't a name, is refused before anything runs.
+- A reference with a control character in it, or with a name that isn't a name (a space in one, for instance), is refused before anything runs. A key may hold spaces.
 
 zoidberg runs `aws secretsmanager get-secret-value` and adds nothing of its own, so the AWS CLI's own settings apply: `AWS_PROFILE`, `AWS_REGION`, `aws configure`, and a login from `aws sso login` or access keys. It asks for JSON itself (`--output=json`), so `AWS_DEFAULT_OUTPUT` or a profile's `output` changes nothing, and the value is exactly what the secret holds. Like every secret it is kept out of errors, output, the audit log and plans. The errors say what went wrong in plain words: no CLI (`the AWS CLI (aws) is not installed`), no login or one that has expired, no region, no such secret (or version, or it is in another region), a secret scheduled for deletion, and access denied. AWS's own words follow for any other failure.
 
@@ -237,7 +239,7 @@ gcp-sm:projects/acme-ops/secrets/prod-pgops/versions/3#password
 - **A version.** The latest unless you add `/versions/V` before the `#`: a number, `latest` or a version alias.
 - **With a key**, the secret must be a JSON object and the key hold a string or a number, as for `vault:`.
 - **Regional secrets** (`projects/P/locations/L/secrets/S`) are not supported.
-- A reference with a space or control character in it, or with a name that isn't a name, is refused before anything runs.
+- A reference with a control character in it, or with a name that isn't a name (a space in one, for instance), is refused before anything runs. A key may hold spaces.
 
 zoidberg runs `gcloud secrets versions access`, so gcloud's own settings apply: the account from `gcloud auth login` or a service account, the project, and impersonation. It tells gcloud never to ask a question (`--quiet`), keeps the value out of gcloud's own log files (`--format=json[private]`) and turns off `log_http`, which would print the secret. Like every secret the value is kept out of errors, output, the audit log and plans. The errors say what went wrong in plain words: no CLI (`the Google Cloud CLI (gcloud) is not installed`), no login or one that has expired, no project set, no such secret or version, a disabled or destroyed version, access denied, the Secret Manager API not enabled, and impersonation refused. gcloud's own words follow for any other failure.
 
@@ -255,3 +257,39 @@ Keep one secret per environment, such as `prod-pgops` and `staging-pgops`, and g
 ### What was run
 
 The reference is resolved, in tests, against a stand-in for the `gcloud` command. It was not run against a real Google Cloud project or a real `gcloud`: the command and the errors come from reading the Google Cloud CLI and Google's documentation, so the exact words of the errors for your setup are the part to check first.
+
+## Secrets in Azure Key Vault
+
+An `azure-kv:` reference is `azure-kv:vault/secret#key`: the vault's name, the secret's name, then `#` and the name of one key of the secret, which must be JSON. `azure-kv:acme-ops/prod-pgops#password` is the key `password` of the secret `prod-pgops` in the vault `acme-ops`. Without `#key` the reference is the whole secret, exactly as stored, for a secret that is one password or token, not JSON: `azure-kv:acme-ops/prod-webhook`.
+
+```text
+azure-kv:acme-ops/prod-pgops#password
+azure-kv:acme-ops/prod-pgops/0123456789abcdef0123456789abcdef#password
+azure-kv:acme-ops/prod-webhook
+```
+
+- **The vault** is its name (3 to 24 letters, digits and hyphens), not its address: `az` adds the domain of the cloud it is set to, so Azure China and Azure US Government work after `az cloud set`.
+- **The secret's name** has only letters, digits and hyphens.
+- **A version.** The latest unless you add `/VERSION` before the `#`.
+- **Azure's secret identifier** (`https://acme-ops.vault.azure.net/secrets/prod-pgops/VERSION`) is refused: write it as `azure-kv:acme-ops/prod-pgops/VERSION`.
+- **With a key**, the secret must be a JSON object and the key hold a string or a number, as for `vault:`.
+- **An expired secret** is read like any other, as is one whose activation date is still ahead: Key Vault returns both. A disabled one can't be read.
+- A reference with a control character in it, or with a name that isn't a name (a space in one, for instance), is refused before anything runs. A key may hold spaces.
+- Keys, certificates and Managed HSM are not supported.
+
+zoidberg runs `az keyvault secret show`, so `az`'s own settings apply: the login from `az login`, a service principal or a managed identity, the subscription and the cloud. For that one command it turns off `az`'s log file, which would keep a copy of the secret, and its automatic upgrades and extension installs, and it has `az` write UTF-8, so the value is the one stored whatever your locale. Like every secret the value is kept out of errors, output, the audit log and plans. The errors say what went wrong in plain words: no CLI (`the Azure CLI (az) is not installed`), not logged in, no such vault (or the network or DNS is down), no such secret or version, a disabled version, access denied by a role or an access policy, the vault's firewall, and public network access turned off. `az`'s own words follow for any other failure, an expired login among them: they say how to log in again.
+
+A dry run or a plan resolves `azure-kv:` references when a step's check needs them, so an operator who plans needs a login that can read them.
+
+To set it up for a team, give the people who run the tool the role Key Vault Secrets User on the vault:
+
+```sh
+az role assignment create --role "Key Vault Secrets User" --assignee you@example.com \
+  --scope "$(az keyvault show --name acme-ops --query id --output tsv)"
+```
+
+A vault that uses access policies instead of roles needs the secret permission `get`: `az keyvault set-policy --name acme-ops --upn you@example.com --secret-permissions get`. Keep one vault per environment, such as `acme-ops` and `acme-ops-staging`, and give each target its own reference in the targets file, so the roles on each vault decide who can reach prod.
+
+### What was run
+
+The reference is resolved, in tests, against a stand-in for the `az` command. It was not run against a real Azure vault: the command and the errors come from the Azure CLI's source and Microsoft's documentation, so the exact words of the errors for your setup are the part to check first. It was not tried on Windows.

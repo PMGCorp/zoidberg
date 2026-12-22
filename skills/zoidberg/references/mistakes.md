@@ -44,7 +44,7 @@ needs your own reading for them.
 - **A secret in plain sight.** A password, token or key that is a parameter, a flag, a default, a
   `Config` setting, a command line or a step name is in the shell history, `--help`, `config show`
   and every audit line. A secret is a reference (`env:NAME`, `keychain:...`, `op://...`,
-  `vault:...`, `aws-sm:...`, `gcp-sm:...`) that a step resolves when it needs the value; the executors take `Secrets`,
+  `vault:...`, `aws-sm:...`, `gcp-sm:...`, `azure-kv:...`) that a step resolves when it needs the value; the executors take `Secrets`,
   `SecretHeaders` or `SecretRefs` for it. [secrets](../../../docs/guides/secrets.md)
 - **A check that changes something.** A shell check that writes, restarts or sends; a SQL check
   that is not a `SELECT`; a check that reports done when the work only started. A check runs on every
