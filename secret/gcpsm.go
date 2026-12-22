@@ -102,22 +102,28 @@ const gcpErrorLine = "ERROR: (gcloud.secrets.versions.access) "
 // gcpError is gcloud's error in our words, or nil for one we have no words
 // for, whose own then show. An error from the service starts with its status,
 // such as NOT_FOUND:, right after the command, where no name of a secret or a
-// project can put one. Every phrase matched here holds a space, which a name
-// can't.
+// project can put one. A status or an opening can have many causes, so advice
+// is given only for text that names its cause. Every phrase looked for holds a
+// space, which a name can't; invalid_grant is read only beside one.
 func gcpError(stderr, project string) error {
 	// gcloud may print warnings before the error.
 	_, msg, ok := strings.Cut("\n"+stderr, "\n"+gcpErrorLine)
 	if !ok {
 		return nil
 	}
-	if strings.Contains(msg, "Failed to impersonate") {
-		return errors.New("Google Cloud refused gcloud's impersonation of a service account: you need roles/iam.serviceAccountTokenCreator on it")
-	}
-	login := errors.New("Google Cloud doesn't accept your login, which may be missing or expired: run gcloud auth login")
 	code, _, ok := strings.Cut(msg, ":")
 	if !ok || code == "" || strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ_") != "" {
 		code = ""
 	}
+	apiOff := strings.Contains(msg, "has not been used in project")
+	// gcloud puts this before the service's own message, whatever it says.
+	if strings.Contains(msg, "Failed to impersonate") {
+		if code == "PERMISSION_DENIED" && !apiOff {
+			return errors.New("Google Cloud refused gcloud's impersonation of a service account: you need roles/iam.serviceAccountTokenCreator on it")
+		}
+		return nil
+	}
+	login := errors.New("Google Cloud doesn't accept your login, which may be missing or expired: run gcloud auth login")
 	switch code {
 	case "NOT_FOUND":
 		hint := ""
@@ -126,10 +132,12 @@ func gcpError(stderr, project string) error {
 		}
 		return errors.New("Google Cloud has no such secret, or no such version of it" + hint)
 	case "PERMISSION_DENIED":
-		if strings.Contains(msg, "has not been used in project") {
+		switch {
+		case apiOff:
 			return errors.New("the Secret Manager API is not enabled in that project")
+		case strings.Contains(msg, "'secretmanager.versions.access' denied"):
+			return errors.New("Google Cloud denied access: you need roles/secretmanager.secretAccessor on that secret (or it may not exist)")
 		}
-		return errors.New("Google Cloud denied access: you need roles/secretmanager.secretAccessor on that secret (or it may not exist)")
 	case "UNAUTHENTICATED":
 		return login
 	case "FAILED_PRECONDITION":
@@ -142,7 +150,9 @@ func gcpError(stderr, project string) error {
 	case "":
 		switch {
 		case strings.Contains(msg, "do not currently have an active account"),
-			strings.Contains(msg, "There was a problem re"), // refreshing, reauthenticating
+			// A network or policy failure also stops a refresh.
+			strings.Contains(msg, "There was a problem refreshing") && strings.Contains(msg, "invalid_grant"),
+			strings.Contains(msg, "There was a problem reauthenticating"),
 			strings.Contains(msg, "Reauthentication failed"),
 			strings.Contains(msg, "does not have any valid credentials"):
 			return login
