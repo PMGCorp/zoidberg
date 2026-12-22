@@ -60,6 +60,7 @@ func TestGCPSM(t *testing.T) {
 	exit := func(stderr string) error { return &shell.ExitError{Code: 1, Stderr: []byte(stderr)} }
 	gc := func(msg string) error { return exit("ERROR: (gcloud.secrets.versions.access) " + msg + "\n") }
 	const login = "run gcloud auth login"
+	const denied = "PERMISSION_DENIED: Permission 'secretmanager.versions.access' denied for resource 'projects/p/secrets/db/versions/latest' (or it may not exist)."
 	tests := []struct {
 		name    string
 		ref     string
@@ -102,11 +103,19 @@ func TestGCPSM(t *testing.T) {
 		{name: "a warning first", ref: "gcp-sm:db", argv: argv, wantErr: "has no such secret",
 			err: exit("WARNING: something else\nERROR: (gcloud.secrets.versions.access) NOT_FOUND: gone\n")},
 		{name: "denied", ref: "gcp-sm:db", argv: argv, wantErr: "roles/secretmanager.secretAccessor",
-			err: gc("PERMISSION_DENIED: Permission 'secretmanager.versions.access' denied for resource 'projects/p/secrets/db/versions/latest' (or it may not exist).")},
+			err: gc(denied)},
+		{name: "missing scopes", ref: "gcp-sm:db", argv: argv, wantErr: "insufficient authentication scopes", notErr: "secretAccessor",
+			err: gc("PERMISSION_DENIED: Request had insufficient authentication scopes.")},
+		{name: "another denial", ref: "gcp-sm:db", argv: argv, wantErr: "organization's policy", notErr: "secretAccessor",
+			err: gc("PERMISSION_DENIED: Request is prohibited by organization's policy.")},
 		{name: "API not enabled", ref: "gcp-sm:db", argv: argv, wantErr: "the Secret Manager API is not enabled",
 			err: gc("PERMISSION_DENIED: Secret Manager API has not been used in project 1 before or it is disabled.")},
 		{name: "impersonation", ref: "gcp-sm:db", argv: argv, wantErr: "refused gcloud's impersonation",
 			err: gc("PERMISSION_DENIED: Failed to impersonate [a@p.iam.gserviceaccount.com]. Make sure the account can.")},
+		{name: "impersonating no such account", ref: "gcp-sm:db", argv: argv, wantErr: "Not found; Gaia id", notErr: "serviceAccountTokenCreator",
+			err: gc("NOT_FOUND: Failed to impersonate [a@p.iam.gserviceaccount.com]. Make sure. Not found; Gaia id not found")},
+		{name: "impersonating with its API off", ref: "gcp-sm:db", argv: argv, wantErr: "IAM Service Account Credentials API", notErr: "serviceAccountTokenCreator",
+			err: gc("PERMISSION_DENIED: Failed to impersonate [a@p.iam.gserviceaccount.com]. Make sure. IAM Service Account Credentials API has not been used in project 1 before.")},
 		{name: "unauthenticated", ref: "gcp-sm:db", argv: argv, wantErr: login, err: gc("UNAUTHENTICATED: Request had invalid authentication credentials.")},
 		{name: "disabled", ref: "gcp-sm:db", argv: argv, wantErr: "that version of the secret is disabled",
 			err: gc("FAILED_PRECONDITION: Secret Version [projects/1/secrets/db/versions/1] is in DISABLED state.")},
@@ -120,6 +129,12 @@ func TestGCPSM(t *testing.T) {
 			err: gc("You do not currently have an active account selected.\nPlease run:\n\n  $ gcloud auth login")},
 		{name: "refresh", ref: "gcp-sm:db", argv: argv, wantErr: login,
 			err: gc("There was a problem refreshing your current auth tokens: invalid_grant: Bad Request")},
+		{name: "refresh of a named account", ref: "gcp-sm:db", argv: argv, wantErr: login,
+			err: gc("There was a problem refreshing auth tokens for account you@example.com: invalid_grant: Bad Request")},
+		{name: "refresh without a network", ref: "gcp-sm:db", argv: argv, wantErr: "Failed to resolve", notErr: login,
+			err: gc("There was a problem refreshing your current auth tokens: HTTPSConnectionPool(host='oauth2.googleapis.com', port=443): Failed to resolve")},
+		{name: "refresh blocked by context-aware access", ref: "gcp-sm:db", argv: argv, wantErr: "Account restricted", notErr: "doesn't accept your login",
+			err: gc("There was a problem refreshing your current auth tokens: access_denied: Account restricted")},
 		{name: "reauth", ref: "gcp-sm:db", argv: argv, wantErr: login,
 			err: gc("There was a problem reauthenticating while refreshing your current auth tokens: x")},
 		{name: "reauth without a terminal", ref: "gcp-sm:db", argv: argv, wantErr: login,
@@ -132,7 +147,7 @@ func TestGCPSM(t *testing.T) {
 		// Names with a trap word in them change nothing: the status right
 		// after the command says what went wrong.
 		{name: "denied, a secret named NOT_FOUND", ref: "gcp-sm:NOT_FOUND-UNAUTHENTICATED", argv: gcArgv("latest", "NOT_FOUND-UNAUTHENTICATED", ""), wantErr: "denied access",
-			err: gc("PERMISSION_DENIED: Permission denied for resource 'projects/p/secrets/NOT_FOUND-UNAUTHENTICATED'")},
+			err: gc("PERMISSION_DENIED: Permission 'secretmanager.versions.access' denied for resource 'projects/p/secrets/NOT_FOUND-UNAUTHENTICATED'")},
 		{name: "not found, a secret named like other errors", ref: "gcp-sm:impersonate-DISABLED-PERMISSION_DENIED", argv: gcArgv("latest", "impersonate-DISABLED-PERMISSION_DENIED", ""), wantErr: "has no such secret",
 			err: gc("NOT_FOUND: Secret [projects/p/secrets/impersonate-DISABLED-PERMISSION_DENIED] not found.")},
 		{name: "a status that isn't right after the command", ref: "gcp-sm:db", argv: argv, wantErr: "something odd",
@@ -173,7 +188,7 @@ printf '%s\n' "$@" > "$FAKE_GCLOUD_ARGS"
 if read -r line; then echo "got input" >&2; exit 2; fi
 case "$5" in
   --secret=db) printf '%s' "$FAKE_GCLOUD_JSON" ;;
-  --secret=denied) echo "ERROR: (gcloud.secrets.versions.access) PERMISSION_DENIED: no" >&2; echo "s3cret-stdout"; exit 1 ;;
+  --secret=denied) echo "ERROR: (gcloud.secrets.versions.access) PERMISSION_DENIED: Permission 'secretmanager.versions.access' denied" >&2; echo "s3cret-stdout"; exit 1 ;;
   *) echo "ERROR: (gcloud.secrets.versions.access) NOT_FOUND: no" >&2; exit 1 ;;
 esac
 `
