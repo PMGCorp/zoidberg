@@ -19,7 +19,7 @@ import (
 func TestIsRef(t *testing.T) {
 	for s, want := range map[string]bool{
 		"env:X": true, "keychain:a/b": true, "op://v/i/f": true, "vault:secret/a#f": true,
-		"aws-sm:prod/db#password": true, "AWS-SM:x": false, "gcp-sm:db": true, "GCP-SM:db": false,
+		"aws-sm:prod/db#password": true, "AWS-SM:x": false, "gcp-sm:db": true, "GCP-SM:db": false, "azure-kv:vlt/db": true, "AZURE-KV:x": false,
 		"postgres://u@h/db": false, "host=h": false, "hunter2": false, "": false, "ENV:X": false, "op:/v/i/f": false,
 	} {
 		if IsRef(s) != want {
@@ -416,7 +416,7 @@ esac
 }
 
 func TestRequireRefAcceptsReferencesAndNeverShowsTheValue(t *testing.T) {
-	for _, ref := range []string{"env:PW", "keychain:svc/acct", "op://Ops/pg/password", "vault:secret/pg#password", "vault-lease:database/creds/app#password", "aws-sm:prod/db#password", "gcp-sm:db#password"} {
+	for _, ref := range []string{"env:PW", "keychain:svc/acct", "op://Ops/pg/password", "vault:secret/pg#password", "vault-lease:database/creds/app#password", "aws-sm:prod/db#password", "gcp-sm:db#password", "azure-kv:vlt/db#password"} {
 		if err := RequireRef(ref); err != nil {
 			t.Errorf("%s: %v", ref, err)
 		}

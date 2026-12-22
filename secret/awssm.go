@@ -130,11 +130,7 @@ func awsSecretValue(out []byte, key string, hasKey bool) (string, error) {
 	if !hasKey {
 		return *doc.SecretString, nil
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(bytes.TrimSpace([]byte(*doc.SecretString)), &fields); err != nil || fields == nil {
-		return "", errors.New("the secret isn't a JSON object, so use the reference without #key for its whole value")
-	}
-	return pickField(fields, key)
+	return jsonField(bytes.TrimSpace([]byte(*doc.SecretString)), key)
 }
 
 // awsSecretID checks a secret name or ARN and returns the region an ARN names,

@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/PMGCorp/zoidberg/shell"
 )
@@ -185,9 +184,5 @@ func gcpSecretValue(out []byte, key string, hasKey bool) (string, error) {
 	if !hasKey {
 		return string(value), nil
 	}
-	var fields map[string]json.RawMessage
-	if !utf8.Valid(value) || json.Unmarshal(value, &fields) != nil || fields == nil {
-		return "", errors.New("the secret isn't a JSON object, so use the reference without #key for its whole value")
-	}
-	return pickField(fields, key)
+	return jsonField(value, key)
 }
