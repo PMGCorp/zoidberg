@@ -17,6 +17,10 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+**Fixed:** a run made while the computer's clock was set back (a time sync, a virtual machine waking up) could be listed as `unfinished` though it had ended, or show the wrong result, failed step, person or reason. The order the audit lines were written in now says how a run went, not their times; only an answer someone else gave with `confirm` is still placed by its time. A run never ends before it started: where the clock went back, its end is the latest time on its lines, so the time it took can show shorter than it was, and a change record leaves "Took" blank for that step. Nothing is written differently, and a log whose times are in order reads as before.
+
 ## v0.27.0
 
 **New, nothing to change:** a `gcp-sm:` secret reference reads a secret from Google Cloud Secret Manager with `gcloud`, anywhere a `vault:` reference goes: `gcp-sm:prod-pgops#password` for a key of a JSON secret, `gcp-sm:prod-webhook` for the whole secret, `projects/P/secrets/S` for another project and `/versions/V` for another version. `secret.IsRef`, `secret.RequireRef` and the targets file accept it. A value that started with `gcp-sm:` was refused before, so no existing reference changes. ([Secrets in Google Cloud Secret Manager](guides/secrets.md#secrets-in-google-cloud-secret-manager))

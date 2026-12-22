@@ -154,7 +154,7 @@ func writeRecord(w io.Writer, r *runInfo, resume string) {
 			}
 			result := stepResult(l)
 			took := ""
-			if !prev.IsZero() {
+			if !prev.IsZero() && !l.Time.Before(prev) { // the clock stepped back: unknown
 				took = tookText(l.Time.Sub(prev))
 			}
 			prev = l.Time
