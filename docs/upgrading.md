@@ -17,7 +17,7 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.27.0
 
 **New, nothing to change:** a `gcp-sm:` secret reference reads a secret from Google Cloud Secret Manager with `gcloud`, anywhere a `vault:` reference goes: `gcp-sm:prod-pgops#password` for a key of a JSON secret, `gcp-sm:prod-webhook` for the whole secret, `projects/P/secrets/S` for another project and `/versions/V` for another version. `secret.IsRef`, `secret.RequireRef` and the targets file accept it. A value that started with `gcp-sm:` was refused before, so no existing reference changes. ([Secrets in Google Cloud Secret Manager](guides/secrets.md#secrets-in-google-cloud-secret-manager))
 
