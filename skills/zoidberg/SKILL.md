@@ -35,7 +35,7 @@ read one before writing your own.
    a decision) and what must not happen twice.
 2. **Ask first, unless the request already answers all four of these:** which environments or
    targets exist, where secrets live (which reference scheme: `env:`, `keychain:`, `op://`,
-   `vault:`, `aws-sm:`, `gcp-sm:`), what proves each step done, and where a person must decide. For any of the four that
+   `vault:`, `aws-sm:`, `gcp-sm:`, `azure-kv:`), what proves each step done, and where a person must decide. For any of the four that
    neither the request nor the repo answers, ask once, in plain text, at most four short questions,
    each with a suggested default so the person can reply "defaults", and stop: build only after the
    answer. Build straight away only when all four are answered. Never ask what the repo, the runbook
