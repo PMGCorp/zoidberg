@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -773,4 +774,102 @@ func TestResumeDueAcrossMachines(t *testing.T) {
 	alice.noLocalState()
 	bob.noLocalState()
 	carol.noLocalState()
+}
+
+// The clock of the machine that runs can step back during a run. The lines of
+// one invocation are one object, in the order they were written, and that order
+// says how the run ended.
+func TestRunsAfterTheClockStepsBackDuringARun(t *testing.T) {
+	sh := newShared(t, `{"prod": {}}`)
+	alice := sh.machine("alice")
+	alice.mustRun("--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship") // makes the log
+	st, err := s3store.New(t.Context(), s3store.Config{
+		Bucket: sh.bucket, Prefix: "ops", Region: "us-east-1", Endpoint: sh.srv.Endpoint, PathStyle: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := st.Keys(t.Context(), func(err error) { t.Error(err) })
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("Keys = %v, %v", keys, err)
+	}
+	ap, err := st.Dir(keys[0]).Audit().Appender(t.Context(), "stepped")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []string{
+		`{"time":"2026-05-01T10:00:00Z","run_id":"stepped","run":"start","user":"alice"}`,
+		`{"time":"2026-05-01T10:00:01Z","run_id":"stepped","step":"a","result":"applied"}`,
+		`{"time":"2026-05-01T09:00:00Z","run_id":"stepped","run":"end","result":"ok"}`,
+	} {
+		if err := ap.Append([]byte(l)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ap.Close(); err != nil {
+		t.Fatal(err)
+	}
+	show := alice.mustRun("runs", "show", "stepped", "--output", "json")
+	var r struct {
+		Result  string    `json:"result"`
+		User    string    `json:"user"`
+		Started time.Time `json:"started"`
+		Ended   time.Time `json:"ended"`
+	}
+	if err := json.Unmarshal([]byte(strings.SplitN(show, "\n", 2)[0]), &r); err != nil || r.Result != "ok" || r.User != "alice" || r.Ended.Sub(r.Started) != time.Second {
+		t.Errorf("runs show: %v\n%s", err, show)
+	}
+}
+
+// An answer given with confirm is an object of its own, which reads after the
+// run's. With the clocks in order, runs shows each after its own question.
+func TestRunsShowsAnswersAtTheirOwnQuestions(t *testing.T) {
+	sh := newShared(t, `{"prod": {}}`)
+	alice := sh.machine("alice")
+	alice.mustRun("--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship") // makes the log
+	st, err := s3store.New(t.Context(), s3store.Config{
+		Bucket: sh.bucket, Prefix: "ops", Region: "us-east-1", Endpoint: sh.srv.Endpoint, PathStyle: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := st.Keys(t.Context(), func(err error) { t.Error(err) })
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("Keys = %v, %v", keys, err)
+	}
+	object := func(lines ...string) { // in the order the objects are started
+		t.Helper()
+		ap, err := st.Dir(keys[0]).Audit().Appender(t.Context(), "two")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range lines {
+			at, rest, _ := strings.Cut(l, " ")
+			if err := ap.Append(fmt.Appendf(nil, `{"time":"2026-05-01T%sZ","run_id":"two",%s}`, at, rest)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := ap.Close(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	object(`10:00:00 "run":"start","user":"alice"`,
+		`10:01:00 "step":"one","result":"awaiting"`,
+		`10:02:05 "step":"one","result":"applied"`,
+		`10:10:00 "step":"two","result":"awaiting"`,
+		`10:11:30 "step":"two","result":"applied"`,
+		`10:12:00 "run":"end","result":"ok"`)
+	object(`10:02:00 "step":"one","result":"confirmed","user":"bob","via":"confirm"`)
+	object(`10:11:00 "step":"two","result":"confirmed","user":"bob","via":"confirm"`)
+	_, steps, _ := strings.Cut(alice.mustRun("runs", "show", "two"), "steps:\n")
+	var got []string
+	for l := range strings.Lines(steps) {
+		f := strings.Fields(l)
+		got = append(got, strings.TrimSuffix(strings.Join(f[1:min(len(f), 3)], " "), ":"))
+	}
+	want := []string{"started by", "awaiting one", "confirmed one", "applied one", "awaiting two", "confirmed two", "applied two", "ended ok"}
+	if !slices.Equal(got, want) {
+		t.Errorf("runs show: %q, want %q\n%s", got, want, steps)
+	}
 }

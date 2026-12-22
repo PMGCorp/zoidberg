@@ -149,7 +149,9 @@ func rotReport(ctx context.Context, st store.Store, cfg *config, items []checkIt
 				scopes[key] = u
 				runs[l.ScopePath] = append(runs[l.ScopePath], u)
 			}
-			u.Ended = l.Time
+			if l.Time.After(u.Ended) {
+				u.Ended = l.Time
+			}
 		}
 		for key, u := range scopes {
 			switch {

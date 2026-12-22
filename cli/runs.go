@@ -520,10 +520,35 @@ func readAudit(ctx context.Context, st store.Store, l auditLog, q runQuery, curr
 	return found, err
 }
 
-// finish works out the run's summary from its lines.
+// placeAnswers moves each answer that another person wrote with confirm back to
+// where its time puts it. It is written beside the run, not by it: an S3 store
+// keeps it in an object of its own, which reads after all the lines of the run
+// that was waiting. It never goes back past its own step's question or a
+// start line.
+func placeAnswers(lines []auditLine) {
+	for i := range lines {
+		if lines[i].Via == "" {
+			continue
+		}
+		for j := i; j > 0; j-- {
+			before := lines[j-1]
+			asked := before.Result == string(engine.Awaiting) && before.Step == lines[j].Step
+			if asked || before.Run == "start" || !before.Time.After(lines[j].Time) {
+				break
+			}
+			lines[j-1], lines[j] = lines[j], before
+		}
+	}
+}
+
+// finish works out the run's summary from its lines, which are in the order
+// they were written. That order says what happened, and their times don't: a
+// computer's clock can step back during a run.
 func (r *runInfo) finish() {
-	slices.SortStableFunc(r.Lines, func(a, b auditLine) int { return a.Time.Compare(b.Time) })
-	r.Started, r.Ended = r.Lines[0].Time, r.Lines[len(r.Lines)-1].Time
+	placeAnswers(r.Lines)
+	// The latest time, not the last line's, so that no run ends before it began.
+	r.Started = r.Lines[0].Time
+	r.Ended = slices.MaxFunc(r.Lines, func(a, b auditLine) int { return a.Time.Compare(b.Time) }).Time
 	ended := false // the last invocation has an end line
 	failed := false
 	for _, l := range r.Lines {

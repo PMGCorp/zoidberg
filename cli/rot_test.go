@@ -379,6 +379,22 @@ func TestRotAUsedActionCountsThroughItsOuterRun(t *testing.T) {
 	wantCodes(t, rot(t, h.write(t), rotConfig), "s r inner", "never-succeeded")
 }
 
+// The clock stepped back between two steps of a use: the use ended at the
+// latest of their times.
+func TestRotAUseAfterTheClockStepsBack(t *testing.T) {
+	h := rotHistory{}
+	h["s/r/outer/target-prod"] = []string{
+		fmt.Sprintf(`{"time":%q,"run_id":"o1","run":"start","user":"ann","target":"prod"}`, rat(3, 0)),
+		fmt.Sprintf(`{"time":%q,"run_id":"o1","step":"in/x","result":"applied","target":"prod"%s}`, rat(2, 0), scoped),
+		fmt.Sprintf(`{"time":%q,"run_id":"o1","step":"in/y","result":"applied","target":"prod"%s}`, rat(3, 1), scoped),
+		fmt.Sprintf(`{"time":%q,"run_id":"o1","run":"end","result":"ok","target":"prod"}`, rat(3, 2)),
+	}
+	o := rot(t, h.write(t), rotConfig)
+	if l := o.rows["s r inner"].LastOK; len(l) != 1 || l[0].Ended.Format(time.RFC3339) != rat(2, 0) {
+		t.Errorf("last ok %+v, want it ended at %s", l, rat(2, 0))
+	}
+}
+
 func TestRotAFleetIsARunOnEachTarget(t *testing.T) {
 	h := rotHistory{}
 	for i, target := range []string{"prod", "prod-2", "staging"} {
