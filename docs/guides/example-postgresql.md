@@ -69,7 +69,7 @@ applied     grant-role
 Without a target, pgops connects with `PGOPS_DSN`. `PGOPS_DSN` and `PGOPS_PASSWORD` are always
 used as they are. To keep either secret somewhere else, set `PGOPS_DSN_REF` or
 `PGOPS_PASSWORD_REF` instead, to a secret reference (`env:NAME`, `keychain:service/account`,
-`op://vault/item/field` or `vault:mount/path#field`); setting both a variable and its `_REF` is an error. To keep a new
+`op://vault/item/field`, `vault:mount/path#field`, `aws-sm:secret#key` or `gcp-sm:secret#key`); setting both a variable and its `_REF` is an error. To keep a new
 user's password in the macOS Keychain, store it once, with Keychain Access or with
 `security add-generic-password -s pgops -a alice -w` (`-w` given last makes `security` ask for
 the password), then refer to it:
