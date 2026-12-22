@@ -14,6 +14,9 @@
 //	                              (see awssm.go)
 //	gcp-sm:prod-db#password       a key of a JSON secret in Google Cloud Secret Manager, read with
 //	                              gcloud (see gcpsm.go)
+//	azure-kv:ops-vault/prod-db#password
+//	                              a key of a JSON secret in Azure Key Vault, read with the az
+//	                              CLI (see azurekv.go)
 //
 // Resolve a reference in a step's Check or Apply, not when the action is
 // registered or built, so `docs`, `--help` and `config show` never prompt for
@@ -35,6 +38,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/PMGCorp/zoidberg/shell"
 )
@@ -47,10 +51,10 @@ type Resolver interface {
 // schemes are the starts of the references Local resolves. The reference page
 // docs/reference/secret-references.md has a row for each, and a test holds it
 // to this list.
-var schemes = []string{"env:", "keychain:", "op://", "vault:", "vault-lease:", "aws-sm:", "gcp-sm:"}
+var schemes = []string{"env:", "keychain:", "op://", "vault:", "vault-lease:", "aws-sm:", "gcp-sm:", "azure-kv:"}
 
 // IsRef reports whether s starts with a scheme Local resolves: env:,
-// keychain:, op://, vault:, vault-lease:, aws-sm: or gcp-sm:.
+// keychain:, op://, vault:, vault-lease:, aws-sm:, gcp-sm: or azure-kv:.
 func IsRef(s string) bool {
 	for _, scheme := range schemes {
 		if strings.HasPrefix(s, scheme) {
@@ -73,12 +77,15 @@ func RequireRef(value string) error {
 
 // Local resolves references on this machine: from the environment, the
 // macOS Keychain (/usr/bin/security), the 1Password CLI (op), the HashiCorp
-// Vault CLI (vault), the AWS CLI (aws) and the Google Cloud CLI (gcloud).
+// Vault CLI (vault), the AWS CLI (aws), the Google Cloud CLI (gcloud) and
+// the Azure CLI (az).
 //
 // An empty secret is an error, from every source: it is almost always a
 // variable or item that wasn't filled in.
 type Local struct {
-	// Exec runs security, op, vault, aws and gcloud. Nil means shell.Exec{}.
+	// Exec runs security, op, vault, aws, gcloud and az. Nil means
+	// shell.Exec{}. For azure-kv: it must be a shell.EnvRunner, as
+	// shell.Exec is.
 	Exec shell.Executor
 	// LookupEnv reads env: references. Nil means os.LookupEnv.
 	LookupEnv func(string) (string, bool)
@@ -112,10 +119,12 @@ func (l *Local) Resolve(ctx context.Context, ref string) (string, error) {
 		value, err = l.awsSecretsManager(ctx, strings.TrimPrefix(ref, "aws-sm:"))
 	case strings.HasPrefix(ref, "gcp-sm:"):
 		value, err = l.gcpSecretManager(ctx, strings.TrimPrefix(ref, "gcp-sm:"))
+	case strings.HasPrefix(ref, "azure-kv:"):
+		value, err = l.azureKeyVault(ctx, strings.TrimPrefix(ref, "azure-kv:"))
 	default:
 		// Don't quote it: a secret passed by mistake must not end up in
 		// the error.
-		return "", errors.New("not a secret reference: use env:NAME, keychain:service/account, op://vault/item/field, vault:mount/path#field, vault-lease:mount/path#field, aws-sm:secret#key or gcp-sm:secret#key")
+		return "", errors.New("not a secret reference: use env:NAME, keychain:service/account, op://vault/item/field, vault:mount/path#field, vault-lease:mount/path#field, aws-sm:secret#key, gcp-sm:secret#key or azure-kv:vault/secret#key")
 	}
 	switch {
 	case err != nil:
@@ -302,6 +311,15 @@ func pickField(fields map[string]json.RawMessage, field string) (string, error) 
 		return string(raw), nil // a number, as Vault has it
 	}
 	return "", fmt.Errorf("the field %s isn't a string or a number (it holds an object, a list, true, false or null)", strconv.Quote(field))
+}
+
+// jsonField is one field of a secret whose value is a JSON object.
+func jsonField(value []byte, key string) (string, error) {
+	var fields map[string]json.RawMessage
+	if !utf8.Valid(value) || json.Unmarshal(value, &fields) != nil || fields == nil {
+		return "", errors.New("the secret isn't a JSON object, so use the reference without #key for its whole value")
+	}
+	return pickField(fields, key)
 }
 
 // dataHint says what to do when the path has data/ after the mount, the form
