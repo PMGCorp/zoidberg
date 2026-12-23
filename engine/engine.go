@@ -1133,6 +1133,10 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			emit(Event{Event: "step", Step: name, Result: WouldWait, Wait: short(limits.Poll), Within: short(limits.Within)})
 		case env.DryRun && asks:
 			text, _ := q.question()
+			text, err := asked(ctx, env, q, text)
+			if err != nil {
+				return &StepError{Step: name, Phase: "ask", Err: scrub.err(err)}
+			}
 			h, handed := r.Handoffs[name]
 			emit(Event{Event: "step", Step: name, Result: WouldAsk, Text: text, HandedOff: handed, Who: h.Who})
 		case env.DryRun:
@@ -1160,7 +1164,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				askErr error
 			)
 			if h, handed := r.Handoffs[name]; handed {
-				rec, askErr = r.handOff(ctx, dir, prompt, emit, appendAudit, st.RunID, process, q, h)
+				rec, askErr = r.handOff(ctx, env, dir, prompt, emit, appendAudit, st.RunID, process, q, h)
 			} else {
 				rec, askErr = ask(ctx, env, prompt, in, q, r.Steps[i+1:], emit)
 			}
@@ -1380,6 +1384,15 @@ func describe(ctx context.Context, env *Env, s Step) string {
 	if err != nil {
 		return "can't say what would change: " + err.Error()
 	}
+	text = strings.TrimRight(text, "\n")
+	if text == "" {
+		return ""
+	}
+	return cutText(text)
+}
+
+// cutText is text cut to maxChangeLines lines of at most maxChangeLine bytes.
+func cutText(text string) string {
 	text = strings.TrimRight(text, "\n")
 	if text == "" {
 		return ""

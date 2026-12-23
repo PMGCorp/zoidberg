@@ -300,11 +300,19 @@ func action(b *strings.Builder, path string, act Action) (drawn bool) {
 		case confirm:
 			s := s.(*engine.Gate)
 			p("%s`%s`, a confirmation: the run asks before going on", num, printable.Line(s.Name()))
-			if s.Summary == "" {
-				p(", after showing the plan of the steps up to the next confirmation.\n")
-			} else {
+			switch {
+			case s.Summary != "":
 				p(", after showing:\n")
 				item(b, indent, s.Summary)
+				if s.Measured != nil {
+					p("%sThen it shows text it reads at that moment.\n", indent)
+				}
+			case s.Measured == nil:
+				p(", after showing the plan of the steps up to the next confirmation.\n")
+			case s.Plan:
+				p(", after showing text it reads at that moment and the plan of the steps up to the next confirmation.\n")
+			default:
+				p(", after showing text it reads at that moment.\n")
 			}
 		default:
 			p("%s`%s`", num, printable.Line(s.Name()))
