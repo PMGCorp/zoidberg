@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 // LiveText is text a Gate reads when it asks, such as a number measured just
@@ -46,8 +47,11 @@ func (g *Gate) measured(ctx context.Context, env *Env) (string, error) {
 	}
 	if err != nil {
 		text = "couldn't read the text to show here: " + err.Error()
+	} else if strings.TrimSpace(text) == "" {
+		// Said, so a gate never asks with nothing where a number was expected.
+		text = "the text read to show here is empty"
 	}
-	return cutText(text), nil
+	return cutText(env.redacted(text)), nil
 }
 
 // asked is the question's text: text, then the gate's measured text.

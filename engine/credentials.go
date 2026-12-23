@@ -271,6 +271,19 @@ func (s *scrubber) audit(rec auditRecord) auditRecord {
 	return rec
 }
 
+// redacted is text with the values of the run's credentials taken out. Text
+// that is cut or indented before it is shown goes through it first: the outlets
+// match a value only while it is whole.
+func (e *Env) redacted(text string) string {
+	if e.scrub == nil {
+		return text
+	}
+	if forms := e.scrub.forms(); len(forms) > 0 {
+		return redact.Text(text, forms)
+	}
+	return text
+}
+
 // writer is w with the values taken out of what is written. A value split
 // between two writes isn't found.
 func (s *scrubber) writer(w io.Writer) io.Writer { return scrubWriter{w: w, s: s} }
