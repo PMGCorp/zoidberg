@@ -21,10 +21,15 @@ anything important with `engine.Gate`. From the example tool, [`examples/guide`]
 - A **manual step** shows its `Instruction` and waits for the operator to type `yes`. `Done`
   is its check: when it reports done, the step is skipped without asking. Give every manual
   step a `Done` you can check, so a run that finds the work done doesn't ask for it again.
-- A **gate** shows its `Summary` or, when that is empty as here, the plan of the steps up to
+- A **gate** shows its `Summary` or, when it has nothing of its own to show, as here, the plan of the steps up to
   the next gate, from their checks (set `Plan: true` to show the plan after a `Summary` too). It asks on every run, except a resumed run that already
   passed it with the same parameter values: a gate passed with other values, even of a
   [`SameRun`](parameters-and-data.md#parameters) parameter only, asks again.
+- A gate can also show **text read at the moment it asks**, such as a number just measured:
+  set `Measured: engine.TextFrom(...)`. It comes after the `Summary`, and with it the plan is
+  shown only with `Plan: true`. [Reading a value](sql.md#reading-a-value) has a whole example,
+  and says what happens on a dry run, in a plan, when the read fails and when another person
+  confirms.
 - Any answer but `yes` (or `y`) stops the run as a failure, and `--resume` asks again.
   Anything typed before the question appears is thrown away, so a `yes` typed early can't
   answer it.
@@ -32,7 +37,7 @@ anything important with `engine.Gate`. From the example tool, [`examples/guide`]
   run.log` still shows the operator what they are confirming.
 - `--yes` passes every gate without asking. It never answers a manual step: that takes a person
   or a `Done` that passes.
-- `--dry-run` never asks. It shows `would-ask` and the instruction.
+- `--dry-run` never asks. It shows `would-ask` and the instruction, or the gate's text.
 - A target's rules can hand a manual step or gate to another person, who confirms it from their own terminal:
   [A step another person confirms](second-person.md).
 - When nobody can answer, because stdin isn't a terminal (a pipe, cron, CI) or the run was

@@ -34,7 +34,7 @@ var docs = map[string]int{
 	"../../docs/guides/ready-made-steps.md":      1,
 	"../../docs/guides/rollback.md":              1,
 	"../../docs/guides/script-steps.md":          1,
-	"../../docs/guides/sql.md":                   6,
+	"../../docs/guides/sql.md":                   8,
 	"../../docs/guides/ssh.md":                   2,
 	"../../docs/guides/testing.md":               7,
 	"../../docs/guides/timeouts-and-retries.md":  2,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -19,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
@@ -101,6 +103,51 @@ func TestSplitExecutor(t *testing.T) {
 	if c, a := checks.Calls(), apply.Calls(); len(c) != 2 || !c[0].Exists || !c[1].Rechecking || len(a) != 1 || a[0].Exists {
 		t.Errorf("checks got %+v, apply got %+v", c, a)
 	}
+}
+
+// askFailover runs the failover with a yes, and returns what it asked.
+func askFailover(t *testing.T, db sqlstep.Executor) string {
+	t.Helper()
+	var asked strings.Builder
+	r := &engine.Runner{Steps: failoverSteps(db)}
+	if err := r.Run(t.Context(), &engine.Env{Prompt: &asked, In: strings.NewReader("yes\n")}); err != nil {
+		t.Fatal(err)
+	}
+	return asked.String()
+}
+
+func TestFailoverGateSaysTheMeasuredLag(t *testing.T) {
+	for _, tt := range []struct {
+		lag  string
+		err  error
+		want string
+	}{
+		{lag: "3", want: "replayed is 3 seconds old"},
+		{err: sqlstep.ErrNull, want: "can't be told"},
+		{err: errors.New("connection refused"), want: "couldn't read the text to show here: value query: connection refused"},
+	} {
+		db := &sqlstep.Fake{ValueFunc: func(sqlstep.Call) (string, error) { return tt.lag, tt.err }}
+		if asked := askFailover(t, db); !strings.Contains(asked, tt.want) {
+			t.Errorf("asked, without %q:\n%s", tt.want, asked)
+		}
+	}
+}
+
+// hungDB is a server that never answers a Value.
+type hungDB struct{ *sqlstep.Fake }
+
+func (hungDB) Value(ctx context.Context, _ string, _ ...any) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func TestFailoverGateStillAsksWhenTheServerHangs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		asked := askFailover(t, hungDB{&sqlstep.Fake{}})
+		if !strings.Contains(asked, "couldn't read") || !strings.Contains(asked, "deadline exceeded") {
+			t.Errorf("asked:\n%s", asked)
+		}
+	})
 }
 
 func TestDNSStep(t *testing.T) {

@@ -96,6 +96,43 @@ func (s splitExecutor) Exec(ctx context.Context, stmt string, args ...any) error
 	return s.apply.Exec(ctx, stmt, args...)
 }
 
+// lagQuery is how many whole seconds ago the last transaction a standby has
+// replayed was committed. It is NULL on a server that gives no such time,
+// which Value reports as sqlstep.ErrNull.
+var lagQuery = sqlstep.Query{SQL: "SELECT round(extract(epoch FROM now() - pg_last_xact_replay_timestamp()))"}
+
+// failoverSteps promotes the PostgreSQL standby db is connected to. The gate
+// says how far behind the standby is, as measured when it asks, so whoever
+// answers knows what a yes may lose.
+func failoverSteps(db sqlstep.Executor) []engine.Step {
+	return []engine.Step{
+		&engine.Gate{
+			StepName: "confirm-failover",
+			Summary:  "Promote the standby. Writes it has not replayed are lost.",
+			Measured: engine.TextFrom(func(ctx context.Context, _ *engine.Env) (string, error) {
+				// The server may be the thing that is broken: don't wait for it
+				// for ever. The gate then says it couldn't read, and asks.
+				ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				lag, err := sqlstep.Value(ctx, db, lagQuery)
+				if errors.Is(err, sqlstep.ErrNull) {
+					return "How far behind the standby is can't be told: it has no replayed transaction to go by.", nil
+				}
+				if err != nil {
+					return "", err
+				}
+				return "The last transaction the standby replayed is " + lag + " seconds old.", nil
+			}),
+		},
+		&sqlstep.Step{
+			StepName:   "promote",
+			CheckQuery: sqlstep.Query{SQL: "SELECT 1 WHERE NOT pg_is_in_recovery()"},
+			ApplyQuery: sqlstep.Query{SQL: "SELECT pg_promote()"},
+			Exec:       db,
+		},
+	}
+}
+
 // dnsRecord is a DNS provider's record, as its API sends and takes it.
 type dnsRecord struct {
 	Type  string `json:"type"`
