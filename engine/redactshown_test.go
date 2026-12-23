@@ -152,10 +152,10 @@ func TestNoPartOfACredentialShows(t *testing.T) {
 	}
 }
 
-// A value that ends its lines is found in text that was trimmed, as the error
-// of a command is.
+// A value with a line end or other white space around it is found in text that
+// was trimmed, as the error of a command is.
 func TestATrimmedCredentialDoesNotShow(t *testing.T) {
-	for _, secret := range []string{"ψωξζλθβγδηκμ\n", "ψωξζλθ\r\nβγδηκμ\r\n"} {
+	for _, secret := range []string{"ψωξζλθβγδηκμ\n", "ψωξζλθ\r\nβγδηκμ\r\n", "ψωξζλθβγδηκμ \n", "\nψωξζλθβγδηκμ"} {
 		step := &telling{secret: secret, apply: true, trims: true}
 		all := shown(t, runner(t, step), Env{}, "")
 		if strings.ContainsAny(all, valueRunes) || !strings.Contains(all, "[redacted]") {
@@ -228,5 +228,16 @@ func TestARevokeWarningDoesNotShowAnotherCredential(t *testing.T) {
 	}
 	if !strings.Contains(prompt.String(), "not revoked: no: [redacted]") {
 		t.Errorf("%s", prompt.String())
+	}
+}
+
+// A writer says it took all it was given, whatever it wrote instead.
+func TestTheRedactingWriterReturnsTheLengthItWasGiven(t *testing.T) {
+	scrub := &scrubber{}
+	scrub.add([]string{"ψωξζλθβγδηκμ"})
+	const given = "key ψωξζλθβγδηκμ\n"
+	n, err := scrub.writer(io.Discard).Write([]byte(given))
+	if n != len(given) || err != nil {
+		t.Errorf("Write = %d, %v, want %d", n, err, len(given))
 	}
 }
