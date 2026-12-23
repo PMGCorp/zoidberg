@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"encoding/json/v2"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -53,29 +55,52 @@ func TestAPlanAppliesAfterTheMeasuredTextMoved(t *testing.T) {
 	}
 }
 
-// A credential made for the run is taken out of the text in a plan file too.
+// A credential made for the run is taken out of the text in a plan file too,
+// one of several lines and one the cut would go through included.
 func TestAPlanFileNeverHoldsACredentialFromTheMeasuredText(t *testing.T) {
-	p := newPctx(t, planConfig)
-	read := engine.TextFrom(func(ctx context.Context, _ *engine.Env) (string, error) {
-		c, err := cred.From(ctx).Get(ctx, "database/creds/app", func(context.Context) (*cred.Cred, error) {
-			return &cred.Cred{ID: "lease-1", Data: []byte(`{"password":"s3cr3t-pw"}`), Revoke: func(context.Context) error { return nil }}, nil
+	for name, tt := range map[string]struct {
+		secret, before string
+		fails          bool
+	}{
+		"one line":                    {"s3cr3t-pw", "connected with ", false},
+		"several lines":               {"-----BEGIN KEY-----\nMIIEvAIBADAN\n-----END KEY-----", "connected with ", false},
+		"across the cut":              {"s3cr3t-pw", strings.Repeat("a", 196), false},
+		"across the cut, in an error": {"s3cr3t-pw", strings.Repeat("a", 196-len("couldn't read the text to show here: ")), true},
+		"several lines, in an error":  {"-----BEGIN KEY-----\nMIIEvAIBADAN\n-----END KEY-----", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := json.Marshal(map[string]string{"password": tt.secret})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := newPctx(t, planConfig)
+			read := engine.TextFrom(func(ctx context.Context, _ *engine.Env) (string, error) {
+				c, err := cred.From(ctx).Get(ctx, "database/creds/app", func(context.Context) (*cred.Cred, error) {
+					return &cred.Cred{ID: "lease-1", Data: data, Revoke: func(context.Context) error { return nil }}, nil
+				})
+				if err != nil {
+					return "", err
+				}
+				says := tt.before + strings.Join(c.Values(), "")
+				if tt.fails {
+					return "", errors.New(says)
+				}
+				return says, nil
+			})
+			systems := p.tool.systems()
+			systems[0].Resources[0].Actions[0].Build = func(Values) ([]engine.Step, error) {
+				return []engine.Step{&engine.Gate{StepName: "go", Measured: read}, p.tool.b}, nil
+			}
+			out, errOut, err := execute(t.Context(), p.state, systems, strings.NewReader(""), "--config", p.cfg, "--target", "prod", "s", "r", "ship", "--plan", p.plan, "--reason", "CHG-1")
+			if err != nil {
+				t.Fatalf("%v\n%s\n%s", err, out, errOut)
+			}
+			data, err = os.ReadFile(p.plan)
+			all := string(data) + out + errOut
+			if err != nil || strings.Contains(all, "s3cr") || strings.Contains(all, "MIIEv") || !strings.Contains(all, "[red") {
+				t.Errorf("%v\n%s", err, all)
+			}
 		})
-		if err != nil {
-			return "", err
-		}
-		return "connected with " + strings.Join(c.Values(), ""), nil
-	})
-	systems := p.tool.systems()
-	systems[0].Resources[0].Actions[0].Build = func(Values) ([]engine.Step, error) {
-		return []engine.Step{&engine.Gate{StepName: "go", Measured: read}, p.tool.b}, nil
-	}
-	out, errOut, err := execute(t.Context(), p.state, systems, strings.NewReader(""), "--config", p.cfg, "--target", "prod", "s", "r", "ship", "--plan", p.plan, "--reason", "CHG-1")
-	if err != nil {
-		t.Fatalf("%v\n%s\n%s", err, out, errOut)
-	}
-	data, err := os.ReadFile(p.plan)
-	if err != nil || strings.Contains(string(data)+out+errOut, "s3cr3t-pw") || !strings.Contains(string(data), "connected with [redacted]") {
-		t.Errorf("%v\n%s\n%s\n%s", err, data, out, errOut)
 	}
 }
 

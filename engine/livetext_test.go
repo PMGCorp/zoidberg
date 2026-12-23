@@ -3,11 +3,14 @@ package engine
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/PMGCorp/zoidberg/internal/cred"
 )
 
 // reading is a LiveText that says what *says holds and counts its calls.
@@ -57,6 +60,17 @@ func TestGateMeasuredText(t *testing.T) {
 	}
 }
 
+// A gate with a measured text asks without the plan unless it wants one: the
+// plan's checks don't run.
+func TestGateMeasuredTextRunsNoPlan(t *testing.T) {
+	calls, says := 0, ""
+	change := &fakeStep{name: "change"}
+	text, _, err := askedText(t, runner(t, &Gate{StepName: "go", Measured: reading(&calls, &says)}, change), "no\n")
+	if !errors.Is(err, ErrRefused) || text != "the text read to show here is empty" || change.checks != 0 {
+		t.Errorf("text %q, %d checks, %v", text, change.checks, err)
+	}
+}
+
 // The text is read after the plan's checks, which can take a while.
 func TestGateMeasuredTextIsReadAfterThePlan(t *testing.T) {
 	change := &fakeStep{name: "change"}
@@ -87,7 +101,13 @@ func TestGateMeasuredTextThatCantBeRead(t *testing.T) {
 		"error": {TextFrom(func(context.Context, *Env) (string, error) {
 			return "Replica lag: 0 s", errors.New("the query returned NULL")
 		}), "Fail over.\ncouldn't read the text to show here: the query returned NULL"},
-		"no answer":   {TextFrom(hangs), "Fail over.\ncouldn't read the text to show here: context deadline exceeded"},
+		"no answer": {TextFrom(hangs), "Fail over.\ncouldn't read the text to show here: context deadline exceeded"},
+		"empty": {TextFrom(func(context.Context, *Env) (string, error) {
+			return "", nil
+		}), "Fail over.\nthe text read to show here is empty"},
+		"only blank lines": {TextFrom(func(context.Context, *Env) (string, error) {
+			return " \n\n", nil
+		}), "Fail over.\nthe text read to show here is empty"},
 		"no function": {&LiveText{}, "Fail over.\ncouldn't read the text to show here: the gate's LiveText has no function: make it with engine.TextFrom"},
 	} {
 		change := &fakeStep{name: "change"}
@@ -249,5 +269,91 @@ func TestGateMeasuredTextIsCut(t *testing.T) {
 	text, _, err := askedText(t, runner(t, &Gate{StepName: "go", Measured: reading(&calls, &says)}), "yes\n")
 	if err != nil || strings.Count(text, "\n") != maxChangeLines-1 || !strings.HasSuffix(text, "more lines not shown]") {
 		t.Errorf("%d lines, %v", strings.Count(text, "\n")+1, err)
+	}
+}
+
+// A credential made for the run is taken out of the text while it is whole:
+// before the text is cut, and before a prompt indents its lines. So in a text
+// and in a read error, asked, dry-run and handed off.
+func TestGateMeasuredTextIsRedactedBeforeItIsCutOrIndented(t *testing.T) {
+	const prefix = "couldn't read the text to show here: "
+	for name, secret := range map[string]string{
+		"several lines":  "-----BEGIN KEY-----\nMIIEvAIBADAN\nc2VjcmV0LWtleQ\n-----END KEY-----",
+		"across the cut": "s3cr3t-pw",
+	} {
+		data, err := json.Marshal(map[string]string{"private_key": secret})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fails := range []bool{false, true} {
+			pad := ""
+			if name == "across the cut" {
+				pad = strings.Repeat("a", maxChangeLine-4)
+				if fails {
+					pad = pad[len(prefix):]
+				}
+			}
+			read := TextFrom(func(ctx context.Context, _ *Env) (string, error) {
+				c, err := cred.From(ctx).Get(ctx, "database/creds/app", func(context.Context) (*cred.Cred, error) {
+					return &cred.Cred{ID: "lease-1", Data: data, Revoke: func(context.Context) error { return nil }}, nil
+				})
+				if err != nil {
+					return "", err
+				}
+				says := pad + strings.Join(c.Values(), "")
+				if fails {
+					return "", errors.New(says)
+				}
+				return says, nil
+			})
+			for _, way := range []string{"asked", "dry run", "handed off"} {
+				var out bytes.Buffer
+				var events []Event
+				env := &Env{Out: io.Discard, Prompt: &out, In: strings.NewReader("yes\n"), DryRun: way == "dry run", Events: collect(&events)}
+				var r *Runner
+				if way == "handed off" {
+					r = newHandoffRun(t, true).r
+					r.Steps[0] = &Gate{StepName: "promote", Measured: read}
+				} else {
+					r = runner(t, &Gate{StepName: "go", Measured: read})
+				}
+				if err := r.Run(t.Context(), env); err != nil && !(way == "handed off" && Awaited(err)) {
+					t.Fatalf("%s, %s: %v", name, way, err)
+				}
+				all := out.String()
+				for _, e := range events {
+					all += e.Text + "\n"
+				}
+				if strings.Contains(all, "s3cr") || strings.Contains(all, "MIIEv") || strings.Contains(all, "c2VjcmV0") || !strings.Contains(all, "[red") {
+					t.Errorf("%s, fails %v, %s:\n%s", name, fails, way, all)
+				}
+			}
+		}
+	}
+}
+
+// A run cancelled while a handed-off gate reads its text stops: it doesn't ask
+// the other person.
+func TestHandedOffGateMeasuredTextCancelled(t *testing.T) {
+	h := newHandoffRun(t, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	h.r.Steps[0] = &Gate{StepName: "promote", Measured: TextFrom(func(ctx context.Context, _ *Env) (string, error) {
+		cancel()
+		return "", ctx.Err()
+	})}
+	var events []Event
+	err := h.r.Run(ctx, &Env{Out: &h.out, Prompt: &h.out, Events: collect(&events)})
+	if !errors.Is(err, context.Canceled) || strings.Contains(h.out.String(), "awaiting") {
+		t.Errorf("%v\n%s", err, h.out.String())
+	}
+	for _, e := range events {
+		if e.Event == "ask" {
+			t.Errorf("asked: %+v", e)
+		}
+	}
+	for _, rec := range readAuditAll(t, h.r.AuditPath) {
+		if rec.Result == Awaiting {
+			t.Errorf("the audit says it awaits: %+v", rec)
+		}
 	}
 }

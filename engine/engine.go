@@ -137,6 +137,8 @@ type Env struct {
 	// a process another uses, and runParams the values of the run itself.
 	scope     string
 	runParams map[string]string
+
+	scrub *scrubber // the run's, while it goes on: see redacted
 }
 
 var (
@@ -540,6 +542,8 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	// out; the final line of the run's own error too.
 	scrub := &scrubber{}
 	defer func() { runErr = scrub.err(runErr) }()
+	defer func(old *scrubber) { env.scrub = old }(env.scrub)
+	env.scrub = scrub
 	out := env.Out
 	if out == nil {
 		out = io.Discard
