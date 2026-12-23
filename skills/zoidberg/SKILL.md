@@ -90,7 +90,8 @@ read one before writing your own.
    values into steps: no commands, no files, no network, no secrets resolved, no refusing a value
    (that is `Validate`).
 7. **Put a person where a person decides.** A `Gate` step in the action, right before the first
-   step that changes production. Set `"confirm": true` on the production target too; it is an addition and never replaces the gate:
+   step that changes production. Where the decision rests on a number, the gate can read it as it
+   asks and show it ([reading a value](../../docs/guides/sql.md#reading-a-value)). Set `"confirm": true` on the production target too; it is an addition and never replaces the gate:
    the gate is in the code, shows in `docs` and asks on every run, in every environment, except a
    resumed run that already passed it with the same values (`--yes` passes it in automation). `Build` can't see which target a run is on, only the parameter values a
    target sets, so don't make the gate depend on the target's name. A

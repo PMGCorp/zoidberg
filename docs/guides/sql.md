@@ -161,6 +161,94 @@ func (s splitExecutor) Exec(ctx context.Context, stmt string, args ...any) error
   container; elsewhere they skip unless `ZOIDBERG_TEST_MSSQL_DSN` names a server. They are behind the `integration`
   build tag too: `go test -tags integration ./mssqlexec/...`.
 
+### Reading a value
+
+A step's check answers yes or no. Where a person decides, they often need the number behind it:
+how far behind a standby is, how many rows a delete would take. `sqlstep.Value` reads one value
+with a query, and a [gate](manual-steps.md#manual-steps-and-gates) shows it, read at the moment
+the gate asks:
+
+```go
+// lagQuery is how many whole seconds ago the last transaction a standby has
+// replayed was committed. It is NULL on a server that gives no such time,
+// which Value reports as sqlstep.ErrNull.
+var lagQuery = sqlstep.Query{SQL: "SELECT round(extract(epoch FROM now() - pg_last_xact_replay_timestamp()))"}
+
+// failoverSteps promotes the PostgreSQL standby db is connected to. The gate
+// says how far behind the standby is, as measured when it asks, so whoever
+// answers knows what a yes may lose.
+func failoverSteps(db sqlstep.Executor) []engine.Step {
+	return []engine.Step{
+		&engine.Gate{
+			StepName: "confirm-failover",
+			Summary:  "Promote the standby. Writes it has not replayed are lost.",
+			Measured: engine.TextFrom(func(ctx context.Context, _ *engine.Env) (string, error) {
+				// The server may be the thing that is broken: don't wait for it
+				// for ever. The gate then says it couldn't read, and asks.
+				ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				lag, err := sqlstep.Value(ctx, db, lagQuery)
+				if errors.Is(err, sqlstep.ErrNull) {
+					return "How far behind the standby is can't be told: it has no replayed transaction to go by.", nil
+				}
+				if err != nil {
+					return "", err
+				}
+				return "The last transaction the standby replayed is " + lag + " seconds old.", nil
+			}),
+		},
+		&sqlstep.Step{
+			StepName:   "promote",
+			CheckQuery: sqlstep.Query{SQL: "SELECT 1 WHERE NOT pg_is_in_recovery()"},
+			ApplyQuery: sqlstep.Query{SQL: "SELECT pg_promote()"},
+			Exec:       db,
+		},
+	}
+}
+```
+
+- **What you give it.** A query that changes nothing and returns one row of one column. `db` is
+  a `DB` of `sqlexec`, `mysqlexec` or `mssqlexec`, or the `Fake`: any
+  `sqlstep.ValueExecutor`. An executor of your own, such as `splitExecutor` above, needs a
+  `Value` method too.
+- **What you get.** Text, never a made-up value. No row is `sqlstep.ErrNoRow`, NULL is
+  `sqlstep.ErrNull`, and a second column, row or result is an error. Say what NULL means in
+  your own words: it is not 0.
+- **How values look.** Numbers are plain digits, never with an exponent, and decimals keep
+  their places (`12.5000`). MySQL sends a `FLOAT` with 6 digits, so 16777216 arrives as
+  `16777200`: use `DOUBLE` or convert in the query where that matters. A date is
+  `2026-01-02`, and a time has a zone only when its column has one: `timestamp`, `datetime`
+  and `datetime2` print as `2026-01-02 03:04:05`. A boolean is `true` in PostgreSQL, `1` in
+  MySQL, and a SQL Server `bit` is `true`. Bytes that aren't UTF-8 text, a MySQL `BIT` and a
+  SQL Server `uniqueidentifier` are errors: convert them in the query.
+- **Read-only, as a check is.** PostgreSQL and MySQL refuse a write. SQL Server rolls it back,
+  and what the query commits itself stays and is reported as an error, as in a check.
+- **When it is read.** Each time the gate is asked, and on each dry run; it is never kept for
+  later. A plan holds the text as it was when the plan was made, and `apply` reads it again.
+  The number moving doesn't make the plan stale. It isn't read when `--yes` or a resumed run
+  passes the gate, or when the run can't ask.
+- **When it can't be read,** the gate says `couldn't read the text to show here:` with the
+  error, and still asks: the system that doesn't answer may be the one the run is there to
+  fail over from. A gate has no time limit, so give the read one, as above. What a number
+  must be for the run to go on belongs in a step's `Check`, not in a gate.
+- **It is not a place for secrets.** The text is shown, and written to events and plan files.
+  Only [credentials made for the run](secrets.md#credentials-made-for-a-run), a `vault-lease:`
+  reference's, are redacted from it: any other secret in it is shown as it is. A read error is shown too, and a
+  database can quote values in one.
+- **A second person doesn't see it.** A gate
+  [handed to another person](second-person.md) shows the text to whoever runs the run. It
+  isn't written to the audit log, so `runs confirm` only says that there is one: whoever
+  confirms should ask for it.
+
+In a test, the `Fake` answers from `ValueFunc`, and fails a `Value` when there is none:
+
+```go
+replica := &sqlstep.Fake{ValueFunc: func(sqlstep.Call) (string, error) { return "3", nil }}
+lag, err := sqlstep.Value(context.Background(), replica, sqlstep.Query{SQL: "SELECT lag_seconds FROM replica_status"})
+fmt.Println(lag, err)
+// Output: 3 <nil>
+```
+
 ## Other databases
 
 A database that answers HTTP, such as Elasticsearch, OpenSearch or CouchDB, takes an

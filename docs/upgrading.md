@@ -19,6 +19,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**New, nothing to change:** a confirmation can show a number measured when it asks. `sqlstep.Value` reads one value with a query, with `sqlexec`, `mysqlexec`, `mssqlexec` or the `Fake` (its `ValueFunc`), and `Measured: engine.TextFrom(...)` on an `engine.Gate` shows it. See [Reading a value](guides/sql.md#reading-a-value).
+
 **New, nothing to change:** an `azure-kv:` secret reference reads a secret from Azure Key Vault with `az`, anywhere a `vault:` reference goes: `azure-kv:acme-ops/prod-pgops#password` for a key of a JSON secret, `azure-kv:acme-ops/prod-webhook` for the whole secret, and `/VERSION` after the name for a version other than the latest. `secret.IsRef`, `secret.RequireRef` and the targets file accept it. See [Secrets in Azure Key Vault](guides/secrets.md#secrets-in-azure-key-vault).
 
 **Fixed:** a run made while the computer's clock was set back (a time sync, a virtual machine waking up) could be listed as `unfinished` though it had ended, or show the wrong result, failed step, person or reason. The order the audit lines were written in now says how a run went, not their times; only an answer someone else gave with `confirm` is still placed by its time. A run never ends before it started: where the clock went back, its end is the latest time on its lines, so the time it took can show shorter than it was, and a change record leaves "Took" blank for that step. Nothing is written differently, and a log whose times are in order reads as before.
