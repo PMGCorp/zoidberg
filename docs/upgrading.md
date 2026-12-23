@@ -25,6 +25,14 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Fixed:** a run made while the computer's clock was set back (a time sync, a virtual machine waking up) could be listed as `unfinished` though it had ended, or show the wrong result, failed step, person or reason. The order the audit lines were written in now says how a run went, not their times; only an answer someone else gave with `confirm` is still placed by its time. A run never ends before it started: where the clock went back, its end is the latest time on its lines, so the time it took can show shorter than it was, and a change record leaves "Took" blank for that step. Nothing is written differently, and a log whose times are in order reads as before.
 
+**Fixed:** all or part of a `vault-lease:` value could show, in every release since v0.15.0:
+
+- in what a step said it would change, on a gate's question, in a dry run, in the events and in a plan file: part of a value that a line or line-count limit cut through, and a value of several lines whole on the question and, indented, in the events;
+- in a failed check's error on a gate's question, for a value of several lines;
+- in a step's error, the events, the history and the run's output, for a value with CRLF line ends, and for one that ends with a line end where the text was trimmed.
+
+Plan files, event logs and audit logs that are already written keep what they have. If one holds a value, delete it or take the value out before sharing it, and make a plan again. A run revokes its credentials when it ends, but check the lease in Vault if the history says `credential-not-revoked`, and remember that some credentials, such as an AWS STS session, work until they expire whatever Vault does.
+
 ## v0.27.0
 
 **New, nothing to change:** a `gcp-sm:` secret reference reads a secret from Google Cloud Secret Manager with `gcloud`, anywhere a `vault:` reference goes: `gcp-sm:prod-pgops#password` for a key of a JSON secret, `gcp-sm:prod-webhook` for the whole secret, `projects/P/secrets/S` for another project and `/versions/V` for another version. `secret.IsRef`, `secret.RequireRef` and the targets file accept it. A value that started with `gcp-sm:` was refused before, so no existing reference changes. ([Secrets in Google Cloud Secret Manager](guides/secrets.md#secrets-in-google-cloud-secret-manager))
