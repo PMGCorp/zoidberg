@@ -17,7 +17,7 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.28.0
 
 **New, nothing to change:** a confirmation can show a number measured when it asks. `sqlstep.Value` reads one value with a query, with `sqlexec`, `mysqlexec`, `mssqlexec` or the `Fake` (its `ValueFunc`), and `Measured: engine.TextFrom(...)` on an `engine.Gate` shows it. See [Reading a value](guides/sql.md#reading-a-value).
 
