@@ -29,7 +29,8 @@
 // message is cut at its first quote; the error number stays. The server's
 // own statement logs, such as the general log, still show the values.
 //
-// Check queries run in a read-only transaction on a read-only session, so
+// Check queries, and the queries of Value, run in a read-only transaction on
+// a read-only session, so
 // MySQL refuses a check that tries to change data, schema or accounts,
 // including during a dry run. Statements that change the server rather than
 // its data (SET GLOBAL, FLUSH, KILL) and stored procedures, which can turn
@@ -52,6 +53,8 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
+
+	"github.com/PMGCorp/zoidberg/internal/sqlvalue"
 )
 
 // DB runs queries for sqlstep steps. It implements sqlstep.Executor.
@@ -115,7 +118,31 @@ func (d *DB) Close() error { return d.DB.Close() }
 // statement.
 func (d *DB) Exists(ctx context.Context, query string, args ...any) (bool, error) {
 	var found bool
-	err := d.run(ctx, func(conn *sql.Conn) error {
+	err := d.read(ctx, query, args, func(rows *sql.Rows) error {
+		found = rows.Next()
+		return rows.Err()
+	})
+	return found, err
+}
+
+// Value returns the one value of query, run as Exists runs it. See
+// [sqlstep.ValueExecutor].
+func (d *DB) Value(ctx context.Context, query string, args ...any) (string, error) {
+	var value string
+	err := d.read(ctx, query, args, func(rows *sql.Rows) (err error) {
+		value, err = sqlvalue.Read(rows)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
+// read runs query on a connection of its own, in a read-only transaction on a
+// read-only session, and gives its rows to f.
+func (d *DB) read(ctx context.Context, query string, args []any, f func(*sql.Rows) error) error {
+	return d.run(ctx, func(conn *sql.Conn) error {
 		defer conn.Raw(func(any) error { return driver.ErrBadConn })
 		if _, err := conn.ExecContext(ctx, "SET SESSION TRANSACTION READ ONLY"); err != nil {
 			return err
@@ -130,13 +157,11 @@ func (d *DB) Exists(ctx context.Context, query string, args ...any) (bool, error
 			return hideValues(err, args)
 		}
 		defer rows.Close()
-		found = rows.Next()
-		if err := rows.Err(); err != nil {
+		if err := f(rows); err != nil {
 			return hideValues(err, args)
 		}
 		return hideValues(rows.Close(), args)
 	})
-	return found, err
 }
 
 // Exec runs a statement.

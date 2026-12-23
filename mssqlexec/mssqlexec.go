@@ -19,9 +19,9 @@
 // LOGIN ... WITH PASSWORD; quote those values with Literal. Names can never
 // be parameters; quote them with Ident.
 //
-// SQL Server has no read-only transaction. A check runs in a transaction
-// that is always rolled back, on a connection that is closed afterwards, so
-// what it changes in data, schema or logins is undone, and SQL Server
+// SQL Server has no read-only transaction. A check, and the query of a Value,
+// runs in a transaction that is always rolled back, on a connection that is
+// closed afterwards, so what it changes in data, schema or logins is undone, and SQL Server
 // refuses statements that can't run in a transaction (CREATE DATABASE,
 // ALTER DATABASE, BACKUP, RECONFIGURE). That doesn't undo what isn't
 // transactional: sequence and identity values a check uses up, or
@@ -54,6 +54,8 @@ import (
 
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
+
+	"github.com/PMGCorp/zoidberg/internal/sqlvalue"
 )
 
 // DB runs queries for sqlstep steps. It implements sqlstep.Executor.
@@ -96,9 +98,34 @@ func (d *DB) Close() error { return d.DB.Close() }
 // connection of its own that is closed afterwards, and reports whether the
 // query returns at least one row.
 func (d *DB) Exists(ctx context.Context, query string, args ...any) (bool, error) {
+	var found bool
+	err := d.read(ctx, query, args, func(rows *sql.Rows) error {
+		found = rows.Next()
+		return rows.Err()
+	})
+	return found && err == nil, err
+}
+
+// Value returns the one value of query, run as Exists runs it, so what the
+// query writes is rolled back. See [sqlstep.ValueExecutor].
+func (d *DB) Value(ctx context.Context, query string, args ...any) (string, error) {
+	var value string
+	err := d.read(ctx, query, args, func(rows *sql.Rows) (err error) {
+		value, err = sqlvalue.Read(rows)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
+// read runs stmt in a transaction that is always rolled back, on a connection
+// of its own, and gives its rows to f.
+func (d *DB) read(ctx context.Context, stmt string, args []any, f func(*sql.Rows) error) error {
 	conn, err := d.DB.Conn(ctx)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer conn.Close()
 	// Closing the connection also rolls back anything still open on it, and
@@ -108,10 +135,9 @@ func (d *DB) Exists(ctx context.Context, query string, args ...any) (bool, error
 	// driver tracks a transaction it began, and a check that ends it makes
 	// the driver refuse the count below.
 	if _, err := conn.ExecContext(ctx, "BEGIN TRANSACTION"); err != nil {
-		return false, err
+		return err
 	}
-	found, err := exists(ctx, conn, query, args)
-	err = hideValues(err, query, args)
+	err = hideValues(run(ctx, conn, stmt, args, f), stmt, args)
 	// The transaction must still be open. A check that committed it has run
 	// outside it since, and what it did then is kept; SQL Server also ends a
 	// transaction itself on some errors (a deadlock). Say so even when the
@@ -134,10 +160,7 @@ func (d *DB) Exists(ctx context.Context, query string, args ...any) (bool, error
 	if _, rerr := conn.ExecContext(rctx, "IF @@TRANCOUNT > 0 ROLLBACK"); rerr != nil && err == nil {
 		err = rerr
 	}
-	if err != nil {
-		return false, err
-	}
-	return found, nil
+	return err
 }
 
 // rollbackWait is how long a check waits for its rollback after its context
@@ -146,18 +169,18 @@ const rollbackWait = 5 * time.Second
 
 var errEnded = errors.New("mssqlexec: the check's transaction ended before the check finished (a COMMIT or ROLLBACK in it, or an error that ends transactions), so what the check changed may be kept")
 
-func exists(ctx context.Context, conn *sql.Conn, query string, args []any) (bool, error) {
-	rows, err := conn.QueryContext(ctx, query, args...)
+// run runs stmt on conn and gives its rows to f.
+func run(ctx context.Context, conn *sql.Conn, stmt string, args []any, f func(*sql.Rows) error) error {
+	rows, err := conn.QueryContext(ctx, stmt, args...)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer rows.Close()
-	found := rows.Next()
-	if err := rows.Err(); err != nil {
-		return false, err
+	if err := f(rows); err != nil {
+		return err
 	}
 	// Close reads the rest of the batch, so its errors count too.
-	return found, rows.Close()
+	return rows.Close()
 }
 
 // Exec runs a statement.
