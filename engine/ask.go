@@ -265,7 +265,7 @@ func plan(ctx context.Context, env *Env, rest []Step) string {
 		done, err := s.Check(ctx, env)
 		switch {
 		case err != nil:
-			fmt.Fprintf(&out, "%-11s %s (check failed: %v)\n", Unknown, s.Name(), err)
+			fmt.Fprintf(&out, "%-11s %s (check failed: %v)\n", Unknown, s.Name(), env.redacted(err.Error()))
 		case done:
 			fmt.Fprintf(&out, "%-11s %s\n", WouldSkip, s.Name())
 		case asks:
