@@ -207,6 +207,9 @@ func failoverSteps(db sqlstep.Executor) []engine.Step {
 }
 ```
 
+In this example the number also grows while the primary writes nothing, though the standby is
+up to date then: before reading it as lost writes, check whether the primary was writing.
+
 - **What you give it.** A query that changes nothing and returns one row of one column. `db` is
   a `DB` of `sqlexec`, `mysqlexec` or `mssqlexec`, or the `Fake`: any
   `sqlstep.ValueExecutor`. An executor of your own, such as `splitExecutor` above, needs a
@@ -218,7 +221,10 @@ func failoverSteps(db sqlstep.Executor) []engine.Step {
   their places (`12.5000`). MySQL sends a `FLOAT` with 6 digits, so 16777216 arrives as
   `16777200`: use `DOUBLE` or convert in the query where that matters. A date is
   `2026-01-02`, and a time has a zone only when its column has one: `timestamp`, `datetime`
-  and `datetime2` print as `2026-01-02 03:04:05`. A boolean is `true` in PostgreSQL, `1` in
+  and `datetime2` print as `2026-01-02 03:04:05`. A PostgreSQL `timestamptz` prints in the time
+  zone of the machine the tool runs on. With the DSN's `parseTime`, a MySQL zero date is an
+  error, and a date with a zero month or day, such as `2026-00-00`, arrives as another date
+  (`2025-11-30`): select such a column as `CAST(day AS CHAR)`. A boolean is `true` in PostgreSQL, `1` in
   MySQL, and a SQL Server `bit` is `true`. Bytes that aren't UTF-8 text, a MySQL `BIT` and a
   SQL Server `uniqueidentifier` are errors: convert them in the query.
 - **Read-only, as a check is.** PostgreSQL and MySQL refuse a write. SQL Server rolls it back,
@@ -231,6 +237,7 @@ func failoverSteps(db sqlstep.Executor) []engine.Step {
   error, and still asks: the system that doesn't answer may be the one the run is there to
   fail over from. A gate has no time limit, so give the read one, as above. What a number
   must be for the run to go on belongs in a step's `Check`, not in a gate.
+  Empty text is said to be empty.
 - **It is not a place for secrets.** The text is shown, and written to events and plan files.
   Only [credentials made for the run](secrets.md#credentials-made-for-a-run), a `vault-lease:`
   reference's, are redacted from it: any other secret in it is shown as it is. A read error is shown too, and a
