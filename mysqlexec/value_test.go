@@ -78,6 +78,21 @@ func TestValue(t *testing.T) {
 			t.Errorf("%s = %q, %v; want %v %s", tt.query, got, err, tt.is, tt.says)
 		}
 	}
+	// A procedure can return several results: one is a value, two aren't.
+	for _, stmt := range []string{
+		"CREATE PROCEDURE one() BEGIN SELECT 1; END",
+		"CREATE PROCEDURE two() BEGIN SELECT 1; SELECT 2; END",
+	} {
+		if err := db.Exec(t.Context(), stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := db.Value(t.Context(), "CALL one()"); err != nil || got != "1" {
+		t.Errorf("CALL one() = %q, %v; want 1", got, err)
+	}
+	if got, err := db.Value(t.Context(), "CALL two()"); got != "" || err == nil || !strings.Contains(err.Error(), "more than one result") {
+		t.Errorf("CALL two() = %q, %v; want an error", got, err)
+	}
 	// No argument shows in an error.
 	const secret = "E2E-Secret-PW-9q7"
 	if _, err := db.Value(t.Context(), "SELECT 1 FROM kept WHERE id = ? ORDER BY", secret); err == nil || strings.Contains(err.Error(), "Secret") {

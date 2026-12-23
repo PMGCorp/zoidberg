@@ -13,8 +13,8 @@ import (
 	"github.com/PMGCorp/zoidberg/sqlstep"
 )
 
-// Read returns the value of rows, which must be one row of one column, and
-// closes rows. It never makes a value up: no row is sqlstep.ErrNoRow and NULL
+// Read returns the value of rows, which must be one result of one row of one
+// column, and closes rows. It never makes a value up: no row is sqlstep.ErrNoRow and NULL
 // is sqlstep.ErrNull.
 func Read(rows *sql.Rows) (string, error) {
 	defer rows.Close()
@@ -33,6 +33,14 @@ func Read(rows *sql.Rows) (string, error) {
 			n = 2
 		}
 	}
+	// A second result, from a batch or a procedure, is refused as a second row
+	// is. Each is read through, so that an error in one isn't lost.
+	var more bool
+	for rows.NextResultSet() {
+		more = true
+		for rows.Next() {
+		}
+	}
 	if err := rows.Err(); err != nil {
 		return "", err
 	}
@@ -41,6 +49,8 @@ func Read(rows *sql.Rows) (string, error) {
 		return "", err
 	}
 	switch {
+	case more:
+		return "", errors.New("the query returned more than one result")
 	case len(cols) != 1:
 		return "", fmt.Errorf("the query returned %d columns, not one", len(cols))
 	case n == 0:

@@ -55,6 +55,8 @@ func TestValue(t *testing.T) {
 		{"SELECT MAX(id) FROM kept", sqlstep.ErrNull, ""},
 		{"SELECT 1 UNION ALL SELECT 2", nil, "more than one row"},
 		{"SELECT 1, 2", nil, "2 columns"},
+		{"SELECT 1; SELECT 2", nil, "more than one result"},
+		{"SELECT id FROM kept; SELECT 2", nil, "more than one result"},
 		{"DECLARE @n int = 1", nil, "0 columns"},
 		{"SELECT NEWID()", nil, "UNIQUEIDENTIFIER value"},
 		{"SELECT CAST(0xFF00 AS varbinary(2))", nil, "isn't UTF-8"},
