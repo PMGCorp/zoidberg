@@ -231,12 +231,12 @@ func answerRun(cmd *cobra.Command, g *globals, runArg, step string, decline, yes
 	}
 
 	// What the person answers, before they answer it.
-	text, gate := "", false
+	text, gate, measured := "", false, false
 	switch c := s.(type) {
 	case *engine.Manual:
 		text = c.Instruction
 	case *engine.Gate:
-		text, gate = c.Summary, true
+		text, gate, measured = c.Summary, true, c.Measured != nil
 	}
 	kind := "manual step"
 	if gate {
@@ -255,8 +255,13 @@ func answerRun(cmd *cobra.Command, g *globals, runArg, step string, decline, yes
 		for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
 			fmt.Fprintf(errOut, "    %s\n", printable.Text(line))
 		}
-	} else if gate {
+	} else if gate && !measured {
 		fmt.Fprintln(errOut, "    (the gate shows the plan of the steps after it to the person running it)")
+	}
+	// Reading it here would ask this machine's systems, not the run's, and it
+	// isn't in the audit log.
+	if measured {
+		fmt.Fprintln(errOut, "    (the run also shows the person running it text the gate reads at that moment; it isn't shown here, so ask them for it)")
 	}
 	if !decline && !yes {
 		in := terminal(cmd.InOrStdin())

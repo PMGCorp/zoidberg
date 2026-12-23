@@ -29,7 +29,8 @@ const EventVersion = 1
 //	ask         a manual step or gate needs the operator's answer: Step,
 //	            Kind, Text. It comes before the question, and also when the
 //	            run can't ask and the step fails. A gate without a Summary
-//	            has the plan of the steps up to the next gate as its Text
+//	            or a Measured text has the plan of the steps up to the next
+//	            gate as its Text
 //	            A step handed to another person (Options.Handoffs) has
 //	            HandedOff, Who and Command instead of a question: the run
 //	            waits for them, or stops
@@ -79,7 +80,8 @@ type Event struct {
 	Result Result `json:"result,omitempty"`
 	// Kind is "manual" or "gate", for an ask.
 	Kind string `json:"kind,omitempty"`
-	// Text is a manual step's instruction or a gate's summary.
+	// Text is a manual step's instruction, or a gate's summary and measured
+	// text.
 	Text  string `json:"text,omitempty"`
 	Error string `json:"error,omitempty"`
 	// HandedOff says the step is answered by another person: Who may, and

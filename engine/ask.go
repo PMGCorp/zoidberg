@@ -53,8 +53,9 @@ func (m *Manual) Apply(context.Context, *Env) error { return errNotByRunner }
 func (m *Manual) question() (string, bool) { return m.Instruction, false }
 
 // Gate asks the operator to confirm before the run goes on, so a run that
-// changes something important is never one keystroke away. It shows Summary,
-// or when that is empty, the plan of the steps up to the next gate: each
+// changes something important is never one keystroke away. It shows Summary
+// and the Measured text, or when it has neither, the plan of the steps up to
+// the next gate: each
 // one's Check, as --dry-run shows it. A run that can't ask fails at the gate
 // without building the plan, so no check runs for a question nobody can
 // answer. Any answer but yes stops the run as a
@@ -63,8 +64,12 @@ type Gate struct {
 	StepName string
 	// Summary says what the following steps will do. It may span several lines.
 	Summary string
-	// Plan shows the plan after a Summary too.
+	// Plan shows the plan after a Summary or the Measured text too.
 	Plan bool
+	// Measured, when set, is text read at the moment the gate asks, shown
+	// after Summary. See TextFrom. A gate handed to another person shows it
+	// to the one running the run.
+	Measured *LiveText
 
 	scope *scopeInfo
 }
@@ -190,11 +195,23 @@ func ask(ctx context.Context, env *Env, prompt io.Writer, in *answers, q questio
 	}
 	// The plan runs the following steps' checks, which may resolve secrets
 	// and connect: only for a question someone can answer.
-	if gate && in != nil {
-		if g, ok := q.(*Gate); ok && g.Plan && text != "" {
-			text += "\n\n" + plan(ctx, env, rest)
-		} else if text == "" {
-			text = plan(ctx, env, rest)
+	if g, ok := q.(*Gate); ok && in != nil {
+		var planned string
+		whole := g.Summary == "" && g.Measured == nil
+		if g.Plan || whole {
+			planned = plan(ctx, env, rest)
+		}
+		// Read after the plan, whose checks can take a while, so the text is
+		// as new as it can be when the question shows.
+		var err error
+		if text, err = asked(ctx, env, q, text); err != nil {
+			return rec, err
+		}
+		switch {
+		case text == "":
+			text = planned
+		case g.Plan:
+			text += "\n\n" + planned
 		}
 	}
 	// Before the check for input, so a script that runs without one still

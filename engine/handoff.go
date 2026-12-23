@@ -238,7 +238,7 @@ func findStored(ctx context.Context, h Handoff, runID, step, ask, process string
 // handOff runs a manual step or gate that another person answers. It returns
 // the record of the answer, or an error that stops the run: an answer of no,
 // or an awaiting step nobody answered, which is ErrNeedsPerson.
-func (r *Runner) handOff(ctx context.Context, dir store.Dir, prompt io.Writer, emit func(Event), appendAudit func(auditRecord) error, runID, process string, q question, h Handoff) (auditRecord, error) {
+func (r *Runner) handOff(ctx context.Context, env *Env, dir store.Dir, prompt io.Writer, emit func(Event), appendAudit func(auditRecord) error, runID, process string, q question, h Handoff) (auditRecord, error) {
 	text, gate := q.question()
 	kind := "manual"
 	if gate {
@@ -282,6 +282,12 @@ func (r *Runner) handOff(ctx context.Context, dir store.Dir, prompt io.Writer, e
 		command := ""
 		if h.Command != nil {
 			command = h.Command(runID, name)
+		}
+		// The person running it sees the measured text. It isn't written to
+		// the audit log, so whoever confirms doesn't see it there.
+		text, err := asked(ctx, env, q, text)
+		if err != nil {
+			return rec, err
 		}
 		line := auditRecord{Step: name, Result: Awaiting, Kind: kind, User: runner, Who: h.Who, Ask: ask}
 		if ask != "" {
