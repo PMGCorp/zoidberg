@@ -16,7 +16,7 @@
 //	pw, err := sqlexec.Literal(password)
 //	sqlexec.Query{SQL: "CREATE ROLE " + sqlexec.Ident(name) + " LOGIN PASSWORD " + pw}
 //
-// Check queries run in a read-only transaction, so a check can't write data
+// Check queries, and the queries of Value, run in a read-only transaction, so a check can't write data
 // or schema, including during a dry run. Functions with other side effects
 // (pg_reload_conf, for example) still run, so keep checks to plain queries.
 package sqlexec
@@ -33,6 +33,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/PMGCorp/zoidberg/internal/sqlvalue"
 	"github.com/PMGCorp/zoidberg/sqlstep"
 )
 
@@ -88,21 +89,44 @@ func (d *DB) Close() error { return d.DB.Close() }
 // Exists runs query in a read-only transaction, so PostgreSQL rejects any
 // write it attempts.
 func (d *DB) Exists(ctx context.Context, query string, args ...any) (bool, error) {
+	var found bool
+	err := d.read(ctx, query, args, func(rows *sql.Rows) error {
+		found = rows.Next()
+		return rows.Err()
+	})
+	return found && err == nil, err
+}
+
+// Value returns the one value of query, run as Exists runs it. See
+// [sqlstep.ValueExecutor].
+func (d *DB) Value(ctx context.Context, query string, args ...any) (string, error) {
+	var value string
+	err := d.read(ctx, query, args, func(rows *sql.Rows) (err error) {
+		value, err = sqlvalue.Read(rows)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
+// read runs query in a read-only transaction and gives its rows to f.
+func (d *DB) read(ctx context.Context, query string, args []any, f func(*sql.Rows) error) error {
 	tx, err := d.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer tx.Rollback() // nothing to commit
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer rows.Close()
-	found := rows.Next()
-	if err := rows.Err(); err != nil {
-		return false, err
+	if err := f(rows); err != nil {
+		return err
 	}
-	return found, rows.Close()
+	return rows.Close()
 }
 
 func (d *DB) Exec(ctx context.Context, stmt string, args ...any) error {

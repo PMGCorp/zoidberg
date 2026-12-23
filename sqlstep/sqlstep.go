@@ -31,7 +31,8 @@ type Executor interface {
 
 // Call is one query or statement a Fake received.
 type Call struct {
-	Exists bool // true for Exists, false for Exec
+	Exists bool // true for Exists, false for Exec and Value
+	Value  bool // true for Value
 	// Rechecking is true for the Exists the runner makes after the step's
 	// Exec, to read the change back. See [engine.Rechecking].
 	Rechecking bool
@@ -43,8 +44,11 @@ type Call struct {
 // A nil Func makes every Exec succeed and every Exists report false, except
 // the one the runner makes after an Exec to read the change back, which
 // reports true (the Exec worked, so the check now finds it).
+// Value is answered by ValueFunc alone, and fails without one.
 type Fake struct {
 	Func func(Call) (exists bool, err error)
+	// ValueFunc answers Value. Return ErrNoRow or ErrNull for those cases.
+	ValueFunc func(Call) (string, error)
 
 	mu    sync.Mutex
 	calls []Call
@@ -59,10 +63,24 @@ func (f *Fake) Exec(_ context.Context, stmt string, args ...any) error {
 	return err
 }
 
-func (f *Fake) call(c Call) (bool, error) {
+// Value records the call and returns what ValueFunc does.
+func (f *Fake) Value(ctx context.Context, query string, args ...any) (string, error) {
+	c := Call{Value: true, Rechecking: engine.Rechecking(ctx), SQL: query, Args: args}
+	f.record(c)
+	if f.ValueFunc == nil {
+		return "", errors.New("the Fake has no ValueFunc to answer a Value")
+	}
+	return f.ValueFunc(c)
+}
+
+func (f *Fake) record(c Call) {
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, c)
-	f.mu.Unlock()
+}
+
+func (f *Fake) call(c Call) (bool, error) {
+	f.record(c)
 	if f.Func == nil {
 		return c.Rechecking, nil
 	}
