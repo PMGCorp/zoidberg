@@ -17,16 +17,39 @@ import (
 // column, and closes rows. It never makes a value up: no row is sqlstep.ErrNoRow and NULL
 // is sqlstep.ErrNull.
 func Read(rows *sql.Rows) (string, error) {
+	v, typ, err := read(rows)
+	if err != nil {
+		return "", err
+	}
+	return format(v, typ)
+}
+
+// ReadMySQL is Read for go-sql-driver/mysql, whose parseTime gives a zero date
+// such as 0000-00-00 as Go's zero time: that is an error, not the year 1. The
+// other databases have real dates in the year 1.
+func ReadMySQL(rows *sql.Rows) (string, error) {
+	v, typ, err := read(rows)
+	if err != nil {
+		return "", err
+	}
+	if t, ok := v.(time.Time); ok && t.IsZero() {
+		return "", errors.New("the value is a zero date, which parseTime can't give: convert it to text in the query")
+	}
+	return format(v, typ)
+}
+
+// read returns the value, as the driver gives it, and its column's type name.
+func read(rows *sql.Rows) (any, string, error) {
 	defer rows.Close()
 	cols, err := rows.ColumnTypes()
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	var v any
 	var n int
 	if len(cols) == 1 && rows.Next() {
 		if err := rows.Scan(&v); err != nil {
-			return "", err
+			return nil, "", err
 		}
 		n = 1
 		if rows.Next() {
@@ -42,23 +65,23 @@ func Read(rows *sql.Rows) (string, error) {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return "", err
+		return nil, "", err
 	}
 	// Close reads the rest of the batch, so its errors count too.
 	if err := rows.Close(); err != nil {
-		return "", err
+		return nil, "", err
 	}
 	switch {
 	case more:
-		return "", errors.New("the query returned more than one result")
+		return nil, "", errors.New("the query returned more than one result")
 	case len(cols) != 1:
-		return "", fmt.Errorf("the query returned %d columns, not one", len(cols))
+		return nil, "", fmt.Errorf("the query returned %d columns, not one", len(cols))
 	case n == 0:
-		return "", sqlstep.ErrNoRow
+		return nil, "", sqlstep.ErrNoRow
 	case n > 1:
-		return "", errors.New("the query returned more than one row")
+		return nil, "", errors.New("the query returned more than one row")
 	}
-	return format(v, cols[0].DatabaseTypeName())
+	return v, cols[0].DatabaseTypeName(), nil
 }
 
 // format is v, from a column of the database's type typ, as text. Numbers
