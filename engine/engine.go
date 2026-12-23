@@ -1385,14 +1385,12 @@ func describe(ctx context.Context, env *Env, s Step) string {
 		return ""
 	}
 	text, err := d.Describe(ctx, env)
+	// Before the text is cut here or indented by its reader: the run's outlets
+	// match a value only while it is whole.
 	if err != nil {
-		return "can't say what would change: " + err.Error()
+		return env.redacted("can't say what would change: " + err.Error())
 	}
-	text = strings.TrimRight(text, "\n")
-	if text == "" {
-		return ""
-	}
-	return cutText(text)
+	return cutText(env.redacted(text))
 }
 
 // cutText is text cut to maxChangeLines lines of at most maxChangeLine bytes.

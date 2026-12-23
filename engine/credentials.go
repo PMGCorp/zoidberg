@@ -98,7 +98,7 @@ func (r *Runner) trackCredentials(ctx context.Context, env *Env, scrub *scrubber
 	}
 	failed := func(n credNote, err error) {
 		fmt.Fprintf(prompt, "warning: the credential %s (lease %s) was not revoked: %s; it stays valid until %s, and the next run of this action on this target with the same values tries again\n",
-			printable.Line(n.Path), printable.Line(n.ID), printable.Line(err.Error()), n.Expires.Local().Format("2006-01-02 15:04:05"))
+			printable.Line(n.Path), printable.Line(n.ID), printable.Line(scrub.text(err.Error())), n.Expires.Local().Format("2006-01-02 15:04:05"))
 	}
 
 	// What an earlier run left.
@@ -194,11 +194,18 @@ func (r *Runner) trackCredentials(ctx context.Context, env *Env, scrub *scrubber
 	return cred.With(ctx, set), func() { end(); restore() }
 }
 
-func replaceForms(s string, forms []string) string {
-	for _, f := range forms {
-		s = strings.ReplaceAll(s, f, "[redacted]")
+// without is t with what forms cover taken out. A value is looked for as
+// redact.Text looks, in t without its control characters, so that one with
+// CRLF line ends is found too. Text that holds none comes back as it is, its
+// colours included.
+func without(t string, forms []string) string {
+	if len(forms) == 0 {
+		return t
 	}
-	return s
+	if r := redact.Text(t, forms); r != redact.StripControl(t) {
+		return r
+	}
+	return t
 }
 
 // scrubbed is an error whose message has the values of the run's credentials
@@ -229,7 +236,11 @@ type scrubber struct {
 func (s *scrubber) add(values []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.values = append(s.values, values...)
+	for _, v := range values {
+		// Without the line end it may have too: a command's error and output
+		// are often trimmed.
+		s.values = append(s.values, v, strings.TrimRight(v, "\r\n"))
+	}
 	s.f = redact.Forms(s.values)
 }
 
@@ -239,15 +250,7 @@ func (s *scrubber) forms() []string {
 	return s.f
 }
 
-func (s *scrubber) text(t string) string {
-	if t == "" {
-		return t
-	}
-	if forms := s.forms(); len(forms) > 0 {
-		return replaceForms(t, forms)
-	}
-	return t
-}
+func (s *scrubber) text(t string) string { return without(t, s.forms()) }
 
 // err is err with the values taken out of its message; an error that holds none
 // is returned as it is, so are errors.Is and As.
@@ -278,10 +281,7 @@ func (e *Env) redacted(text string) string {
 	if e.scrub == nil {
 		return text
 	}
-	if forms := e.scrub.forms(); len(forms) > 0 {
-		return redact.Text(text, forms)
-	}
-	return text
+	return e.scrub.text(text)
 }
 
 // writer is w with the values taken out of what is written. A value split
@@ -298,7 +298,7 @@ func (w scrubWriter) Write(p []byte) (int, error) {
 	if len(forms) == 0 {
 		return w.w.Write(p)
 	}
-	if out := replaceForms(string(p), forms); out != string(p) {
+	if out := without(string(p), forms); out != string(p) {
 		_, err := io.WriteString(w.w, out)
 		return len(p), err
 	}
