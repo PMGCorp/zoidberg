@@ -130,7 +130,7 @@ func (d *DB) Exists(ctx context.Context, query string, args ...any) (bool, error
 func (d *DB) Value(ctx context.Context, query string, args ...any) (string, error) {
 	var value string
 	err := d.read(ctx, query, args, func(rows *sql.Rows) (err error) {
-		value, err = sqlvalue.Read(rows)
+		value, err = sqlvalue.ReadMySQL(rows)
 		return err
 	})
 	if err != nil {

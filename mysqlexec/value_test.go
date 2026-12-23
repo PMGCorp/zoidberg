@@ -99,6 +99,44 @@ func TestValue(t *testing.T) {
 		t.Errorf("a syntax error with an argument: %v; want one without the value", err)
 	}
 
+	// An error that arrives with the rows, not with the query, is an error to
+	// a check too: a false would have the step applied.
+	if found, err := db.Exists(t.Context(), "SELECT (SELECT 1 UNION ALL SELECT 2)"); found || err == nil {
+		t.Errorf("an error with the rows = %v, %v; want false and the error", found, err)
+	}
+	if err := db.Exec(t.Context(), "INSERT INTO kept VALUES (1)"); err != nil {
+		t.Fatal(err)
+	}
+	// MySQL quotes the value in this one too.
+	if _, err := db.Value(t.Context(), "SELECT CAST(? AS JSON)", secret); err == nil || strings.Contains(err.Error(), "Secret") || !strings.Contains(err.Error(), "the rest is cut") {
+		t.Errorf("an error with the rows and an argument: %v; want one without the value", err)
+	}
+
+	// parseTime gives a zero date as Go's zero time, which is no date.
+	if err := db.Exec(t.Context(), "CREATE TABLE zeros (day DATE, at DATETIME, ts TIMESTAMP NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	zeros, err := db.DB.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zeros.Close()
+	for _, stmt := range []string{"SET SESSION sql_mode = ''", "INSERT INTO zeros VALUES ('0000-00-00', '0000-00-00 00:00:00', '0000-00-00 00:00:00')"} {
+		if _, err := zeros.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parsed := openDSN(t, withParam(mytest.DSN(port, mytest.Admin, mytest.Admin), "parseTime", "true"))
+	for column, want := range map[string]string{"day": "0000-00-00", "at": "0000-00-00 00:00:00", "ts": "0000-00-00 00:00:00"} {
+		query := "SELECT " + column + " FROM zeros"
+		if got, err := db.Value(t.Context(), query); err != nil || got != want {
+			t.Errorf("text times: %s = %q, %v; want %q", query, got, err, want)
+		}
+		if got, err := parsed.Value(t.Context(), query); got != "" || err == nil || !strings.Contains(err.Error(), "zero date") {
+			t.Errorf("parseTime: %s = %q, %v; want an error", query, got, err)
+		}
+	}
+
 	// A query that waits is stopped on the server.
 	holder, err := db.DB.Conn(t.Context())
 	if err != nil {
