@@ -21,7 +21,9 @@ import (
 // escape as Python writes it, and with & < > as Go writes them, in either case of hex), Go strings and URLs (also with the hex of a
 // percent escape in lower case), and each of these in lower and in upper case,
 // as a server that normalises what it echoes shows it. Each form has control
-// characters removed, as Text removes them from the text before matching. The
+// characters removed, as Text removes them from the text before matching. A
+// secret with white space around it, such as a line end, is also looked for
+// without, in all the same forms: what echoes it is often trimmed. The
 // longest come first, so a secret that contains another is replaced whole.
 func Forms(secrets []string) []string {
 	var forms []string
@@ -30,7 +32,14 @@ func Forms(secrets []string) []string {
 			forms = append(forms, f)
 		}
 	}
+	// Each secret, and each that trimming changes as it is without.
+	all := slices.Clone(secrets)
 	for _, secret := range secrets {
+		if t := strings.TrimSpace(secret); t != secret {
+			all = append(all, t)
+		}
+	}
+	for _, secret := range all {
 		if secret == "" {
 			continue
 		}

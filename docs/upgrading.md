@@ -29,7 +29,9 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 - in what a step said it would change, on a gate's question, in a dry run, in the events and in a plan file: part of a value that a line or line-count limit cut through, and a value of several lines whole on the question and, indented, in the events;
 - in a failed check's error on a gate's question, for a value of several lines;
-- in a step's error, the events, the history and the run's output, for a value with CRLF line ends, and for one that ends with a line end where the text was trimmed.
+- in a step's error, the events, the history and the run's output, for a value with CRLF line ends, and for one with a line end or other white space around it where the text was trimmed.
+
+A secret with white space around it is now also taken out without it wherever a `script`, `shell` or `httpexec` step or the webhook redacts, whatever kind of reference it came from, so a little more can show as `[redacted]`. An `httpexec` output that holds such a secret trimmed is now refused, as one that holds it whole already was.
 
 Plan files, event logs and audit logs that are already written keep what they have. If one holds a value, delete it or take the value out before sharing it, and make a plan again. A run revokes its credentials when it ends, but check the lease in Vault if the history says `credential-not-revoked`, and remember that some credentials, such as an AWS STS session, work until they expire whatever Vault does.
 

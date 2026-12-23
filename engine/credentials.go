@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"sync"
 	"time"
 
@@ -236,11 +235,7 @@ type scrubber struct {
 func (s *scrubber) add(values []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, v := range values {
-		// Without the line end it may have too: a command's error and output
-		// are often trimmed.
-		s.values = append(s.values, v, strings.TrimRight(v, "\r\n"))
-	}
+	s.values = append(s.values, values...)
 	s.f = redact.Forms(s.values)
 }
 

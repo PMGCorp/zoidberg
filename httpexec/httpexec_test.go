@@ -201,6 +201,22 @@ func TestEchoedSecrets(t *testing.T) {
 	}
 }
 
+// A server may echo a value without the newline it ends in, where the part
+// kept of its answer cuts it.
+func TestAnEchoedTrimmedSecretIsNotShownInPart(t *testing.T) {
+	const key = "ψωξζλθβγδηκμπρστυφ\n"
+	fake := &Fake{Func: func(r *http.Request) (*http.Response, error) {
+		body, err := io.ReadAll(r.Body)
+		return Response(http.StatusInternalServerError, strings.Repeat("x", 500)+strings.TrimSpace(string(body))), err
+	}}
+	req := Request{Method: http.MethodPost, URL: "http://api.example/x", SecretRefs: map[string]string{"k": "env:K"},
+		Prepare: func(_ *engine.Env, r *Request) error { r.Body = []byte(r.Secret("k")); return nil }}
+	err := (&Step{ApplyRequest: req, Exec: fake, Secrets: secret.Fake{"env:K": key}}).Apply(t.Context(), &engine.Env{})
+	if err == nil || strings.ContainsAny(err.Error(), key[:len(key)-1]) || !strings.Contains(err.Error(), "[redac") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 // TestRedaction covers echoes that the plain replacement misses.
 func TestRedaction(t *testing.T) {
 	const tricky = `p"ass\word/with+chars é`
