@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/cred"
 	"github.com/PMGCorp/zoidberg/internal/limit"
 	"github.com/PMGCorp/zoidberg/internal/redact"
 	"github.com/PMGCorp/zoidberg/internal/shellquote"
@@ -55,16 +56,27 @@ type ExitError struct {
 	// command's own text, which for an imported script is a page of generated shell.
 	// Argv and Stderr still hold what they held.
 	From string
+	// hide, when set, takes the run's credentials out of what Error shows of Stderr.
+	hide func([]byte) []byte
 }
 
+// Error leads with the command and its exit status, or with what the command
+// said when From is set. For a command of a run, the values of the credentials
+// made for the run so far are taken out of it, a value the 1 MiB limit cut
+// through included.
 func (e *ExitError) Error() string {
+	stderr := e.Stderr
+	if e.hide != nil {
+		stderr = e.hide(stderr)
+	}
+	said := strings.TrimSpace(string(stderr))
 	if e.From != "" {
 		how := fmt.Sprintf("exit status %d", e.Code)
 		if e.Signal != "" {
 			how = "ended by a signal (" + e.Signal + ")"
 		}
-		if s := strings.TrimSpace(string(e.Stderr)); s != "" {
-			return fmt.Sprintf("%s (%s, %s)", s, e.From, how)
+		if said != "" {
+			return fmt.Sprintf("%s (%s, %s)", said, e.From, how)
 		}
 		return e.From + ": " + how
 	}
@@ -72,8 +84,8 @@ func (e *ExitError) Error() string {
 	if e.Signal != "" {
 		msg = fmt.Sprintf("%s: ended by a signal (%s)", strings.Join(e.Argv, " "), e.Signal)
 	}
-	if s := strings.TrimSpace(string(e.Stderr)); s != "" {
-		msg += ": " + s
+	if said != "" {
+		msg += ": " + said
 	}
 	return msg
 }
@@ -129,7 +141,8 @@ func (e Exec) RunEnv(ctx context.Context, env []string, name string, args ...str
 		// callers match context.Canceled or context.DeadlineExceeded.
 		err = fmt.Errorf("%s: %w: %w", name, ctx.Err(), err)
 	case isExit:
-		exitErr := &ExitError{Argv: append([]string{name}, args...), Code: ee.ExitCode(), Stderr: stderr.Bytes()}
+		exitErr := &ExitError{Argv: append([]string{name}, args...), Code: ee.ExitCode(), Stderr: stderr.Bytes(),
+			hide: redact.Hider(redact.Forms(cred.RunValues(ctx)), limit.Max)}
 		if ee.ExitCode() == -1 {
 			exitErr.Signal = strings.TrimPrefix(ee.ProcessState.String(), "signal: ")
 		}
@@ -264,33 +277,43 @@ func (s *Step) secretEnv(ctx context.Context) (env, forms []string, err error) {
 
 var secretName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// run runs argv with the step's secrets, if it has any, and takes their values out of the
-// error's text.
-func (s *Step) run(ctx context.Context, argv []string) ([]byte, error) {
+// run runs argv with the step's secrets, if it has any. stdout is what DoneWhen reads,
+// with the values of the step's secrets taken out. shown is what may be printed: that,
+// with the values of the run's credentials taken out too. So is the error's text.
+func (s *Step) run(ctx context.Context, argv []string) (stdout, shown []byte, err error) {
 	env, forms, err := s.secretEnv(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if env == nil {
-		stdout, _, err := s.executor().Run(ctx, argv[0], argv[1:]...)
-		return stdout, err
+		stdout, _, err = s.executor().Run(ctx, argv[0], argv[1:]...)
+		// Another step's credential may be in what the command said, and a part of
+		// one where that was cut.
+		run := redact.Forms(cred.RunValues(ctx))
+		if ee, ok := err.(*ExitError); ok && ee.hide == nil && len(run) > 0 { // from another Executor
+			hidden := *ee
+			hidden.hide = redact.Hider(run, limit.Max)
+			err = &hidden
+		}
+		return stdout, redact.Hide(stdout, run, limit.Max), err
 	}
 	runner, ok := s.executor().(EnvRunner)
 	if !ok {
-		return nil, errors.New("the step has secrets and its executor can't set a command's environment")
+		return nil, nil, errors.New("the step has secrets and its executor can't set a command's environment")
 	}
-	stdout, _, err := runner.RunEnv(ctx, env, argv[0], argv[1:]...)
-	stdout = []byte(redact.Output(stdout, forms, limit.Max))
+	raw, _, err := runner.RunEnv(ctx, env, argv[0], argv[1:]...)
+	all := slices.Concat(forms, redact.Forms(cred.RunValues(ctx)))
 	if ee, ok := errors.AsType[*ExitError](err); ok { // a runner may wrap it
 		hidden := *ee
-		hidden.Stderr = []byte(redact.Output(ee.Stderr, forms, limit.Max))
+		hidden.Stderr = []byte(redact.Output(ee.Stderr, all, limit.Max))
+		hidden.hide = nil // Stderr is clean of both
 		if any(err) == any(ee) {
 			err = &hidden
 		} else {
-			err = &scrubbedError{msg: redact.Text(err.Error(), forms), err: &hidden}
+			err = &scrubbedError{msg: redact.Text(err.Error(), all), err: &hidden}
 		}
 	}
-	return stdout, err
+	return []byte(redact.Output(raw, forms, limit.Max)), []byte(redact.Output(raw, all, limit.Max)), err
 }
 
 // scrubbedError is an error that wrapped an *ExitError, with its text and the exit error's
@@ -375,7 +398,7 @@ func (s *Step) Check(ctx context.Context, _ *engine.Env) (bool, error) {
 	if len(s.CheckArgv) == 0 {
 		return false, nil
 	}
-	stdout, err := s.run(ctx, s.CheckArgv)
+	stdout, _, err := s.run(ctx, s.CheckArgv)
 	strict := len(s.NotDoneExit) > 0 || s.DoneWhen != nil
 	if ee, ok := errors.AsType[*ExitError](err); ok && (!strict || ee.Signal == "" && slices.Contains(s.NotDoneExit, ee.Code)) {
 		return false, nil
@@ -393,12 +416,12 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env) error {
 	if len(s.ApplyArgv) == 0 {
 		return errors.New("no apply command")
 	}
-	stdout, err := s.run(ctx, s.ApplyArgv)
+	_, shown, err := s.run(ctx, s.ApplyArgv)
 	if err != nil {
 		return s.report(err)
 	}
 	if env != nil && env.Out != nil {
-		_, err = env.Out.Write(stdout)
+		_, err = env.Out.Write(shown)
 	}
 	return err
 }
