@@ -73,6 +73,9 @@ demo](https://github.com/PMGCorp/zoidberg/blob/main/docs/try-the-demo.md) runs a
 - **Resume, locks and history.** A failed run continues where it stopped, a second run of the
   same action is refused while one is going, and `runs` lists who did what. [Run
   history](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/run-history.md)
+- **Working as a team.** A team can share run state, locks and history through an S3-compatible bucket, with no
+  server to run. [Working in a
+  team](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/teams.md#sharing-state-between-machines)
 - **Manual steps.** Start from a runbook as a list of questions to a person, and automate it one
   step at a time. [Manual
   steps](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/manual-steps.md)
@@ -81,8 +84,6 @@ demo](https://github.com/PMGCorp/zoidberg/blob/main/docs/try-the-demo.md) runs a
 - **Approvals and maintenance windows.** A change can wait for a plan someone else approved, for a maintenance
   window, and for a person from the right group. [Safe production
   changes](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/safe-production-changes.md)
-- **Working as a team.** A team keeps run state, locks and history in one shared bucket. [Working in a
-  team](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/teams.md)
 - **Many hosts at once.** One action on forty hosts, a few of them first and a limit on how many may fail. [Fleets and
   inventories](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/fleets-and-inventories.md)
 - **Undo.** Each step can say how to undo it. [Undoing a
