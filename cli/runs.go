@@ -119,6 +119,12 @@ type auditLine struct {
 	ScopePath string `json:"scope_path,omitempty"`
 }
 
+// begins says that the line begins a run, or is a whole record of its own: no
+// line of its run was written before it.
+func (l auditLine) begins() bool {
+	return l.Run == "start" && !l.Resume || l.Run == "refused" || l.Run == "unlocked"
+}
+
 // runInfo is one run, from its lines in the audit log: a first run and
 // the resumes that continued it, which keep its ID.
 type runInfo struct {
@@ -215,10 +221,10 @@ type runQuery struct {
 // run after run, since a run holds its directory's lock while it writes:
 // a run's lines are together, in the order they were written. So each log
 // is read from its end, and reading stops once it has given its newest runs;
-// and the logs are read newest first, by the time of each one's last line,
-// which no run in it started after, until no older log can hold a newer
-// run. That rests on the clock: runs written after it was set back are
-// listed by where they are in their log, not by when they started.
+// and the logs are read newest first, by the latest time in each one's newest
+// run (see lastTime), until no older log can hold a newer run. That rests on
+// the clock: a run begun on a clock that is behind is listed by where it is in
+// its log, not by when it started.
 func readRuns(ctx context.Context, st store.Store, q runQuery, warn io.Writer) ([]*runInfo, error) {
 	logs, err := windowLogs(ctx, st, q, warn)
 	if err != nil {
@@ -365,17 +371,24 @@ func tornLine(data []byte) bool {
 // and line ends around them. A record that is whole in front of them is a record.
 func auditText(data []byte) []byte { return bytes.TrimRight(data, "\x00 \t\r\n") }
 
-// lastTime is the time of the last audit record in the log, or zero when it
-// has none or can't be read.
+// lastTime is the latest time in the log's newest run, or zero when the log has
+// no audit record or can't be read. The log is read back to the line that begins
+// that run, and not only for its last line: what an invocation from a clock that
+// is behind added reads last, with the earliest times. A log with no such line,
+// from before runs had start lines, is read whole.
 func lastTime(ctx context.Context, a store.Audit) time.Time {
 	var last time.Time
+	var newest string // the ID of the log's newest run
 	a.ReadBackward(ctx, func(l store.Line) bool {
 		var line auditLine
 		if json.Unmarshal(auditText(l.Data), &line) != nil || line.RunID == "" || line.Time.IsZero() {
 			return true // a half-written line, say
 		}
-		last = line.Time
-		return false
+		newest = cmp.Or(newest, line.RunID)
+		if line.Time.After(last) {
+			last = line.Time
+		}
+		return line.RunID != newest || !line.begins()
 	})
 	return last
 }
@@ -416,7 +429,7 @@ func readAudit(ctx context.Context, st store.Store, l auditLog, q runQuery, curr
 		finished = map[*runInfo]bool{}
 		complete = map[*runInfo]bool{} // the line that begins the run has been read: nothing older is its
 		cur      *runInfo              // the run whose lines are being read
-		old      bool                  // a line from before q.since has been read
+		old      bool                  // the start of a run from before q.since has been read
 	)
 	// accept keeps r when q wants it, and reports whether more runs are wanted. It is
 	// called with every line of r read: keep must judge the whole run, and not the part
@@ -470,8 +483,7 @@ func readAudit(ctx context.Context, st store.Store, l auditLog, q runQuery, curr
 			run = &runInfo{ID: line.RunID, Action: strings.Join(l.action, " "), path: l.action, log: l.key, Resumable: line.RunID == current}
 			byID[line.RunID] = run
 		}
-		// The line that begins a run, or that is a whole record of its own.
-		begins := line.Run == "start" && !line.Resume || line.Run == "refused" || line.Run == "unlocked"
+		begins := line.begins()
 		if run != cur {
 			if !done() {
 				return false
@@ -500,7 +512,9 @@ func readAudit(ctx context.Context, st store.Store, l auditLog, q runQuery, curr
 			}
 			cur = run
 		}
-		old = old || line.Time.Before(q.since)
+		// Only a run's start says how old the log is here: a later line of it can
+		// carry the time of a clock that is behind.
+		old = old || begins && line.Time.Before(q.since)
 		run.Lines = append(run.Lines, line)
 		complete[run] = complete[run] || begins
 		return true
@@ -643,9 +657,13 @@ func (r *runInfo) finish() {
 			failed, r.FailedStep, r.Error = true, l.Step, l.Error
 		}
 	}
-	// A decline never replaces a failure at another step.
+	// A decline never replaces a failure at another step, nor the word on who
+	// abandoned the run.
 	if decline != nil && (!failed || r.FailedStep == decline.Step) {
-		failed, r.FailedStep, r.Error = true, decline.Step, decline.Error
+		failed, r.FailedStep = true, decline.Step
+		if r.Result != "abandoned" {
+			r.Error = decline.Error
+		}
 	}
 	switch {
 	case ended:
