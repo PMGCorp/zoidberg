@@ -603,7 +603,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env) error {
 		err = &hidden
 	}
 	if err == nil && env != nil && env.Out != nil {
-		_, err = env.Out.Write(stdout)
+		_, err = env.Out.Write(redact.Hide(stdout, forms, limit.Max))
 	}
 	return err
 }

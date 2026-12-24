@@ -127,6 +127,18 @@ func TestAnErrorFromStderrCutAt1MiBShowsNoPartOfARunCredential(t *testing.T) {
 }
 
 // Apply prints what the command printed, which may end inside a credential.
+func TestOutputCutAt1MiBShowsNoPartOfARunCredential(t *testing.T) {
+	c := testClient(t)
+	for into := 1; into < len(runValue); into++ {
+		command := printing(t, strings.Repeat("x", limit.Max-into)+runValue)
+		kept := runAfterFetch(t, &Step{StepName: "s", Exec: c, ApplyCommand: command})
+		if !strings.Contains(kept["output"], "xxx") || kept["error"] != "" {
+			t.Fatalf("output = %d bytes, error = %q", len(kept["output"]), kept["error"])
+		}
+		noPart(t, into, kept)
+	}
+}
+
 // An ExitError of another Executor carries nothing of the run: the step takes the
 // credentials out.
 func TestAnotherExecutorsErrorCutAt512ShowsNoPartOfARunCredential(t *testing.T) {
