@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +33,9 @@ func TestADeclineByConfirm(t *testing.T) {
 			l.Run = "start"
 		case "resume":
 			l.Run, l.Resume = "start", true
-		case "ok", "end-failed", "interrupted":
+		case "abandoned":
+			l.Run, l.Result, l.Step = "end", "abandoned", ""
+		case "ok", "end-failed", "end-parked", "interrupted":
 			l.Run, l.Result = "end", strings.TrimPrefix(f[1], "end-")
 		case "decline":
 			l.Result, l.Via = "refused", "confirm"
@@ -72,6 +77,17 @@ func TestADeclineByConfirm(t *testing.T) {
 		{"confirmed, then a late decline, in a run killed after", []string{
 			"0 start", "1 awaiting a", "3 confirmed a", "4 applied a", "5 decline a no",
 		}, "unfinished", "", ""},
+		{"declined, then the run was parked and abandoned", []string{
+			"0 start", "1 awaiting a", "2 failed a " + waiting, "2 end-failed", "3 decline a no",
+			"4 resume", "5 parked w", "5 end-parked", "6 abandoned - ann called it off",
+		}, "abandoned", "a", "ann called it off"},
+		{"declined, then resumed, and another step said something", []string{
+			"0 start", "1 awaiting a", "2 failed a " + waiting, "2 end-failed", "3 decline a no",
+			"4 resume", "5 resumed x",
+		}, "unfinished", "a", "no"},
+		{"declined after the run was killed, then abandoned", []string{
+			"0 start", "1 awaiting a", "3 decline a no", "4 abandoned - ann called it off",
+		}, "abandoned", "a", "ann called it off"},
 		{"another step failed while this one was waiting", []string{
 			"0 start", "1 awaiting a", "2 failed b disk full", "2 end-failed", "3 decline a no",
 		}, "failed", "b", "disk full"},
@@ -131,5 +147,72 @@ func TestADeclineOfARunWhoseLinesAreSplit(t *testing.T) {
 	got := jsonRuns(t, out)
 	if len(got) != 1 || got[0].ID != "parked" || got[0].Result != "failed" || got[0].FailedStep != "a" || got[0].Error != "wrong night" {
 		t.Errorf("runs: %+v", got)
+	}
+}
+
+// An invocation from a machine whose clock is behind reads last in its log, with
+// the earliest times on its lines. The log is no older for that: a limit and a
+// period still find its runs, and the other logs'.
+func TestRunsAfterAnInvocationFromAClockBehind(t *testing.T) {
+	ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
+	line := func(d time.Duration, id, rest string) string {
+		return `{"time":"` + ago(d) + `","run_id":"` + id + `",` + rest + `}`
+	}
+	start := func(d time.Duration, id string) string { return line(d, id, `"run":"start","user":"ann"`) }
+	end := func(d time.Duration, id, result string) string {
+		return line(d, id, `"run":"end","result":"`+result+`"`)
+	}
+	for _, slow := range []time.Duration{150 * time.Minute, 37 * time.Hour} {
+		for name, later := range map[string][]string{
+			"a resume":  {line(slow, "a", `"run":"start","resume":true,"user":"bob"`), end(slow, "a", "ok")},
+			"a decline": {line(slow, "a", `"step":"s","result":"refused","error":"no","via":"confirm","user":"bob"`)},
+		} {
+			t.Run(name+", "+slow.String()+" behind", func(t *testing.T) {
+				dir := t.TempDir()
+				for log, lines := range map[string][]string{
+					"old": slices.Concat([]string{
+						start(3*time.Hour, "w"), end(3*time.Hour, "w", "ok"),
+						start(time.Hour, "a"), line(time.Hour, "a", `"step":"c","result":"confirmed","kind":"manual"`), end(time.Hour, "a", "failed"),
+					}, later),
+					"other": {start(2*time.Hour, "x"), end(2*time.Hour, "x", "ok")},
+				} {
+					path := filepath.Join(dir, "s", "r", log, "audit.jsonl")
+					if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				no := false
+				for _, tt := range []struct {
+					args []string
+					want string
+				}{
+					{[]string{"runs", "--output", "json", "--limit", "1"}, "a"},
+					{[]string{"runs", "export", "--output", "json", "--since", "24h"}, "a w x"},
+				} {
+					out, _, err := history(t, dir, &no, tt.args...)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var ids []string
+					for _, r := range jsonRuns(t, out) {
+						ids = append(ids, r.ID)
+					}
+					slices.Sort(ids)
+					if got := strings.Join(ids, " "); got != tt.want {
+						t.Errorf("%v: runs %q, want %q", tt.args, got, tt.want)
+					}
+				}
+				out, _, err := history(t, dir, &no, "runs", "report", "--output", "json", "--since", "24h")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(out, `"c"`) {
+					t.Errorf("runs report --since doesn't count the confirmed step: %s", out)
+				}
+			})
+		}
 	}
 }
