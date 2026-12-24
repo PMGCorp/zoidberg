@@ -80,12 +80,13 @@ func TestAnOrdinaryOutputIsSavedAsWritten(t *testing.T) {
 		s := &Step{StepName: "s", Path: path,
 			Secrets: map[string]string{"KEY": "env:K"}, Resolver: secret.Fake{"env:K": hidden}}
 		env := &engine.Env{}
-		if _, err := s.Check(t.Context(), env); err != nil {
-			// A secret of only white space is still refused where the value
-			// holds it as it is, as before.
-			if hidden != " " {
-				t.Errorf("secret %q: %v", hidden, err)
-			}
+		_, err := s.Check(t.Context(), env)
+		// A secret of only white space is still refused where the value holds
+		// it as it is.
+		if refused := hidden == " "; refused != (err != nil) {
+			t.Errorf("secret %q: err = %v", hidden, err)
+		}
+		if err != nil {
 			continue
 		}
 		var got string

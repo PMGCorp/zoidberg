@@ -38,3 +38,19 @@ func TestAnOrdinaryOutputIsSavedAsAnswered(t *testing.T) {
 		}
 	}
 }
+
+// What a credential says about itself is no secret in a check's output either.
+func TestACheckOutputHoldingAnotherStepsRoleIsSaved(t *testing.T) {
+	const arn = "arn:aws:sts::123456789012:assumed-role/app"
+	step := answering(arn)
+	step.CheckRequest = Request{Method: http.MethodGet, URL: "http://api.example/x"}
+	step.CheckOutputs = step.Outputs
+	var got string
+	r := &engine.Runner{Steps: []engine.Step{engineCred{}, step, reader{&got}}}
+	if err := r.Run(t.Context(), &engine.Env{Out: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	if got != arn {
+		t.Errorf("output = %q, want %q", got, arn)
+	}
+}
