@@ -61,9 +61,10 @@ Names are upper-cased, with every character other than ASCII letters, digits and
 
 **Outputs.** Write `KEY=VALUE` lines to `$ZOIDBERG_OUTPUT_FILE`, in `apply` or in a `check` that
 exits 0 or 1; the script above writes `url` in both, as a check that says done should. A value
-runs to the end of its line. An output is refused when it contains one of the step's secrets,
-a NUL byte, or more than 64 KiB: later scripts get each output as an environment variable,
-and Linux limits one to 128 KiB. Every earlier output goes to every later script step, so keep them
+runs to the end of its line. An output is refused when it holds one of the step's secrets, as it
+is or written another way, such as without the newline it ends in, URL-escaped or in upper case.
+It is also refused when it has a NUL byte or more than 64 KiB: later scripts get each output as
+an environment variable, and Linux limits one to 128 KiB. Every earlier output goes to every later script step, so keep them
 few and small.
 
 **Secrets** reach the script only in its environment, never its command line, which other users
