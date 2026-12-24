@@ -17,7 +17,7 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.28.1
 
 **Fixed:** part of a `vault-lease:` value could show in an error, and so in the history, in every release since v0.15.0: a script step keeps the end of a failed script's stderr, and an HTTP step the start of a server's answer, and the cut could go through a credential that another step had fetched. A history already written keeps what it has, and so does its copy in a shared bucket: such a credential was revoked when its run ended, but check the lease in Vault if the history says `credential-not-revoked`, and some, such as an AWS STS session, work until they expire. For the same reason an HTTP or script step now refuses an output that holds a password, secret, token or key, of 8 characters or more, of a credential made for the run for another step, so a step that saved one fails where it passed before.
 
