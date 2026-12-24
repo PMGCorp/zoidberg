@@ -305,3 +305,23 @@ func TestTextCutInsideACharacter(t *testing.T) {
 		}
 	}
 }
+
+func TestHolder(t *testing.T) {
+	for _, c := range []struct {
+		secret, value string
+		want          bool
+	}{
+		// Only the look for a secret as it is finds these.
+		{"\x01\x02", "a\x01\x02b", true},
+		{" ", "a b", true},
+		{" ", "a+b%20c", false},
+		{"\n", `a\nb%0A`, false},
+		{"tok-4f9a2c7e\n", "Bearer tok-4f9a2c7e", true},
+		{"tok-4f9a2c7e", "a\x1b[31mb", false},
+		{"", "a", false},
+	} {
+		if got := Holder([]string{c.secret})(c.value); got != c.want {
+			t.Errorf("Holder(%q)(%q) = %v, want %v", c.secret, c.value, got, c.want)
+		}
+	}
+}
