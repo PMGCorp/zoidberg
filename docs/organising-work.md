@@ -241,7 +241,7 @@ module github.com/acme-consulting/steps
 
 go 1.27.0
 
-require github.com/PMGCorp/zoidberg v0.28.1
+require github.com/PMGCorp/zoidberg v0.28.2
 ```
 
 It holds steps like this one, which writes what a command prints to a file, and is done when the file
@@ -270,7 +270,7 @@ module github.com/acme-consulting/acme
 go 1.27.0
 
 require (
-	github.com/PMGCorp/zoidberg v0.28.1
+	github.com/PMGCorp/zoidberg v0.28.2
 	github.com/acme-consulting/steps v1.2.0
 )
 ```
