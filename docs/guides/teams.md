@@ -442,7 +442,8 @@ a `DeleteObject`), which need no permission beyond these.
   bucket. Keep secrets out of [outputs](parameters-and-data.md#passing-data-between-steps), and keep the bucket
   private and encrypted: whoever can read the prefix can read them.
 - `audit/yyyy/mm/dd/…jsonl`: the audit lines, one object for each time a run was started,
-  resumed, or refused. The lines are the redacted text the local audit log holds, nothing more:
+  resumed, or refused. A run's objects are named in the order they were written, so the time in
+  a name can be later than the writing machine's clock said. The lines are the redacted text the local audit log holds, nothing more:
   secret references, never the values, and an error with a secret's text in it is cut as it is
   locally.
 

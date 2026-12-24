@@ -444,11 +444,11 @@ func readAudit(ctx context.Context, st store.Store, l auditLog, q runQuery, curr
 		r := cur
 		cur, finished[r] = nil, true
 		slices.Reverse(r.Lines) // read last first
-		r.finish()
 		if !complete[r] {
-			pending = append(pending, r)
+			pending = append(pending, r) // summed up when it is whole: finish moves lines
 			return true
 		}
+		r.finish()
 		return accept(r)
 	}
 	err := st.Dir(l.key).Audit().ReadBackward(ctx, func(sl store.Line) bool {
@@ -541,10 +541,42 @@ func placeAnswers(lines []auditLine) {
 	}
 }
 
+// declined returns the decline someone else wrote with confirm that says why
+// the run stopped, or nil. The lines are in the order they were read, which is
+// before placeAnswers moves any of them: an answer reads after all the lines of
+// the invocation that was waiting, those it wrote after the answer included,
+// so it says more than that invocation's "waiting". It doesn't say more than
+// the run's own record of an answer to the same ask, or than what a later
+// invocation says of the step.
+func declined(lines []auditLine) *auditLine {
+	var found *auditLine
+	answered := map[string]bool{} // the steps whose last question the run has recorded an answer to
+	for _, l := range lines {
+		switch {
+		case l.Via != "":
+			if l.Result == string(engine.Refused) && !answered[l.Step] {
+				found = new(l)
+			}
+		case l.Step != "":
+			if found != nil && found.Step == l.Step {
+				found = nil
+			}
+			switch l.Result {
+			case string(engine.Awaiting):
+				delete(answered, l.Step)
+			case string(engine.Confirmed), string(engine.Refused):
+				answered[l.Step] = true
+			}
+		}
+	}
+	return found
+}
+
 // finish works out the run's summary from its lines, which are in the order
 // they were written. That order says what happened, and their times don't: a
 // computer's clock can step back during a run.
 func (r *runInfo) finish() {
+	decline := declined(r.Lines)
 	placeAnswers(r.Lines)
 	// The latest time, not the last line's, so that no run ends before it began.
 	r.Started = r.Lines[0].Time
@@ -605,9 +637,15 @@ func (r *runInfo) finish() {
 			// A lock that someone broke: not a run, but the history keeps it.
 			ended, failed = true, false
 			r.Result, r.Error, r.User, r.Reason = "unlocked", l.Error, l.User, l.Reason
+		case l.Via != "":
+			// Someone else's answer: a decline is judged below.
 		case l.Result == "failed" || l.Result == "refused":
 			failed, r.FailedStep, r.Error = true, l.Step, l.Error
 		}
+	}
+	// A decline never replaces a failure at another step.
+	if decline != nil && (!failed || r.FailedStep == decline.Step) {
+		failed, r.FailedStep, r.Error = true, decline.Step, decline.Error
 	}
 	switch {
 	case ended:
