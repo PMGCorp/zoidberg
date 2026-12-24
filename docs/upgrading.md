@@ -19,6 +19,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**Fixed:** part of a `vault-lease:` value could show in an error, and so in the history, in every release since v0.15.0: a script step keeps the end of a failed script's stderr, and an HTTP step the start of a server's answer, and the cut could go through a credential that another step had fetched. A history already written keeps what it has, and so does its copy in a shared bucket: such a credential was revoked when its run ended, but check the lease in Vault if the history says `credential-not-revoked`, and some, such as an AWS STS session, work until they expire. For the same reason an HTTP or script step now refuses an output that holds a password, secret, token or key, of 8 characters or more, of a credential made for the run for another step, so a step that saved one fails where it passed before.
+
 **Fixed:** a script step could save a secret in an output, which the state file holds as plain text, in every release since v0.2.0. A secret with a newline or other white space around it, which a `KEY=VALUE` line can't hold whole, was saved without it, and so was a secret written escaped or in another case. Such an output is now refused, so a script that set one fails where it passed before: output a secret reference instead. A state file already written keeps what it has, and so does its copy in a shared bucket. A finished run's outputs are removed, and a new run without `--resume` replaces the state of one that didn't finish. If an unfinished run saved a secret, replace the secret if others could read the file, and don't resume that run, which would pass the value on.
 
 ## v0.28.0

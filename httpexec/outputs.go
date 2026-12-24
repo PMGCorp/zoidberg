@@ -18,7 +18,8 @@ import (
 //
 // Outputs are for IDs, names and URLs, never secrets: they are kept in the
 // run's state file as plain text. A value that holds a secret the request
-// sent is refused.
+// sent, or a password, secret, token or key, of 8 characters or more, of a
+// credential made for the run, is refused.
 type Output struct {
 	// Key is the output's name.
 	Key string
@@ -39,7 +40,7 @@ type Output struct {
 // save sets each output from a response on env, or fails naming the first
 // that can't be: what holds the response ("the apply response"), the part
 // that is missing, and why.
-func save(env *engine.Env, outputs []Output, what string, header http.Header, body []byte, forms []string) error {
+func save(env *engine.Env, outputs []Output, what string, header http.Header, body []byte, refused []string) error {
 	values := make(map[string]string, len(outputs))
 	for _, o := range outputs {
 		var v string
@@ -59,8 +60,8 @@ func save(env *engine.Env, outputs []Output, what string, header http.Header, bo
 				return fmt.Errorf("output %q: %s: %w", o.Key, what, err)
 			}
 		}
-		if redact.Text(v, forms) != redact.StripControl(v) {
-			return fmt.Errorf("output %q: the value from %s holds a secret the request sent; outputs are kept as plain text", o.Key, o.where())
+		if redact.Text(v, refused) != redact.StripControl(v) {
+			return fmt.Errorf("output %q: the value from %s holds a secret the request sent, or one of a credential made for the run; outputs are kept as plain text", o.Key, o.where())
 		}
 		values[o.Key] = v
 	}

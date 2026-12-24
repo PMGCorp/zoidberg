@@ -314,7 +314,9 @@ func incidentSteps(title, assignee string) ([]engine.Step, error) {
   ```
 
 - **Outputs are never secrets:** they are kept in the run's state as plain text. A value that
-  holds a secret the request sent is refused. So is an output from a header that carries
+  holds a secret the request sent is refused, and so is one that holds a password, secret, token
+  or key, of 8 characters or more, of a [credential made for the run](secrets.md) for any step.
+  So is an output from a header that carries
   credentials, such as `Set-Cookie` or `Authorization`: the step fails at its check, before
   it sends anything. Nothing can tell a token in the body, such as `/access_token`, from an
   ID: never point an output at one. The apply's response body is printed with those

@@ -69,6 +69,17 @@ func secretName(name string) bool {
 // field named like a secret (password, secret_key, security_token, private_key,
 // key) counts whatever its length; any other field only from MinSecret.
 func (c *Cred) Values() []string {
+	return c.values(func(name, value string) bool {
+		if secretName(name) {
+			return value != ""
+		}
+		return len(value) >= MinSecret
+	})
+}
+
+// values returns the strings and numbers in Data that keep accepts, none of
+// those that identifiers names.
+func (c *Cred) values(keep func(name, value string) bool) []string {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(c.Data, &fields) != nil {
 		return nil
@@ -78,18 +89,43 @@ func (c *Cred) Values() []string {
 		if identifiers[name] {
 			continue
 		}
-		floor := MinSecret
-		if secretName(name) {
-			floor = 1
-		}
 		var s string
 		if json.Unmarshal(raw, &s) == nil {
-			if len(s) >= floor {
+			if keep(name, s) {
 				out = append(out, s)
 			}
-		} else if n := string(raw); len(n) >= floor && (n[0] == '-' || n[0] >= '0' && n[0] <= '9') {
+		} else if n := string(raw); n != "" && (n[0] == '-' || n[0] >= '0' && n[0] <= '9') && keep(name, n) {
 			out = append(out, n)
 		}
+	}
+	return out
+}
+
+// RunValues returns the Values of every credential made so far in the run ctx
+// belongs to, none outside a run. Text that one step shows or keeps may hold a
+// credential another step got.
+func RunValues(ctx context.Context) []string {
+	return fromRun(ctx, (*Cred).Values)
+}
+
+// RunSecrets is the part of RunValues that a field's name says is secret, from
+// MinSecret long: what a step may not keep in an output. The rest of RunValues
+// is taken out of text, but holds such things as a role's ARN or a namespace,
+// which an output may rightly hold.
+func RunSecrets(ctx context.Context) []string {
+	return fromRun(ctx, func(c *Cred) []string {
+		return c.values(func(name, value string) bool { return secretName(name) && len(value) >= MinSecret })
+	})
+}
+
+func fromRun(ctx context.Context, of func(*Cred) []string) []string {
+	set := From(ctx)
+	if set == nil {
+		return nil
+	}
+	var out []string
+	for _, c := range set.Made() {
+		out = append(out, of(c)...)
 	}
 	return out
 }
