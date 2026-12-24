@@ -528,8 +528,8 @@ type response struct {
 	// forms are the secrets the request sent and the run's credentials, in
 	// the forms visible redacts.
 	forms []string
-	// refused are the forms of what an output may not hold: the secrets the
-	// request sent, and those of the run's credentials.
+	// refused is what an output may not hold: the secrets the request sent,
+	// and those of the run's credentials.
 	refused []string
 }
 
@@ -570,7 +570,7 @@ func (s *Step) send(ctx context.Context, r Request, ok func(status int) bool) (r
 		req.Header.Set("Authorization", "Bearer "+token)
 		secrets = append(append(secrets, token), credentials...)
 	}
-	refused := redact.Forms(slices.Concat(secrets, cred.RunSecrets(ctx)))
+	refused := slices.Concat(secrets, cred.RunSecrets(ctx))
 	// Another step's credential may come back in the response, where a cut could
 	// leave a part of it that nothing later finds.
 	secrets = append(secrets, cred.RunValues(ctx)...)

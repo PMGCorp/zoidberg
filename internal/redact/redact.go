@@ -269,6 +269,22 @@ func Hider(forms []string, max int) func([]byte) []byte {
 	return func(b []byte) []byte { return Hide(b, forms, max) }
 }
 
+// Holder returns a func that says whether a value holds one of secrets: as it
+// is, or written in another of the ways Forms knows. A secret of only white
+// space is looked for only as it is, since its other forms, such as a +, are in
+// ordinary values.
+func Holder(secrets []string) func(value string) bool {
+	forms := Forms(slices.DeleteFunc(slices.Clone(secrets), func(secret string) bool {
+		return strings.TrimSpace(secret) == ""
+	}))
+	return func(value string) bool {
+		asItIs := slices.ContainsFunc(secrets, func(secret string) bool {
+			return secret != "" && strings.Contains(value, secret)
+		})
+		return asItIs || Text(value, forms) != StripControl(value)
+	}
+}
+
 // StripControl removes terminal control characters other than newline and
 // tab.
 func StripControl(s string) string {

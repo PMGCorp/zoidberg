@@ -288,11 +288,7 @@ func (s *Step) readOutputs(path string, env *engine.Env, secrets []string) error
 	}
 	// A line can't hold a secret's line end, and a shell drops the white space
 	// around a word, so the secrets are also looked for as redact writes them.
-	// One of only white space is looked for as it is: its other forms, such as
-	// a +, are in ordinary values.
-	forms := redact.Forms(slices.DeleteFunc(slices.Clone(secrets), func(secret string) bool {
-		return strings.TrimSpace(secret) == ""
-	}))
+	holds := redact.Holder(secrets)
 	sc := bufio.NewScanner(strings.NewReader(string(data)))
 	sc.Buffer(nil, maxOutputFile)
 	for n := 1; sc.Scan(); n++ {
@@ -313,10 +309,7 @@ func (s *Step) readOutputs(path string, env *engine.Env, secrets []string) error
 			// Linux limits one environment string to 128 KiB.
 			return fmt.Errorf("output %q is longer than %d bytes; outputs are for IDs, names and paths", key, maxValue)
 		}
-		asItIs := slices.ContainsFunc(secrets, func(secret string) bool {
-			return secret != "" && strings.Contains(value, secret)
-		})
-		if asItIs || redact.Text(value, forms) != redact.StripControl(value) {
+		if holds(value) {
 			return fmt.Errorf("output %q holds a secret; output a secret reference instead", key)
 		}
 		env.SetOutput(key, value)

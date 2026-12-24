@@ -42,6 +42,7 @@ type Output struct {
 // that is missing, and why.
 func save(env *engine.Env, outputs []Output, what string, header http.Header, body []byte, refused []string) error {
 	values := make(map[string]string, len(outputs))
+	holds := redact.Holder(refused)
 	for _, o := range outputs {
 		var v string
 		switch {
@@ -60,7 +61,7 @@ func save(env *engine.Env, outputs []Output, what string, header http.Header, bo
 				return fmt.Errorf("output %q: %s: %w", o.Key, what, err)
 			}
 		}
-		if redact.Text(v, refused) != redact.StripControl(v) {
+		if holds(v) {
 			return fmt.Errorf("output %q: the value from %s holds a secret the request sent, or one of a credential made for the run; outputs are kept as plain text", o.Key, o.where())
 		}
 		values[o.Key] = v
