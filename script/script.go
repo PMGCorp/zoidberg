@@ -186,7 +186,12 @@ func (s *Step) run(ctx context.Context, env *engine.Env, phase string) (int, err
 		return 0, err
 	}
 	if err := s.readOutputs(f.Name(), env, refused); err != nil {
-		return 0, fmt.Errorf("%s %s: %w", s.Path, phase, err)
+		err = fmt.Errorf("%s %s: %w", s.Path, phase, err)
+		if phase == "apply" {
+			// The change was made: another attempt would make it again.
+			err = engine.NoRetry(err)
+		}
+		return 0, err
 	}
 	return code, nil
 }
