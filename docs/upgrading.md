@@ -17,6 +17,10 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+**Fixed:** a script step could save a secret in an output, which the state file holds as plain text, in every release since v0.2.0. A secret with a newline or other white space around it, which a `KEY=VALUE` line can't hold whole, was saved without it, and so was a secret written escaped or in another case. Such an output is now refused, so a script that set one fails where it passed before: output a secret reference instead. A state file already written keeps what it has, and so does its copy in a shared bucket. A finished run's outputs are removed, and a new run without `--resume` replaces the state of one that didn't finish. If an unfinished run saved a secret, replace the secret if others could read the file, and don't resume that run, which would pass the value on.
+
 ## v0.28.0
 
 **New, nothing to change:** a confirmation can show a number measured when it asks. `sqlstep.Value` reads one value with a query, with `sqlexec`, `mysqlexec`, `mssqlexec` or the `Fake` (its `ValueFunc`), and `Measured: engine.TextFrom(...)` on an `engine.Gate` shows it. See [Reading a value](guides/sql.md#reading-a-value).
