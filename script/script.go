@@ -294,6 +294,7 @@ func (s *Step) readOutputs(path string, env *engine.Env, secrets []string) error
 	// A line can't hold a secret's line end, and a shell drops the white space
 	// around a word, so the secrets are also looked for as redact writes them.
 	holds := redact.Holder(secrets)
+	var outputs [][2]string
 	sc := bufio.NewScanner(strings.NewReader(string(data)))
 	sc.Buffer(nil, maxOutputFile)
 	for n := 1; sc.Scan(); n++ {
@@ -317,9 +318,16 @@ func (s *Step) readOutputs(path string, env *engine.Env, secrets []string) error
 		if holds(value) {
 			return fmt.Errorf("output %q holds a secret; output a secret reference instead", key)
 		}
-		env.SetOutput(key, value)
+		outputs = append(outputs, [2]string{key, value})
 	}
-	return sc.Err()
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	// Set them only once all pass, so a step never leaves some.
+	for _, o := range outputs {
+		env.SetOutput(o[0], o[1])
+	}
+	return nil
 }
 
 func (s *Step) resolver() secret.Resolver {
