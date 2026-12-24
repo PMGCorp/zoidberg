@@ -33,7 +33,9 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/cred"
 	"github.com/PMGCorp/zoidberg/internal/limit"
+	"github.com/PMGCorp/zoidberg/internal/redact"
 	"github.com/PMGCorp/zoidberg/secret"
 )
 
@@ -48,12 +50,21 @@ type ExitError struct {
 	Host, Command string
 	Code          int
 	Stderr        []byte
+	// hide, when set, takes the run's credentials out of what Error shows of Stderr.
+	hide func([]byte) []byte
 }
 
 // Error shows at most the first 512 bytes of Stderr; the field has the rest.
+// For a command of a run, the values of the credentials made for the run so far
+// are taken out before the text is cut, a value the 1 MiB limit cut through
+// included. Stderr itself holds what the command wrote.
 func (e *ExitError) Error() string {
 	msg := fmt.Sprintf("%s: %s: exit status %d", e.Host, e.Command, e.Code)
-	if s := strings.TrimSpace(string(e.Stderr)); s != "" {
+	stderr := e.Stderr
+	if e.hide != nil {
+		stderr = e.hide(stderr)
+	}
+	if s := strings.TrimSpace(string(stderr)); s != "" {
 		if len(s) > 512 {
 			s = s[:512] + "..."
 		}
@@ -157,7 +168,8 @@ func (c *Client) Run(ctx context.Context, command string) ([]byte, []byte, error
 	}
 	out, errOut := stdout.Bytes(), stderr.Bytes()
 	if exit, ok := errors.AsType[*ssh.ExitError](err); ok {
-		return out, errOut, &ExitError{Host: c.Addr, Command: command, Code: exit.ExitStatus(), Stderr: errOut}
+		return out, errOut, &ExitError{Host: c.Addr, Command: command, Code: exit.ExitStatus(), Stderr: errOut,
+			hide: redact.Hider(redact.Forms(cred.RunValues(ctx)), limit.Max)}
 	}
 	if err != nil {
 		return out, errOut, fmt.Errorf("%s: %s: %w", c.Addr, command, err)
@@ -582,6 +594,14 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env) error {
 		return errNoExec
 	}
 	stdout, _, err := s.Exec.Run(ctx, s.ApplyCommand)
+	// Another step's credential may be in what the command said, and a part of one
+	// where that was cut.
+	forms := redact.Forms(cred.RunValues(ctx))
+	if ee, ok := err.(*ExitError); ok && ee.hide == nil && len(forms) > 0 { // from another Executor
+		hidden := *ee
+		hidden.hide = redact.Hider(forms, limit.Max)
+		err = &hidden
+	}
 	if err == nil && env != nil && env.Out != nil {
 		_, err = env.Out.Write(stdout)
 	}
