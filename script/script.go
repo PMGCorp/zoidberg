@@ -23,8 +23,9 @@
 // To set outputs, the script writes lines KEY=VALUE to the file named by
 // ZOIDBERG_OUTPUT_FILE, in check (when it exits 0 or 1) or apply. A value
 // runs to the end of its line, so it can't hold a newline. Outputs are for
-// IDs, names and paths: a value that contains one of the step's secrets is
-// refused.
+// IDs, names and paths: a value that holds one of the step's secrets, or a
+// password, secret, token or key, of 8 characters or more, of a credential
+// made for the run, is refused.
 //
 // Cancelling works as for shell commands: a Ctrl-C typed in the terminal
 // reaches the script and what it runs; a SIGINT or SIGTERM sent only to the
@@ -56,6 +57,7 @@ import (
 	"strings"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/cred"
 	"github.com/PMGCorp/zoidberg/internal/limit"
 	"github.com/PMGCorp/zoidberg/internal/redact"
 	"github.com/PMGCorp/zoidberg/internal/shellquote"
@@ -138,6 +140,11 @@ func (s *Step) run(ctx context.Context, env *engine.Env, phase string) (int, err
 	vars = append(vars, "ZOIDBERG_OUTPUT_FILE="+f.Name())
 
 	stdout, stderr, err := s.executor().RunEnv(ctx, vars, s.Path, append(slices.Clone(s.Args), phase)...)
+	// An output may hold neither the step's secrets nor another step's.
+	refused := slices.Concat(secrets, cred.RunSecrets(ctx))
+	// Another step's credential is kept out of what is shown too: cut through,
+	// at the limit or in the error below, nothing later would find the part left.
+	secrets = append(secrets, cred.RunValues(ctx)...)
 	// Output at the limit was cut there, maybe through a secret.
 	forms := redact.Forms(secrets)
 	shownOut := shown(stdout, forms)
@@ -178,7 +185,7 @@ func (s *Step) run(ctx context.Context, env *engine.Env, phase string) (int, err
 		// cancelled. Errors from RunEnv hold the argv, which has no secrets.
 		return 0, err
 	}
-	if err := s.readOutputs(f.Name(), env, secrets); err != nil {
+	if err := s.readOutputs(f.Name(), env, refused); err != nil {
 		return 0, fmt.Errorf("%s %s: %w", s.Path, phase, err)
 	}
 	return code, nil

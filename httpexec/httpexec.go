@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/cred"
 	"github.com/PMGCorp/zoidberg/internal/redact"
 	"github.com/PMGCorp/zoidberg/secret"
 )
@@ -453,7 +454,7 @@ func (s *Step) Check(ctx context.Context, env *engine.Env) (bool, error) {
 		}
 	}
 	if done && len(s.CheckOutputs) > 0 {
-		if err := save(env, s.CheckOutputs, "the check response", resp.header, resp.body, resp.forms); err != nil {
+		if err := save(env, s.CheckOutputs, "the check response", resp.header, resp.body, resp.refused); err != nil {
 			return false, err
 		}
 	}
@@ -482,7 +483,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env) error {
 			return err
 		}
 	}
-	if err := save(env, s.Outputs, "the apply response", resp.header, resp.body, resp.forms); err != nil {
+	if err := save(env, s.Outputs, "the apply response", resp.header, resp.body, resp.refused); err != nil {
 		// The change was made: another attempt would make it again, and
 		// would get the same response.
 		req.Prepare = nil
@@ -524,9 +525,12 @@ type response struct {
 	status int
 	header http.Header
 	body   []byte
-	// forms are the secrets the request sent, in the forms visible
-	// redacts.
+	// forms are the secrets the request sent and the run's credentials, in
+	// the forms visible redacts.
 	forms []string
+	// refused are the forms of what an output may not hold: the secrets the
+	// request sent, and those of the run's credentials.
+	refused []string
 }
 
 // send sends r and returns the response. The body is read up to maxBody
@@ -566,6 +570,10 @@ func (s *Step) send(ctx context.Context, r Request, ok func(status int) bool) (r
 		req.Header.Set("Authorization", "Bearer "+token)
 		secrets = append(append(secrets, token), credentials...)
 	}
+	refused := redact.Forms(slices.Concat(secrets, cred.RunSecrets(ctx)))
+	// Another step's credential may come back in the response, where a cut could
+	// leave a part of it that nothing later finds.
+	secrets = append(secrets, cred.RunValues(ctx)...)
 	forms := redact.Forms(secrets)
 	// Errors also lose what the URL holds that they don't show, in case a
 	// server echoes it, as in "Cannot GET /items?access_token=...".
@@ -611,7 +619,7 @@ func (s *Step) send(ctx context.Context, r Request, ok func(status int) bool) (r
 		}
 		return response{}, err
 	}
-	return response{status: resp.StatusCode, header: resp.Header, body: body, forms: forms}, nil
+	return response{status: resp.StatusCode, header: resp.Header, body: body, forms: forms, refused: refused}, nil
 }
 
 // retryAfter parses a Retry-After header: a number of seconds, or an HTTP
