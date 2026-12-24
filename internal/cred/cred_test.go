@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestOneCredentialPerKeyAndTheMadeHookSeesItBeforeUse(t *testing.T) {
@@ -107,5 +108,33 @@ func TestAFieldNamedLikeASecretCountsWhateverItsLength(t *testing.T) {
 		if secretName(name) != want {
 			t.Errorf("secretName(%q) = %v", name, !want)
 		}
+	}
+}
+
+// What makes a credential runs commands, whose errors are cleared of the
+// credentials made before, so it must be able to list them.
+func TestMakingACredentialCanListTheOnesMade(t *testing.T) {
+	set := NewSet(Hooks{})
+	ctx := With(t.Context(), set)
+	data := func(value string) func(context.Context) (*Cred, error) {
+		return func(context.Context) (*Cred, error) { return &Cred{Data: []byte(`{"token":"` + value + `"}`)}, nil }
+	}
+	if _, err := set.Get(ctx, "a", data("first-value")); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan []string, 1)
+	go func() {
+		_, _ = set.Get(ctx, "b", func(ctx context.Context) (*Cred, error) {
+			done <- RunValues(ctx)
+			return data("second-value")(ctx)
+		})
+	}()
+	select {
+	case got := <-done:
+		if !slices.Equal(got, []string{"first-value"}) {
+			t.Errorf("RunValues = %q", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("listing them while one is being made never returned")
 	}
 }

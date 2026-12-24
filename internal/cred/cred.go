@@ -140,9 +140,12 @@ type Hooks struct {
 // Set is the credentials of one run.
 type Set struct {
 	hooks Hooks
-	mu    sync.Mutex
+	mu    sync.Mutex // held while a credential is made
 	byKey map[string]*Cred
-	order []*Cred
+	// orderMu guards order, apart from mu: what makes a credential runs commands,
+	// and their errors are cleared of the credentials made before.
+	orderMu sync.Mutex
+	order   []*Cred
 }
 
 // NewSet returns an empty Set.
@@ -184,13 +187,15 @@ func (s *Set) Get(ctx context.Context, key string, make func(context.Context) (*
 		}
 	}
 	s.byKey[key] = c
+	s.orderMu.Lock()
+	defer s.orderMu.Unlock()
 	s.order = append(s.order, c)
 	return c, nil
 }
 
 // Made returns the credentials made so far, in the order they were made.
 func (s *Set) Made() []*Cred {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.orderMu.Lock()
+	defer s.orderMu.Unlock()
 	return append([]*Cred(nil), s.order...)
 }

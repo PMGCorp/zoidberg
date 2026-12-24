@@ -240,7 +240,33 @@ func Output(b []byte, forms []string, max int) string {
 	if len(b) < max {
 		return Text(string(b), forms)
 	}
-	return TextCut(string(b), forms, true) + "\n[output cut at 1 MiB]\n"
+	return TextCut(string(b), forms, true) + cutNote
+}
+
+const cutNote = "\n[output cut at 1 MiB]\n"
+
+// Hide is Output, but where forms cover nothing of b it is b itself, so that
+// text with no secret in it is shown byte for byte as it was.
+func Hide(b []byte, forms []string, max int) []byte {
+	if len(forms) == 0 {
+		return b
+	}
+	s := TextCut(string(b), forms, len(b) >= max)
+	if s == StripControl(string(b)) {
+		return b
+	}
+	if len(b) >= max {
+		s += cutNote
+	}
+	return []byte(s)
+}
+
+// Hider returns Hide with forms and max, nil when there are no forms.
+func Hider(forms []string, max int) func([]byte) []byte {
+	if len(forms) == 0 {
+		return nil
+	}
+	return func(b []byte) []byte { return Hide(b, forms, max) }
 }
 
 // StripControl removes terminal control characters other than newline and
