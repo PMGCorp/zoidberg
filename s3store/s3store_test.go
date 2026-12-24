@@ -22,6 +22,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go/middleware"
 
 	"encoding/json/v2"
 
@@ -998,7 +999,7 @@ func TestFrozenStoreEndsQuickly(t *testing.T) {
 	appendTo := func(st store.Store, ctx context.Context) error {
 		ap, err := st.Dir("s/r/a").Audit().Appender(ctx, "run")
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
 		return ap.Append([]byte(`{"run_id":"run"}`))
 	}
@@ -1006,15 +1007,30 @@ func TestFrozenStoreEndsQuickly(t *testing.T) {
 	// The first line that finds the store frozen waits the normal time; the
 	// next ones, a moment.
 	st := open()
+	ap, err := st.Dir("s/r/a").Audit().Appender(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
 	frozen.Store(true)
-	ap, _ := st.Dir("s/r/a").Audit().Appender(t.Context(), "run")
-	var err error
 	if took := within(t, "the first line", appendTimeout+3*time.Second, func() { err = ap.Append([]byte("{}")) }); err == nil || took < appendTimeout*3/4 {
 		t.Errorf("the first line: %v after %v", err, took)
 	}
 	within(t, "the second line", quick, func() { err = ap.Append([]byte("{}")) })
 	if err == nil {
 		t.Error("a line was written to a frozen store")
+	}
+	frozen.Store(false)
+
+	// Starting an object looks at the run's earlier ones, which ends as a line does.
+	st = open()
+	frozen.Store(true)
+	starting := func() { _, err = st.Dir("s/r/a").Audit().Appender(t.Context(), "run") }
+	if took := within(t, "the first object", appendTimeout+3*time.Second, starting); err == nil || took < appendTimeout*3/4 {
+		t.Errorf("the first object: %v after %v", err, took)
+	}
+	within(t, "the next object", quick, starting)
+	if err == nil {
+		t.Error("an object was started in a frozen store")
 	}
 	frozen.Store(false)
 
@@ -1276,5 +1292,84 @@ func TestAnswers(t *testing.T) {
 	}
 	if err := aa.PutAnswer(ctx, "AROAX:a/../x/k.json", nil); err == nil {
 		t.Error("a name with .. was written")
+	}
+}
+
+// keys are the names of the objects of a Dir's history, in the order they are read.
+func keys(t *testing.T, st store.Store, dir string) []string {
+	t.Helper()
+	var out []string
+	a := st.Dir(dir).Audit().(audit)
+	if err := a.d.s.objects(t.Context(), a.root(), func(k, _ string) bool { out = append(out, k); return true }); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// An object of a run is named after every one the run has, whatever this
+// machine's clock says, and after no other run's: also against a store that
+// lists from the start wherever it is asked to start.
+func TestAnObjectIsNamedAfterTheRunsLast(t *testing.T) {
+	old := localNow
+	t.Cleanup(func() { localNow = old })
+	srv, bucket := setup(t)
+	for _, ignoresStartAfter := range []bool{false, true} {
+		st, err := New(t.Context(), testConfig(srv.Endpoint, bucket))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ignoresStartAfter {
+			drop := middleware.InitializeMiddlewareFunc("dropStartAfter", func(ctx context.Context, in middleware.InitializeInput, next middleware.InitializeHandler) (middleware.InitializeOutput, middleware.Metadata, error) {
+				if list, ok := in.Parameters.(*s3.ListObjectsV2Input); ok {
+					list.StartAfter = nil
+				}
+				return next.HandleInitialize(ctx, in)
+			})
+			s := st.(*s3Store)
+			s.c = s3.New(s.c.Options(), func(o *s3.Options) {
+				o.APIOptions = append(o.APIOptions, func(stack *middleware.Stack) error {
+					return stack.Initialize.Add(drop, middleware.After)
+				})
+			})
+		}
+		dir := fmt.Sprintf("s/r/%v", ignoresStartAfter)
+		write := func(ctx context.Context, clock time.Time, run string) {
+			t.Helper()
+			localNow = func() time.Time { return clock }
+			ap, err := st.Dir(dir).Audit().Appender(ctx, run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ap.Append([]byte(`{}`)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		at := time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC)
+		stopped, stop := context.WithCancel(t.Context())
+		stop()
+		write(t.Context(), at, "ab")
+		write(t.Context(), at.Add(48*time.Hour), "ab-cd")          // another run, whose ID begins the same
+		write(t.Context(), at.Add(-36*time.Hour), "ab")            // a clock behind
+		write(t.Context(), at.Add(-time.Hour), "ab")               // and behind still
+		write(stopped, at.Add(-time.Hour), "ab")                   // a stopped run writes its line too
+		write(t.Context(), at.Add(time.Hour), "ab")                // a clock ahead: its own time
+		write(t.Context(), at.Add(-24*365*time.Hour), "new-to-it") // nothing to be named after
+		var got []string
+		for _, k := range keys(t, st, dir) {
+			name := strings.TrimSuffix(strings.TrimPrefix(k, "team/state/"+dir+"/audit/"), ".jsonl")
+			got = append(got, name[:len(name)-len("-abcdef")])
+		}
+		want := []string{
+			"2025/05/02/000000.000000000-new-to-it",
+			"2026/05/02/000000.000000000-ab",
+			"2026/05/02/000000.000000001-ab",
+			"2026/05/02/000000.000000002-ab",
+			"2026/05/02/000000.000000003-ab",
+			"2026/05/02/010000.000000000-ab",
+			"2026/05/04/000000.000000000-ab-cd",
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("a store that ignores where to start: %v\n got %q\nwant %q", ignoresStartAfter, got, want)
+		}
 	}
 }

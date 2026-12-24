@@ -31,16 +31,62 @@ func safe(s string) string {
 	return b.String()
 }
 
+// An object's name begins with its day and time, which is its place in the log.
+const stampLayout = "2006/01/02/150405.000000000"
+
 // Appender starts an object of its own, named for the day, the time and the
-// run, so objects of different invocations sort in the order they started
-// and never meet. Each line is kept by writing the whole object again, which
-// is small: the lines of one invocation.
+// run, so objects of different invocations never meet. They are read in the
+// order of their names, so one is named after every object the run already has:
+// by this machine's clock, and where that is behind the clock that named one of
+// them, just after it. The times in the names of a run's objects are therefore
+// its invocations' order, and not always the times they started. Each line is
+// kept by writing the whole object again, which is small: the lines of one
+// invocation.
 func (a audit) Appender(ctx context.Context, runID string) (store.Appender, error) {
-	t := time.Now().UTC()
-	key := fmt.Sprintf("%s%s/%s-%s-%s.jsonl", a.root(), t.Format("2006/01/02"), t.Format("150405.000000000"), safe(runID), token()[:6])
+	id, tok := safe(runID), token()[:6]
+	name := func(t time.Time) string {
+		return fmt.Sprintf("%s%s-%s-%s.jsonl", a.root(), t.Format(stampLayout), id, tok)
+	}
+	own := name(localNow().UTC())
+	// The greatest name is taken here, and every name compared: a store that
+	// doesn't start the listing where it is asked to then costs requests, and
+	// no more than that.
+	var last time.Time
+	key := own
+	err := a.d.s.lineRequest(ctx, func(ctx context.Context) error {
+		greatest := own
+		return a.d.s.objectsAfter(ctx, a.root(), own, func(k, _ string) bool {
+			if t, ok := a.stamp(k, id); ok && k > greatest {
+				greatest, last = k, t
+			}
+			return true
+		})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("looking for the run's earlier lines: %w", err)
+	}
+	if !last.IsZero() {
+		key = name(last.Add(time.Nanosecond))
+	}
 	// A run that is stopped by a signal still writes its last lines, but
-	// not for long: see Append.
-	return &appender{s: a.d.s, key: key, run: ctx, ctx: context.WithoutCancel(ctx)}, nil
+	// not for long: see lineRequest.
+	return &appender{s: a.d.s, key: key, run: ctx}, nil
+}
+
+// stamp is the time in the name of the object key, if the key is an object of
+// the run whose safe ID is id.
+func (a audit) stamp(key, id string) (time.Time, bool) {
+	name, ok := strings.CutPrefix(key, a.root())
+	if !ok || len(name) < len(stampLayout) {
+		return time.Time{}, false
+	}
+	// What follows the time is -<id>-<6 characters>.jsonl.
+	rest, ok := strings.CutSuffix(name[len(stampLayout):], ".jsonl")
+	if !ok || len(rest) != len(id)+8 || !strings.HasPrefix(rest, "-"+id+"-") {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(stampLayout, name[:len(stampLayout)])
+	return t, err == nil
 }
 
 // How long a line may take to be written: a minute, which is long for a few
@@ -56,42 +102,50 @@ type appender struct {
 	s   *s3Store
 	key string
 	run context.Context // the run's: cancelled by a signal
-	ctx context.Context // the same, which a signal doesn't cancel
 	buf []byte
 }
 
 func (ap *appender) Append(line []byte) error {
 	ap.buf = append(append(ap.buf, line...), '\n')
-	timeout := appendTimeout
-	if ap.s.failing.Load() || ap.run.Err() != nil {
-		timeout = ap.s.shortWait()
+	err := ap.s.lineRequest(ap.run, func(ctx context.Context) error {
+		_, err := ap.s.put(ctx, ap.key, ap.buf, "", false)
+		return err
+	})
+	if err == nil {
+		ap.s.cutoff.Store(0)
+		ap.s.failing.Store(false) // the store answered: a program that goes on using it gets its minute again
 	}
-	// The request isn't cancelled by the run's context, which a signal cancels,
-	// since a stopped run still says how it ended; but it is given only a few
-	// seconds more from the moment of the signal, so Ctrl-C ends the tool soon
-	// whatever the store does, even for a line that was already waiting.
-	ctx, cancel := context.WithCancel(ap.ctx)
+	return err
+}
+
+// lineRequest makes a request that writing a history line needs. The request
+// isn't cancelled by the run's context, which a signal cancels, since a stopped
+// run still says how it ended; but it is given only a few seconds more from the
+// moment of the signal, so Ctrl-C ends the tool soon whatever the store does,
+// even for a line that was already waiting.
+func (s *s3Store) lineRequest(run context.Context, do func(context.Context) error) error {
+	timeout := appendTimeout
+	if s.failing.Load() || run.Err() != nil {
+		timeout = s.shortWait()
+	}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(run))
 	defer cancel()
 	deadline := time.Now().Add(timeout)
 	timer := time.AfterFunc(timeout, cancel)
 	defer timer.Stop()
 	cut := make(chan struct{})
-	stop := context.AfterFunc(ap.run, func() {
+	stop := context.AfterFunc(run, func() {
 		defer close(cut)
-		timer.Reset(max(min(ap.s.shortWait(), time.Until(deadline)), 0))
+		timer.Reset(max(min(s.shortWait(), time.Until(deadline)), 0))
 	})
 	defer func() {
-		if !stop() { // the signal came: let what it started finish, so nothing of this write outlives it
+		if !stop() { // the signal came: let what it started finish, so nothing of this request outlives it
 			<-cut
 		}
 	}()
-	_, err := ap.s.put(ctx, ap.key, ap.buf, "", false)
-	switch {
-	case err != nil && ctx.Err() != nil:
-		ap.s.failing.Store(true) // the store didn't answer: the lines after this one needn't wait for it
-	case err == nil:
-		ap.s.cutoff.Store(0)
-		ap.s.failing.Store(false) // it did: a program that goes on using the store gets its minute again
+	err := do(ctx)
+	if err != nil && ctx.Err() != nil {
+		s.failing.Store(true) // the store didn't answer: the lines after this one needn't wait for it
 	}
 	return err
 }

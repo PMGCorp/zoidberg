@@ -274,7 +274,16 @@ func (s *s3Store) prefixes(ctx context.Context, prefix string) ([]string, error)
 // objects lists the objects under prefix, in order, with their versions, until
 // fn returns false.
 func (s *s3Store) objects(ctx context.Context, prefix string, fn func(key, etag string) bool) error {
-	p := s3.NewListObjectsV2Paginator(s.c, &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: &prefix})
+	return s.objectsAfter(ctx, prefix, "", fn)
+}
+
+// objectsAfter is objects, asking the store to begin after the key after.
+func (s *s3Store) objectsAfter(ctx context.Context, prefix, after string, fn func(key, etag string) bool) error {
+	in := &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: &prefix}
+	if after != "" {
+		in.StartAfter = &after
+	}
+	p := s3.NewListObjectsV2Paginator(s.c, in)
 	for p.HasMorePages() {
 		page, err := p.NextPage(ctx)
 		if err != nil {

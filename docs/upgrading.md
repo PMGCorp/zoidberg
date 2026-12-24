@@ -17,6 +17,14 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+**Fixed:** with a history shared in S3, a run waiting for a confirmation could miss a `runs confirm` or `runs decline` from a machine whose clock was behind, since v0.15.0: if that clock was behind by more than the time since the run had started, the run did not see the answer, waited out its time and gave up.
+
+**Fixed:** with a history shared in S3, a run that went on from another machine could be shown wrong when the clocks disagreed, since v0.10.0: resumed or abandoned from a machine whose clock was behind, it could still show as failed, under the wrong person and reason, though it ended ok. `runs`, `runs show`, `runs export` and `rot` were all affected. Each invocation's object in the bucket is now named after the run's last one, so a run's lines are read in the order they happened, at the cost of one listing request (`s3:ListBucket`, already needed) each time a run is started, resumed, confirmed or abandoned. A decline given with `runs decline` also shows as what stopped the run, where it could show as "waiting for" the person who had declined.
+
+Histories already written read as before. A tool on an earlier release that resumes a run from a clock behind still puts it out of order, so upgrade each tool that writes to the bucket. The order between different runs, as `runs` lists them, still goes by the clock of each machine.
+
 ## v0.28.2
 
 **Fixed:** part of a credential made for a run, such as a `vault-lease:` value, could show after a cut in an SSH or shell step, in every release since v0.15.0. An SSH command's error keeps the first 512 bytes of its stderr, and SSH and shell commands keep the first 1 MiB of each of their output and stderr; a cut through a credential that a step had fetched left part of it in the error, and so in the events and the history, or in the printed output. This reached `sshexec` and `shell` steps, and steps of your own that return an error from `sshexec.Client` or `shell.Exec`. A history already written keeps what it has, and so does its copy in a shared bucket, as do saved events and output: such a credential was revoked when its run ended, but check the lease in Vault if the history says `credential-not-revoked`, and some, such as an AWS STS session, work until they expire. What `Run` returns and an `ExitError`'s `Stderr` are still what the command wrote, so a step of your own that prints them or puts them in its own error isn't covered. The one exception is a `shell.Step` with `Secrets`, whose `Stderr` already had its secrets taken out and now has the run's credentials taken out too.

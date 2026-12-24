@@ -8,10 +8,12 @@ package s3store_test
 
 import (
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/s3store"
 )
 
 const confirmTargets = `{"prod": {"rules": {"confirm": [{"actions": ["s r promote"], "users": ["alice", "bob"], "other": true}]}}}`
@@ -28,22 +30,7 @@ func TestStepConfirmedFromAnotherMachine(t *testing.T) {
 		out, errOut, runErr = carol.run("--target", "prod", "s", "r", "promote", "--confirm-wait", "60s")
 	}()
 
-	// Carol's own machine finds her run waiting (who the program says it is
-	// changes with the command that starts, so bob does nothing until it waits).
-	var id string
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		if o, _, err := carol.run("runs", "--output", "json", "--limit", "1"); err == nil && strings.Contains(o, `"run_id"`) {
-			id = firstRunID(t, carol)
-			if show, _, _ := carol.run("runs", "show", id); strings.Contains(show, "waiting for") {
-				break
-			}
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if id == "" {
-		t.Fatal("the run never waited")
-	}
+	id := awaitedRun(t, carol)
 	// The person running it can't confirm it, from any machine.
 	if _, _, err := carol.run("runs", "confirm", id, "promote", "--yes"); exitCode(err) != cli.ExitNotAllowed {
 		t.Errorf("carol confirming her own run: %v", err)
@@ -74,6 +61,51 @@ func TestStepConfirmedFromAnotherMachine(t *testing.T) {
 	}
 	carol.noLocalState()
 	bob.noLocalState()
+}
+
+// awaitedRun is the ID of the newest run m sees, once it waits for someone.
+// Only the machine that runs it asks while it starts: who the program says it
+// is changes with the command that starts, so others do nothing until it waits.
+func awaitedRun(t *testing.T, m *machine) string {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if o, _, err := m.run("runs", "--output", "json", "--limit", "1"); err == nil && strings.Contains(o, `"run_id"`) {
+			id := firstRunID(t, m)
+			if show, _, _ := m.run("runs", "show", id); strings.Contains(show, "waiting for") {
+				return id
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("the run never waited")
+	return ""
+}
+
+// The person who answers has a clock an hour behind that of the machine whose
+// run waits. The run sees the answer all the same, and goes on.
+func TestAWaitingRunSeesAnAnswerFromASlowClock(t *testing.T) {
+	sh := newShared(t, confirmTargets)
+	var skew atomic.Int64
+	s3store.SetClock(t.Cleanup, &skew)
+	carol, bob := sh.machine("carol"), sh.machine("bob")
+
+	var runErr error
+	var out, errOut string
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		out, errOut, runErr = carol.run("--target", "prod", "s", "r", "promote", "--confirm-wait", "20s")
+	}()
+	id := awaitedRun(t, carol)
+	skew.Store(int64(-time.Hour))
+	if _, errOut, err := bob.run("runs", "confirm", id, "promote", "--yes"); err != nil {
+		t.Fatalf("bob: %v\n%s", err, errOut)
+	}
+	<-done
+	if runErr != nil || sh.tool.post.count() != 1 {
+		t.Fatalf("carol: %v (post %d)\n%s\n%s", runErr, sh.tool.post.count(), out, errOut)
+	}
 }
 
 func TestStepConfirmedAfterTheRunStoppedOnAnotherMachine(t *testing.T) {

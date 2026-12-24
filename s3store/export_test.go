@@ -2,6 +2,7 @@ package s3store
 
 import (
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,4 +35,12 @@ func SetContactTimeout(cleanup func(func()), d time.Duration) {
 	old := contactTimeout
 	contactTimeout = d
 	cleanup(func() { contactTimeout = old })
+}
+
+// SetClock moves the clock that names the audit objects by skew, as the clock
+// of another machine would be, until the test ends.
+func SetClock(cleanup func(func()), skew *atomic.Int64) {
+	old := localNow
+	localNow = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
+	cleanup(func() { localNow = old })
 }
