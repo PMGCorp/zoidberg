@@ -216,3 +216,31 @@ func TestRunsAfterAnInvocationFromAClockBehind(t *testing.T) {
 		}
 	}
 }
+
+// The newest run's lines can have another run's record between them, here a
+// refusal while it ran: the log's age still comes from all of them.
+func TestRunsSincePastAnotherRunsRecord(t *testing.T) {
+	line := func(d time.Duration, id, rest string) string {
+		return `{"time":"` + time.Now().Add(-d).UTC().Format(time.RFC3339) + `","run_id":"` + id + `",` + rest + "}\n"
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s", "r", "x", "audit.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	log := line(3*time.Hour, "a", `"run":"start","user":"ann"`) +
+		line(time.Hour, "a", `"run":"end","result":"failed"`) +
+		line(150*time.Minute, "c", `"run":"refused","user":"carol","error":"not now"`) +
+		line(37*time.Hour, "a", `"step":"s","result":"refused","error":"no","via":"confirm","user":"bob"`)
+	if err := os.WriteFile(path, []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	no := false
+	out, _, err := history(t, dir, &no, "runs", "export", "--output", "json", "--since", "2h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runs := jsonRuns(t, out); len(runs) != 1 || runs[0].ID != "a" {
+		t.Errorf("runs export --since 2h: %s", out)
+	}
+}
