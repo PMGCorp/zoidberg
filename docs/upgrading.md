@@ -17,7 +17,7 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.28.2
 
 **Fixed:** part of a credential made for a run, such as a `vault-lease:` value, could show after a cut in an SSH or shell step, in every release since v0.15.0. An SSH command's error keeps the first 512 bytes of its stderr, and SSH and shell commands keep the first 1 MiB of each of their output and stderr; a cut through a credential that a step had fetched left part of it in the error, and so in the events and the history, or in the printed output. This reached `sshexec` and `shell` steps, and steps of your own that return an error from `sshexec.Client` or `shell.Exec`. A history already written keeps what it has, and so does its copy in a shared bucket, as do saved events and output: such a credential was revoked when its run ended, but check the lease in Vault if the history says `credential-not-revoked`, and some, such as an AWS STS session, work until they expire. What `Run` returns and an `ExitError`'s `Stderr` are still what the command wrote, so a step of your own that prints them or puts them in its own error isn't covered. The one exception is a `shell.Step` with `Secrets`, whose `Stderr` already had its secrets taken out and now has the run's credentials taken out too.
 
