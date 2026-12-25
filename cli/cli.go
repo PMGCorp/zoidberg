@@ -118,7 +118,9 @@
 // sends none: a dry run, one that finds another run holding the lock, or a
 // refused --resume): the tool, action, target, values, reason, user, and at
 // the end the result and the step that failed, never a secret or the run's
-// error. A message that can't be sent within 5 seconds of resolving the
+// error. With "webhook_format": "slack" or "teams" the URL is a channel's
+// webhook in that service, and the message is one it shows. A message that
+// can't be sent within 5 seconds of resolving the
 // reference is a warning, without the URL, never a failed run. --reason must
 // be one line of at most 500 bytes, without control or format characters.
 //
@@ -1343,7 +1345,11 @@ func configCmd(g *globals, sys System) *cobra.Command {
 					notes = append(notes, "needs --change")
 				}
 				if t.Webhook != "" {
-					notes = append(notes, "webhook from "+t.Webhook)
+					note := "webhook from " + t.Webhook
+					if t.WebhookFormat != "" {
+						note += ", in " + t.WebhookFormat + " format"
+					}
+					notes = append(notes, note)
 				}
 				if len(t.Windows) > 0 {
 					notes = append(notes, "runs only in: "+t.windowList())

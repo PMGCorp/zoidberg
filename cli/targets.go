@@ -87,6 +87,10 @@ type target struct {
 	// a run against the target starts and when it ends. The URL is a secret:
 	// for most chat services, whoever has it can post.
 	Webhook string `json:"webhook"`
+	// WebhookFormat is "slack" or "teams" for a webhook that is a channel's
+	// own in that service: it gets a message the service shows, in place of
+	// the tool's JSON.
+	WebhookFormat string `json:"webhook_format,omitempty"`
 	// Windows are when runs that change things are allowed against the
 	// target; none means always. Dry runs, check and the commands that only
 	// read are allowed at any time.
@@ -252,6 +256,14 @@ func checkTarget(name string, t *target, params map[string]bool, actions map[str
 	if t.Webhook != "" && !secret.IsRef(t.Webhook) {
 		// Don't show it: the URL is the secret.
 		return fmt.Errorf("target %s: webhook is not a reference such as env:NAME, keychain:item, op://vault/item/field, vault:mount/path#field, aws-sm:secret#key, gcp-sm:secret#key or azure-kv:vault/secret#key; the URL is a secret, so put it there, not in this file", name)
+	}
+	switch {
+	case t.WebhookFormat == "":
+	case t.WebhookFormat != formatSlack && t.WebhookFormat != formatTeams:
+		// Don't show it: a URL, which is a secret, may have been put here.
+		return fmt.Errorf("target %s: webhook_format is \"slack\" or \"teams\", or left out for the tool's own JSON", name)
+	case t.Webhook == "":
+		return fmt.Errorf("target %s: webhook_format needs a webhook", name)
 	}
 	if t.ChangePattern != "" {
 		// The tool anchors it: the whole ID must match, so CHG[0-9]+ doesn't take "n/a CHG1".

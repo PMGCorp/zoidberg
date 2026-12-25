@@ -30,7 +30,8 @@ func policyCmd(g *globals) *cobra.Command {
 		Long: `Print, as JSON, the policy that the targets file already means: for each target
 (the file's and its inventories'), the members that guard a run (production,
 confirm, require_reason, require_change, change_pattern, min_build, webhook,
-windows, require_plan, standard, recovery_time, plan_expires_after and rules),
+webhook_format, windows, require_plan, standard, recovery_time,
+plan_expires_after and rules),
 in the shape the tool reads the policy in. A policy has no settings, secrets,
 default target, state or inventories: they stay in each machine's file. A
 target with none of the guard members set is left out, since listing it would

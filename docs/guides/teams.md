@@ -159,7 +159,7 @@ cli.SharedPolicy = &cli.PolicyLocation{
 ```
 
 - **What comes from it.** `production`, `confirm`, `require_reason`, `require_change`, `change_pattern`,
-  `require_plan`, `min_build`, `standard`, `recovery_time`, `plan_expires_after`, `windows`, `rules` and `webhook`.
+  `require_plan`, `min_build`, `standard`, `recovery_time`, `plan_expires_after`, `windows`, `rules`, `webhook` and `webhook_format`.
   The file keeps `default`, `settings`, `secrets`, `inventories` and `state`: where a run goes and how it logs in, not
   whether it may run. Settings or secrets in the policy, and members it doesn't know, make it an error.
 - **Which wins.** For a target the policy lists (and the machine has, in its file or an inventory) the policy's value
