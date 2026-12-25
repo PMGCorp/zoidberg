@@ -469,8 +469,16 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 	if r.User != "" {
 		info += " by " + printable.Line(r.User)
 	}
+	// The head doesn't scroll, so long values go at the end of the body.
+	var values []string
 	if len(r.Params) > 0 {
-		info += "   " + printable.Line(Values(r.Params).String())
+		all := printable.Line(Values(r.Params).String())
+		if textWidth(info)+3+textWidth(all) <= 2*v.w {
+			info += "   " + all
+		} else {
+			info += "   values at the end"
+			values = wrap(all, v.w-2)
+		}
 	}
 	head = append(head[:len(head)-1], wrap(info, v.w)...)
 	head = append(head, "")
@@ -495,8 +503,20 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 	body = append(body, "")
 	body = append(body, v.stepRows(w, now)...)
 
+	// A command is one line, however long, so that it can be copied. A line
+	// taller than the screen can't be drawn: say where to get it instead.
+	room := v.h - len(head) - 3 // the most the bottom lines take
+	if !v.failing.IsZero() {
+		room -= 4
+	}
 	command := func(label, cmd string) {
-		body = append(body, "", label, "", "  "+cmd)
+		if v.height("  "+cmd) > max(1, room) {
+			body = append(body, "", label, "", "  It is too long for this screen. Print it with:", "")
+			cmd = v.base + " runs show " + shellQuote(short(r.ID))
+		} else {
+			body = append(body, "", label, "")
+		}
+		body = append(body, "  "+cmd)
 	}
 	switch {
 	case w.now.state == nowWaiting:
@@ -510,6 +530,12 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 		}
 	case w.resume != "" && w.now.state != nowRunning:
 		command("To continue it:", w.resume)
+	}
+	if values != nil {
+		body = append(body, "", "Values:", "")
+		for _, l := range values {
+			body = append(body, "  "+l)
+		}
 	}
 	return body, head
 }
