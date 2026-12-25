@@ -291,21 +291,16 @@ func halfDone(events []engine.Event, err error) bool {
 }
 
 // runChanged says whether a run that failed may have changed something: its
-// failed step may be half done, a step was applied, or the audit log has a
-// change that --revert would count, such as a Manual step a person confirmed.
-// When the log can't be read it says yes: one note too many is the safe side.
-func runChanged(ctx context.Context, audit store.Audit, runID string, events []engine.Event, err error) bool {
-	if halfDone(events, err) || slices.ContainsFunc(events, func(e engine.Event) bool { return e.Event == "step" && e.Result == engine.Applied && !e.DryRun }) {
-		return true
+// failed step may be half done, a step was applied, or a person confirmed a
+// step done by hand. It goes by the run's own events, so it reads nothing from
+// a store that may have stopped answering.
+func runChanged(steps []engine.Step, events []engine.Event, err error) bool {
+	byPerson := func(name string) bool {
+		return slices.ContainsFunc(steps, func(s engine.Step) bool { return s.Name() == name && kindOf(s) == byHand })
 	}
-	if runID == "" {
-		return false // it never started
-	}
-	changes, cerr := engine.ChangesOf(ctx, audit, runID)
-	if cerr != nil {
-		return !errors.Is(cerr, engine.ErrRunNotFound)
-	}
-	return len(changes.Changed) > 0
+	return halfDone(events, err) || slices.ContainsFunc(events, func(e engine.Event) bool {
+		return e.Event == "step" && !e.DryRun && (e.Result == engine.Applied || e.Result == engine.Confirmed && byPerson(e.Step))
+	})
 }
 
 // thingBusy is the refusal because another run holds t.

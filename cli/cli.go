@@ -966,8 +966,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			}
 			locks, ctx = l, lockedCtx
 			defer func() {
-				after := context.WithoutCancel(cmd.Context()) // the run's own may be over
-				changed := err != nil && !undone && runChanged(after, dir.Audit(), forwardID, planEvents, err)
+				// The run's own context may be over, and the store may have
+				// stopped answering: the read gets a limit of its own.
+				after, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 3*time.Second)
+				defer cancel()
+				changed := err != nil && !undone && runChanged(steps, planEvents, err)
 				o := outcome{ok: err == nil, changed: changed, runID: stateRunID(after, dir)}
 				locks.end(cmd.Context(), st, o, env.Prompt)
 			}()

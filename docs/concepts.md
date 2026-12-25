@@ -107,11 +107,11 @@ keeps older builds out.
 The lock lasts as long as the run's process. A run that changed something and did not end ok,
 because it failed, was stopped, killed or parked, keeps nothing locked, but the next run that
 touches the same thing says so: `note: postgres cluster failover (by ...) touched database and did
-not finish`. `--undo-on-failure` takes the note away only when it undid every change and the failed
-step changed nothing itself, as when its check failed: not when its apply or the check after it
-failed or it was retried. After a `--resume`, a note an earlier attempt left stays. A note goes when
-a run of that action, target and values ends ok, an ok `--revert` included, or when the run it names
-is abandoned, cleaned away or replaced.
+not finish`. `--undo-on-failure` takes the note away only when it undid every change, the failed
+step changed nothing itself (its check failed, not its apply or the check after it) and no step of
+the run was retried. After a `--resume`, a note an earlier attempt left stays. A note goes when a run
+of that action, target and values ends ok, an ok `--revert` included, or when the run it names is
+abandoned, cleaned away or replaced.
 
 A lock keeps out the other runs of the tool, not the world. A step is checked and then applied,
 and between the two, as between a dry run or `check` and the run, a person in a console, another
