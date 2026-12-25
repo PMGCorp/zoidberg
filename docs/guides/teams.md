@@ -364,7 +364,8 @@ By default each machine keeps its own state, locks and history (`--state-dir`). 
 the same tool from several machines can keep them in one S3 bucket instead (AWS S3, or a
 server that speaks its API, such as MinIO or Cloudflare R2). Then, across machines:
 
-- the lock is shared: two people can't run the same action against the same target at once;
+- the lock is shared: two people can't run the same action against the same target at once, nor
+  two actions that [lock the same thing](../concepts.md#locking-what-an-action-changes);
 - `runs`, `runs show`, `runs report` and the change records show everyone's runs, and a run
   that someone started can be continued with `--resume` by someone else, recorded as theirs;
 - an approved plan is applied once whichever machine applies it, and `--revert` sees a later run
@@ -506,7 +507,19 @@ holder, if it wasn't dead, is cut off at once: its next write is refused and its
 above. A directory that nobody has locked says so and writes nothing. A local state directory
 has no lock to break and says that.
 
+A run holds what its action [locks](../concepts.md#locking-what-an-action-changes) with leases of
+their own. `--unlock` breaks those too, each only when it is recorded as held by a run of this
+action, target and values, and says `; unlocked database on prod too`. A thing that another action
+holds is left alone, with who holds it and the `--unlock` command that would break it. So a person
+refused for a lock of a run that is gone gives the command of **that** run, which the refusal
+prints, not of their own.
+
 ### History, cleaning and cost
+
+Each thing a run locks costs about eight requests, and one renewal every 30 seconds while the run
+lasts; a run that is refused costs a few. A tool that locks nothing makes no more requests than
+before. A thing keeps no history, so `runs` never lists one, and each leaves a small object of
+state behind in the bucket, as each action does.
 
 `runs` reads the newest day's objects first and stops when it has enough, so it stays quick on a
 long history, which `--limit 0` of course reads in full. `runs clean` works as it does locally,
