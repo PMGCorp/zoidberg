@@ -20,7 +20,7 @@ only word on how they ended.
 | 1 | `ExitFailed` | `failed` | A step failed or was refused, or the run couldn't keep its state. `--resume` continues it. `docs --check` also exits 1 when the file is out of date, `lint` when it found something, and `rehearse` when an action broke. |
 | 2 | `ExitUsage` | `usage` | A wrong command line: an unknown flag or command, a missing parameter, `--resume` with nothing to resume or with steps that changed. |
 | 3 | `ExitNeedsPerson` | `needs-person` | A manual step or gate needed a person, and the run couldn't ask. |
-| 4 | `ExitLocked` | `locked` | Another run of the same action is in progress. |
+| 4 | `ExitLocked` | `locked` | Another run of the same action is in progress, or a run holds something this one [locks](../concepts.md#locking-what-an-action-changes). |
 | 5 | `ExitWouldChange` | `would-change` | A dry run with `--exit-code`, or `check`, found a step that would change something. A gate or manual step that would ask doesn't count. `policy diff` uses it too, when the targets file's guard differs from the shared policy. |
 | 6 | `ExitCouldntCheck` | `could-not-check` | `check` couldn't check an action (a check failed, or a run of it is in progress), or checked none; `lint` could build the steps of none; `rehearse` ran none of its actions (all were skipped). |
 | 7 | `ExitOutsideWindow` | `outside-window` | The target's maintenance window is closed, and `--outside-window` wasn't given. |

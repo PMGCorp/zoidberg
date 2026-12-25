@@ -75,6 +75,46 @@ A run saves its progress after every step, in a state directory (`--state-dir`, 
 `--resume` by another build says so. A second run of the same action on the same target while one is in
 progress fails at once with a clear message, instead of interleaving with the first.
 
+### Locking what an action changes
+
+That lock is per action and values, so a `failover` and an `upgrade` of one database could still
+run at once. An action can therefore say what it changes, in `Touches`, as `user create` of the
+[PostgreSQL example](../examples/postgres) does for the two roles it changes:
+
+```go
+					Touches: []cli.Touch{{What: "role", Param: "name"}, {What: "role", Param: "role"}},
+```
+
+While one run holds a thing, any other run that touches it, of any action and any values, stops
+before its first step with exit code 4, saying what is held, by which action, who started it and
+when. This works for a run, `--resume`, `--revert`, `apply` and each target of a fleet, and what
+the actions in `Uses` touch is held too. A dry run takes no lock.
+
+- `{What: "database"}` is the database of the target; each target has its own.
+- `{What: "role", Param: "name"}` is one role on the target, the one `--name` names. The parameter
+  must be `Required` or have a `Default`, and values are compared without case.
+- `{What: "dns-zone", AllTargets: true}` is one thing whatever the target. A fleet of two or more
+  targets then needs `--concurrency 1`.
+
+A name is lower-case letters, digits and hyphens, and two actions of a tool that use one name mean
+one thing, so write it the same way in both: a misspelled name is another thing, and nothing can
+tell. `<tool> docs` lists what each action locks. The thing is told apart by its name, value and
+target name only. Two target names for one server are two things, runs without `--target` share
+theirs whatever their parameters say, and only runs that use the same state store, and tools built
+with a release that has these locks, see each other; a target's [`min_build`](guides/teams.md#keeping-builds-up-to-date)
+keeps older builds out.
+
+The lock lasts as long as the run's process. A run that changed something and did not end ok,
+because it failed, was stopped, killed or parked, keeps nothing locked, but the next run that
+touches the same thing says so: `note: postgres cluster failover (by ...) touched database and
+did not finish`. The note goes when a run of that action, target and values ends ok, or when the
+run it names is abandoned, cleaned away or replaced.
+
+A lock keeps out the other runs of the tool, not the world. A step is checked and then applied,
+and between the two, as between a dry run or `check` and the run, a person in a console, another
+tool or a run with another state store can change the thing. Where that matters, make the apply
+itself refuse to do harm: a conditional write, `IF NOT EXISTS`, a `WHERE` clause or an ETag.
+
 ## History and audit
 
 Every run appends to an audit log: who started it, why (`--reason`), each step's result and how

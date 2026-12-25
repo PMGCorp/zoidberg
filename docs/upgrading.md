@@ -17,6 +17,16 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+**New:** an action can say what it changes, with `cli.Action.Touches`, such as `[]cli.Touch{{What: "database"}}`, and only one run holds that thing at a time, whichever action or values, in a local store and in S3: see [Locking what an action changes](concepts.md#locking-what-an-action-changes). A tool that declares nothing behaves as before. When you add it to a tool, know that:
+
+- an older build of your tool takes no such lock and is not kept out. Set the targets' `min_build` to the first version of your tool that has the declarations;
+- a run started before still resumes, and takes the locks when it does;
+- its exit code 4, and `<tool> docs`, now say what is locked.
+
+`engine.ScopeUses` is new beside `ScopeProcess`: every use a step is inside, with the values it was given.
+
 ## v0.28.3
 
 **Fixed:** with a history shared in S3, a run waiting for a confirmation could miss a `runs confirm` or `runs decline` from a machine whose clock was behind, since v0.15.0: if that clock was behind by more than the time since the run had started, the run did not see the answer, waited out its time and gave up.
