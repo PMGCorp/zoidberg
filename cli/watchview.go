@@ -1,0 +1,677 @@
+package cli
+
+// The screen of runs watch: what the keys do and what is drawn. Nothing here
+// reads the store or the terminal.
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/width"
+
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/printable"
+)
+
+// watched is a run with what the screen shows of it, worked out when it was read.
+type watched struct {
+	r      *runInfo
+	now    runNow
+	steps  []engine.Step // nil when this tool can't tell which ran
+	resume string        // the command that continues it, or ""
+}
+
+// parseKeys reads the keys in b. A sequence that isn't complete is left in
+// rest, unless final says that no more bytes are coming for it: then a lone
+// Esc is the Esc key.
+func parseKeys(b []byte, final bool) (keys []string, rest []byte) {
+	for len(b) > 0 {
+		c := b[0]
+		switch {
+		case c == 0x1b:
+			if len(b) == 1 {
+				if !final {
+					return keys, b
+				}
+				return append(keys, "esc"), nil
+			}
+			if b[1] != '[' && b[1] != 'O' {
+				keys, b = append(keys, "esc"), b[1:]
+				continue
+			}
+			// The sequence ends at its first byte from @ to ~.
+			end := slices.IndexFunc(b[2:], func(c byte) bool { return c >= 0x40 && c <= 0x7e })
+			if end < 0 {
+				if !final {
+					return keys, b
+				}
+				return keys, nil // cut short: nothing
+			}
+			if k := sequenceKeys[string(b[2:3+end])]; k != "" {
+				keys = append(keys, k)
+			}
+			b = b[3+end:]
+			continue
+		case c < 0x20 || c == 0x7f:
+			if k := controlKeys[c]; k != "" {
+				keys = append(keys, k)
+			}
+			b = b[1:]
+			continue
+		}
+		if !utf8.FullRune(b) && !final {
+			return keys, b
+		}
+		r, size := utf8.DecodeRune(b)
+		if r != utf8.RuneError {
+			keys = append(keys, string(r))
+		}
+		b = b[size:]
+	}
+	return keys, nil
+}
+
+var (
+	sequenceKeys = map[string]string{
+		"A": "up", "B": "down", "H": "home", "F": "end",
+		"1~": "home", "4~": "end", "5~": "pgup", "6~": "pgdn", "7~": "home", "8~": "end",
+	}
+	controlKeys = map[byte]string{
+		0x03: "ctrl-c", 0x04: "ctrl-d", 0x15: "ctrl-u", 0x1a: "ctrl-z",
+		'\r': "enter", '\n': "enter", 0x08: "backspace", 0x7f: "backspace",
+	}
+)
+
+// view is what the screen shows, and where the person is on it.
+type view struct {
+	base string // the command and the flags every printed command begins with
+	tool string
+	w, h int
+
+	runs   []watched
+	listed time.Time // when the list was read, or zero before it was
+	sel    string    // the selected run's ID
+	at     int       // its row, for when it leaves the list
+	top    int       // the first run shown
+	open   *watched  // the opened run, or nil for the list
+	scroll int       // the first line shown of it
+	help   bool
+
+	typing        bool // the text to find is being typed
+	query, note   string
+	read          time.Time // when the opened run was read
+	every         time.Duration
+	failing       time.Time // since when the store hasn't answered, or zero
+	failure       string
+	retry         time.Duration
+	warning       string
+	filtered      bool
+	pendingG      bool
+	listTop, rows int // of the last drawing: what a page is
+}
+
+// What a key asks of the program.
+const (
+	doNothing = iota
+	doQuit
+	doRead // read again now
+	doSuspend
+)
+
+// setRuns puts what was read on the screen. The selection stays on its run,
+// and on its row when the run is gone.
+func (v *view) setRuns(runs []watched, at time.Time) {
+	v.runs, v.listed = runs, at
+	i := v.index(v.sel)
+	if i < 0 {
+		i = min(v.at, len(runs)-1)
+	}
+	v.selectRow(i)
+	if v.open != nil {
+		if i := v.index(v.open.r.ID); i >= 0 {
+			v.open = new(runs[i])
+		}
+	}
+}
+
+// setRun replaces one run with a newer reading of it.
+func (v *view) setRun(w watched, at time.Time) {
+	if i := v.index(w.r.ID); i >= 0 {
+		v.runs[i] = w
+	}
+	if v.open != nil && v.open.r.ID == w.r.ID {
+		v.open = &w
+	}
+	v.read = at
+}
+
+func (v *view) index(id string) int {
+	return slices.IndexFunc(v.runs, func(w watched) bool { return w.r.ID == id })
+}
+
+func (v *view) selectRow(i int) {
+	if len(v.runs) == 0 {
+		v.sel, v.at = "", 0
+		return
+	}
+	v.at = max(0, min(i, len(v.runs)-1))
+	v.sel = v.runs[v.at].r.ID
+}
+
+func (v *view) key(k string) int {
+	g := v.pendingG
+	v.pendingG = false
+	if k == "ctrl-c" {
+		return doQuit
+	}
+	if k == "ctrl-z" {
+		return doSuspend
+	}
+	if v.typing {
+		switch k {
+		case "enter":
+			v.typing = false
+			v.find(1, true)
+		case "esc":
+			v.typing, v.query = false, ""
+		case "backspace":
+			if _, size := utf8.DecodeLastRuneInString(v.query); size > 0 {
+				v.query = v.query[:len(v.query)-size]
+			}
+		default:
+			if utf8.RuneCountInString(k) == 1 {
+				v.query += k
+			}
+		}
+		return doNothing
+	}
+	v.note = ""
+	if v.help {
+		// Any key leaves the help.
+		v.help = false
+		if k == "q" {
+			return doQuit
+		}
+		return doNothing
+	}
+	page := max(1, v.rows/2)
+	switch k {
+	case "q":
+		return doQuit
+	case "r":
+		return doRead
+	case "?":
+		v.help = true
+	case "/":
+		v.typing, v.query = true, ""
+	case "n":
+		v.find(1, false)
+	case "N":
+		v.find(-1, false)
+	case "j", "down":
+		v.move(1)
+	case "k", "up":
+		v.move(-1)
+	case "ctrl-d", "pgdn":
+		v.move(page)
+	case "ctrl-u", "pgup":
+		v.move(-page)
+	case "home":
+		v.move(-1 << 30)
+	case "G", "end":
+		v.move(1 << 30)
+	case "g":
+		if g {
+			v.move(-1 << 30)
+		} else {
+			v.pendingG = true
+		}
+	case "l", "enter":
+		if v.open == nil && len(v.runs) > 0 {
+			v.open, v.scroll = new(v.runs[v.at]), 0
+		}
+	case "h", "esc":
+		v.open = nil
+	}
+	return doNothing
+}
+
+// move moves the selection in the list, and scrolls an opened run.
+func (v *view) move(by int) {
+	if v.open == nil {
+		v.selectRow(v.at + by)
+		return
+	}
+	v.scroll = max(0, v.scroll+by) // lines holds it to the last line
+}
+
+// find goes to the next run, or line of the opened run, that has the text,
+// in the direction by. here lets the place the person is at count.
+func (v *view) find(by int, here bool) {
+	if v.query == "" {
+		return
+	}
+	var texts []string
+	at := v.at
+	if v.open == nil {
+		for _, w := range v.runs {
+			texts = append(texts, strings.Join([]string{w.r.Action, w.r.Target, v.what(w, v.listed), short(w.r.ID)}, " "))
+		}
+	} else {
+		texts, _ = v.runLines(v.read)
+		at = v.scroll
+	}
+	start := 0
+	if !here {
+		start = 1
+	}
+	want := strings.ToLower(v.query)
+	for i := start; i <= len(texts); i++ {
+		j := ((at+by*i)%max(1, len(texts)) + len(texts)) % max(1, len(texts))
+		if j < len(texts) && strings.Contains(strings.ToLower(texts[j]), want) {
+			if v.open == nil {
+				v.selectRow(j)
+			} else {
+				v.scroll = j
+			}
+			return
+		}
+	}
+	v.note = "not found: " + v.query
+}
+
+// The screen's lines, each at most one row of the terminal except a command,
+// which is never cut.
+func (v *view) lines(now time.Time) []string {
+	if v.help {
+		return v.clipped(helpLines[:min(len(helpLines), v.h)])
+	}
+	var head, body, foot []string
+	if v.open != nil {
+		body, head = v.runLines(now)
+	} else {
+		head = v.head(printable.Line(v.tool)+" runs", v.listed, v.every)
+	}
+	if !v.failing.IsZero() {
+		head = append(head, "  THE STORE HAS NOT ANSWERED SINCE "+v.failing.Format(time.TimeOnly)+". What follows may be out of date.")
+		head = append(head, "  "+printable.Line(v.failure), "  Trying again in "+shortSpan(v.retry)+".", "")
+	}
+	foot = v.foot()
+	room := max(1, v.h-len(head)-len(foot))
+	if v.open == nil {
+		body = v.listLines(now, room)
+	} else {
+		v.rows = room
+		// No further than shows the last line at the bottom.
+		last := len(body)
+		for used := 0; last > 0 && used+v.height(body[last-1]) <= room; last-- {
+			used += v.height(body[last-1])
+		}
+		v.scroll = max(0, min(v.scroll, last))
+		body = body[v.scroll:]
+	}
+	var out []string
+	used := 0
+	for _, l := range append(v.clipped(head), body...) {
+		if used+v.height(l) > v.h-len(foot) {
+			break
+		}
+		out, used = append(out, l), used+v.height(l)
+	}
+	for ; used < v.h-len(foot); used++ {
+		out = append(out, "")
+	}
+	return append(out, v.clipped(foot)...)
+}
+
+var helpLines = []string{
+	"Keys",
+	"",
+	"  j, down          down          k, up           up",
+	"  gg, Home         first         G, End          last",
+	"  Ctrl-D, PageDown half a page down",
+	"  Ctrl-U, PageUp   half a page up",
+	"  l, Enter         open          h, Esc          back",
+	"  /                find in what is listed",
+	"  n                next found    N               previous",
+	"  r                read again    q, Ctrl-C       quit",
+	"  ?                these keys",
+	"",
+	"Nothing is changed from here. Any key goes back.",
+}
+
+func (v *view) head(title string, read time.Time, every time.Duration) []string {
+	right := ""
+	if !read.IsZero() {
+		right = "as of " + read.Format(time.TimeOnly)
+		if every > 0 {
+			right += ", every " + shortSpan(every)
+		}
+	}
+	gap := v.w - textWidth(title) - textWidth(right)
+	if gap < 2 {
+		return []string{title, right, ""}
+	}
+	return []string{title + strings.Repeat(" ", gap) + right, ""}
+}
+
+func (v *view) foot() []string {
+	var lines []string
+	if v.warning != "" {
+		lines = append(lines, "  "+printable.Line(v.warning))
+	}
+	switch {
+	case v.typing:
+		return append(lines, "/"+v.query+"_")
+	case v.note != "":
+		lines = append(lines, "  "+v.note)
+	}
+	if v.open != nil {
+		return append(lines, "  j/k scroll  h/Esc back  / find  r read  ? keys  q quit")
+	}
+	return append(lines, "  j/k choose  l/Enter open  / find  r read  ? keys  q quit")
+}
+
+// what is the column that says what is happening.
+func (v *view) what(w watched, now time.Time) string {
+	text := w.now.text(now)
+	switch {
+	case text == "":
+		text = w.r.resultText() + w.r.recoveryText() + w.r.revertText()
+	case w.now.state == nowRunning && w.now.num > 0:
+		text = fmt.Sprintf("running: %s (step %d of %d), %s", w.now.step, w.now.num, w.now.of, timeText(max(now.Sub(w.now.since), 0).Seconds()))
+	case w.now.state == nowWaiting:
+		text = "waiting for " + dash(w.now.who)
+	}
+	if !v.failing.IsZero() && w.now.state != "" {
+		text = "was " + text
+	}
+	return printable.Line(text)
+}
+
+func (v *view) listLines(now time.Time, room int) []string {
+	if v.listed.IsZero() {
+		return []string{"  Reading the history..."}
+	}
+	if len(v.runs) == 0 {
+		if v.filtered {
+			return []string{"  No runs match.", "", "  They appear here when someone starts one that does."}
+		}
+		return []string{"  No runs yet.", "", "  They appear here when someone starts an action."}
+	}
+	prefix := commonPrefix(v.runs)
+	action := func(r *runInfo) string {
+		return printable.Line(strings.TrimPrefix(r.Action, prefix))
+	}
+	aw, tw := len("ACTION"), len("TARGET")
+	for _, w := range v.runs {
+		aw = max(aw, textWidth(action(w.r)))
+		tw = max(tw, textWidth(printable.Line(dash(w.r.Target))))
+	}
+	// The started column is 7 wide, the run's ID 8, and two spaces are
+	// between columns, after the selection's two. The rest says what is happening.
+	whatWidth := v.w - 2 - 7 - 2 - aw - 2 - tw - 2 - 2 - 8
+	narrow := v.w < 70 || whatWidth < 22
+	var tail []string
+	if prefix != "" {
+		tail = []string{"", "  Actions are under " + `"` + printable.Line(strings.TrimSpace(prefix)) + `"` + "."}
+	}
+	per := 1
+	var lines []string
+	if narrow {
+		per = 2
+	} else {
+		lines = append(lines, "  "+pad("STARTED", 7)+"  "+pad("ACTION", aw)+"  "+pad("TARGET", tw)+"  "+pad("WHAT IS HAPPENING", whatWidth)+"  RUN")
+	}
+	shown := max(1, (room-len(lines)-len(tail))/per)
+	v.rows = shown
+	v.top = max(min(v.top, v.at), v.at-shown+1)
+	v.top = max(0, min(v.top, len(v.runs)-shown))
+	for i := v.top; i < min(v.top+shown, len(v.runs)); i++ {
+		w := v.runs[i]
+		mark := "  "
+		if i == v.at {
+			mark = "> "
+		}
+		started := w.r.Started.Local().Format("15:04")
+		if w.r.Started.Local().Format(time.DateOnly) != now.Local().Format(time.DateOnly) {
+			started = w.r.Started.Local().Format("Jan 02")
+		}
+		id := printable.Line(short(w.r.ID))
+		if narrow {
+			first := mark + started + " " + action(w.r) + " " + printable.Line(dash(w.r.Target))
+			lines = append(lines, fit(pad(first, v.w-10), v.w-10)+"  "+id, fit("        "+v.what(w, now), v.w))
+			continue
+		}
+		lines = append(lines, mark+pad(started, 7)+"  "+pad(action(w.r), aw)+"  "+pad(printable.Line(dash(w.r.Target)), tw)+"  "+pad(fit(v.what(w, now), whatWidth), whatWidth)+"  "+id)
+	}
+	return v.clipped(append(lines, tail...))
+}
+
+// runLines is the opened run: its lines, and the head above them.
+func (v *view) runLines(now time.Time) (body, head []string) {
+	w := *v.open
+	r := w.r
+	title := printable.Line(r.Action)
+	if r.Target != "" {
+		title += " on " + printable.Line(r.Target)
+	}
+	every := v.every
+	if r.Result == "ok" {
+		every = 0 // it isn't read again
+	}
+	head = v.head(title, v.read, every)
+	info := "run " + printable.Line(short(r.ID)) + "   started " + r.Started.Local().Format(time.TimeOnly)
+	if r.User != "" {
+		info += " by " + printable.Line(r.User)
+	}
+	if len(r.Params) > 0 {
+		info += "   " + printable.Line(Values(r.Params).String())
+	}
+	head = append(head[:len(head)-1], wrap(info, v.w)...)
+	head = append(head, "")
+
+	var headline string
+	switch text := w.now.text(now); {
+	case text != "":
+		headline = text
+		if state, rest, ok := strings.Cut(text, " "); ok {
+			headline = strings.ToUpper(strings.TrimRight(state, ":,")) + " " + rest
+		}
+	default:
+		result, rest, _ := strings.Cut(r.resultText()+r.recoveryText()+r.revertText(), " ")
+		headline = strings.TrimSpace(strings.ToUpper(result) + " " + rest)
+		if r.Result != "ok" && r.Error != "" {
+			headline += ": " + r.Error
+		}
+	}
+	for _, l := range wrap(printable.Line(headline), v.w-2) {
+		body = append(body, "  "+l)
+	}
+	body = append(body, "")
+	body = append(body, v.stepRows(w, now)...)
+
+	command := func(label, cmd string) {
+		body = append(body, "", label, "", "  "+cmd)
+	}
+	switch {
+	case w.now.state == nowWaiting:
+		answer := func(verb string) string {
+			return v.base + " runs " + verb + " " + shellQuote(short(r.ID)) + " " + shellQuote(w.now.step)
+		}
+		command("They type, in their own terminal:", answer("confirm"))
+		command("To say no instead:", answer("decline")+` --reason "why"`)
+		if w.now.over && w.resume != "" {
+			command("After their answer, continue it with:", w.resume)
+		}
+	case w.resume != "" && w.now.state != nowRunning:
+		command("To continue it:", w.resume)
+	}
+	return body, head
+}
+
+func (v *view) stepRows(w watched, now time.Time) []string {
+	last := map[string]auditLine{}
+	var order []string
+	for _, l := range w.r.Lines {
+		if !stepLine(l) {
+			continue
+		}
+		if _, ok := last[l.Step]; !ok {
+			order = append(order, l.Step)
+		}
+		last[l.Step] = l
+	}
+	names := order
+	if w.steps != nil {
+		names = nil
+		for _, s := range w.steps {
+			names = append(names, s.Name())
+		}
+	} else if w.now.step != "" && !slices.Contains(names, w.now.step) {
+		names = append(names, w.now.step)
+	}
+	times := stepTimes(w.r.Lines).Steps
+	sw := len("STEP")
+	for _, n := range names {
+		sw = max(sw, textWidth(printable.Line(n)))
+	}
+	sw = min(sw, max(8, v.w-2-2-8-2-8-2-14))
+	row := func(mark, step, at, took, result string) string {
+		return fit(mark+pad(fit(step, sw), sw)+"  "+pad(at, 8)+"  "+pad(took, 8)+"  "+result, v.w)
+	}
+	rows := []string{row("  ", "STEP", "AT", "TOOK", "RESULT")}
+	for _, name := range names {
+		l, ran := last[name]
+		mark, at, took, result := "  ", "", "", "not started"
+		if ran {
+			at, result = l.Time.Local().Format(time.TimeOnly), l.Result
+			if t := times[name]; engine.FinalResult(engine.Result(l.Result)) {
+				took = timeText(t.Last.Seconds())
+			}
+			if l.ConfirmedBy != "" {
+				result += " (" + l.ConfirmedBy + ")"
+			}
+			if l.Result == string(engine.Failed) {
+				mark = "> "
+			}
+		}
+		if name == w.now.step {
+			mark, at = "> ", w.now.since.Local().Format(time.TimeOnly)
+			took = timeText(max(now.Sub(w.now.since), 0).Seconds())
+			switch w.now.state {
+			case nowRunning:
+				result = "running"
+			case nowWaiting:
+				result = "waiting"
+			default:
+				at, took, result = "", "", "unfinished"
+			}
+		}
+		rows = append(rows, row(mark, printable.Line(name), at, took, printable.Line(result)))
+	}
+	return rows
+}
+
+// height is the rows of the terminal a line takes.
+func (v *view) height(l string) int {
+	return max(1, (textWidth(l)+v.w-1)/max(1, v.w))
+}
+
+// clipped cuts each line to the terminal's width, but not a command.
+func (v *view) clipped(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = fit(l, v.w)
+	}
+	return out
+}
+
+// commonPrefix is the words that begin every run's action, with the space
+// after them, and never the whole of one.
+func commonPrefix(runs []watched) string {
+	words := strings.Fields(runs[0].r.Action)
+	n := len(words) - 1
+	for _, w := range runs[1:] {
+		f := strings.Fields(w.r.Action)
+		n = min(n, len(f)-1)
+		for i := range max(0, n) {
+			if f[i] != words[i] {
+				n = i
+				break
+			}
+		}
+	}
+	if n <= 0 {
+		return ""
+	}
+	return strings.Join(words[:n], " ") + " "
+}
+
+// runeWidth is the columns a terminal gives r.
+func runeWidth(r rune) int {
+	if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+		return 0
+	}
+	switch width.LookupRune(r).Kind() {
+	case width.EastAsianWide, width.EastAsianFullwidth:
+		return 2
+	}
+	return 1
+}
+
+func textWidth(s string) int {
+	n := 0
+	for _, r := range s {
+		n += runeWidth(r)
+	}
+	return n
+}
+
+// fitting is how many bytes of s fit in n columns.
+func fitting(s string, n int) int {
+	used := 0
+	for i, r := range s {
+		if used += runeWidth(r); used > n {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// fit is s cut to n columns, with ... where it was cut.
+func fit(s string, n int) string {
+	if textWidth(s) <= n {
+		return s
+	}
+	return s[:fitting(s, n-3)] + "..."[:max(0, min(3, n))]
+}
+
+func pad(s string, n int) string { return s + strings.Repeat(" ", max(0, n-textWidth(s))) }
+
+// wrap breaks s into lines of at most n columns, at spaces where it can.
+func wrap(s string, n int) []string {
+	n = max(n, 10)
+	var lines []string
+	for textWidth(s) > n {
+		at := fitting(s, n)
+		if space := strings.LastIndexByte(s[:at], ' '); space > 0 {
+			at = space
+		}
+		lines = append(lines, s[:at])
+		s = strings.TrimLeft(s[at:], " ")
+	}
+	return append(lines, s)
+}
+
+// shortSpan is a whole number of seconds or minutes, as 10s or 2m.
+func shortSpan(d time.Duration) string {
+	if d >= time.Minute && d%time.Minute == 0 {
+		return fmt.Sprintf("%dm", d/time.Minute)
+	}
+	return fmt.Sprintf("%ds", int(d.Round(time.Second).Seconds()))
+}

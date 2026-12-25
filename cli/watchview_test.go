@@ -1,0 +1,242 @@
+package cli
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/PMGCorp/zoidberg/engine"
+)
+
+var watchNow = time.Date(2026, 3, 2, 14, 32, 10, 0, time.Local)
+
+func watchRun(id, target, result string, now runNow) watched {
+	return watched{now: now, r: &runInfo{
+		ID: id + "00000000", Action: "site release deploy", Target: target, Result: result,
+		Started: watchNow.Add(-2 * time.Minute), User: "you", Params: map[string]string{"version": "1.4.0"},
+	}}
+}
+
+func watchRuns() []watched {
+	return []watched{
+		watchRun("aaaa", "prod-eu", "unfinished", runNow{state: nowRunning, step: "upload", num: 3, of: 6, since: watchNow.Add(-100 * time.Second)}),
+		watchRun("bbbb", "prod-us", "unfinished", runNow{state: nowWaiting, step: "go-live", who: "a member of approvers", since: watchNow.Add(-19 * time.Minute)}),
+		watchRun("cccc", "staging", "ok", runNow{}),
+	}
+}
+
+func listView(w, h int) *view {
+	v := &view{tool: "guide", base: "guide", w: w, h: h, every: time.Minute}
+	v.setRuns(watchRuns(), watchNow)
+	return v
+}
+
+// drawn is the frame, checked to fit the terminal.
+func drawn(t *testing.T, v *view) string {
+	t.Helper()
+	lines := v.lines(watchNow)
+	if len(lines) > v.h {
+		t.Errorf("%d lines on %d rows:\n%s", len(lines), v.h, strings.Join(lines, "\n"))
+	}
+	for _, l := range lines {
+		if textWidth(l) > v.w || strings.ContainsAny(l, "\x1b\r\n\t") {
+			t.Errorf("a line of %d columns on %d, or with control characters: %q", textWidth(l), v.w, l)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func has(t *testing.T, frame string, texts ...string) {
+	t.Helper()
+	for _, text := range texts {
+		if !strings.Contains(frame, text) {
+			t.Errorf("no %q in:\n%s", text, frame)
+		}
+	}
+}
+
+func TestWatchListFrames(t *testing.T) {
+	has(t, drawn(t, listView(80, 24)),
+		"guide runs", "as of 14:32:10, every 1m", "STARTED", "ACTION", "TARGET", "WHAT IS HAPPENING", "RUN",
+		"> 14:30", "running: upload (step 3 of 6), 1m40s", "waiting for a member of approvers", "aaaa0000",
+		`Actions are under "site release".`, "j/k choose")
+	has(t, drawn(t, listView(60, 24)), "> 14:30 deploy prod-eu", "\n        running: upload (step 3 of 6), 1m40s")
+
+	v := listView(80, 24)
+	v.failing, v.failure, v.retry = watchNow, "s3://acme-ops-state:\nrequest\x1b[2J timed out", 2*time.Minute
+	v.warning = "a line\x1b[31m was skipped"
+	has(t, drawn(t, v), "THE STORE HAS NOT ANSWERED SINCE 14:32:10", "Trying again in 2m.", "was running: upload", "was waiting for")
+
+	v = listView(60, 24)
+	v.runs[0].r.Target = strings.Repeat("本番環境", 20)
+	drawn(t, v)
+	v.w = 100
+	drawn(t, v)
+
+	v = listView(80, 24)
+	v.setRuns(nil, watchNow)
+	has(t, drawn(t, v), "No runs yet.")
+	v.filtered = true
+	has(t, drawn(t, v), "No runs match.")
+}
+
+func TestWatchHelpAndFootFit(t *testing.T) {
+	for _, h := range []int{6, 24} {
+		v := listView(60, h)
+		v.key("?")
+		drawn(t, v)
+	}
+	v := listView(60, 24)
+	for _, open := range []bool{false, true} {
+		if open {
+			v.key("l")
+		}
+		for _, l := range v.foot() {
+			if textWidth(l) > 60 {
+				t.Errorf("foot of %d columns: %q", textWidth(l), l)
+			}
+		}
+	}
+	// A narrower terminal cuts the bottom lines too.
+	v.w, v.warning = 30, strings.Repeat("unreadable ", 10)
+	drawn(t, v)
+}
+
+func TestWatchRunFrames(t *testing.T) {
+	v := listView(80, 24)
+	v.runs[1].steps = []engine.Step{&fakeStep{name: "build"}, &engine.Manual{StepName: "go-live"}, &fakeStep{name: "announce"}}
+	v.runs[1].r.Lines = []auditLine{{Time: watchNow, Step: "build", Result: "applied"}}
+	v.base = "guide --state-dir /srv/a-state-directory-with-a-long-name-that-goes-on"
+	v.key("j")
+	v.key("l")
+	v.read = watchNow
+	// Commands are never cut: the terminal wraps them.
+	confirm := "  " + v.base + " runs confirm bbbb0000 go-live"
+	v.w, v.h = 50, 40
+	if lines := v.lines(watchNow); !slices.Contains(lines, confirm) || !slices.Contains(lines, "  "+v.base+` runs decline bbbb0000 go-live --reason "why"`) {
+		t.Errorf("no whole command in:\n%s", strings.Join(lines, "\n"))
+	}
+	v.w, v.h = 80, 24
+	v.base = "guide"
+	has(t, drawn(t, v), "site release deploy on prod-us", "run bbbb0000", "by you", "version=1.4.0",
+		"WAITING for a member of approvers to confirm go-live", "> go-live", "waiting", "announce", "not started", "j/k scroll")
+
+	// A short terminal scrolls, and stops with the last line at the bottom.
+	v.h = 10
+	v.key("G")
+	has(t, drawn(t, v), "guide runs decline bbbb0000 go-live")
+	v.key("k")
+	drawn(t, v)
+	v.key("g")
+	v.key("g")
+	has(t, drawn(t, v), "WAITING")
+}
+
+func TestWatchListKeys(t *testing.T) {
+	v := listView(80, 24)
+	v.key("j")
+	// A new run pushes the selected one down, and the selection stays on it.
+	v.setRuns(append([]watched{watchRun("dddd", "prod-eu", "ok", runNow{})}, watchRuns()...), watchNow)
+	if v.sel != "bbbb00000000" || v.at != 2 {
+		t.Errorf("selected %s at %d", v.sel, v.at)
+	}
+	// It stays on its row when the run is gone.
+	v.setRuns(watchRuns()[2:], watchNow)
+	if v.sel != "cccc00000000" || v.at != 0 {
+		t.Errorf("selected %s at %d", v.sel, v.at)
+	}
+
+	v = listView(80, 24)
+	press := func(keys ...string) {
+		for _, k := range keys {
+			v.key(k)
+		}
+	}
+	at := func(want int) {
+		t.Helper()
+		if v.at != want {
+			t.Errorf("at row %d, want %d", v.at, want)
+		}
+	}
+	press("G")
+	at(2)
+	press("g", "g")
+	at(0)
+	press("end")
+	at(2)
+	press("home")
+	at(0)
+	press("g", "j", "g") // two g's with a key between are not gg
+	at(1)
+	press("/", "s", "t", "a", "g", "enter")
+	at(2)
+	press("/", "p", "r", "o", "d", "enter")
+	at(0)
+	press("n")
+	at(1)
+	press("N")
+	at(0)
+	press("/", "q", "j", "backspace")
+	if v.query != "q" || !v.typing {
+		t.Errorf("typed %q", v.query)
+	}
+	press("esc")
+	if v.typing || v.query != "" {
+		t.Error("Esc didn't cancel")
+	}
+	v.h = 8
+	v.lines(watchNow) // sets what a page is: half of two runs
+	press("ctrl-d")
+	at(1)
+	press("ctrl-u")
+	at(0)
+}
+
+func TestWatchRunBeforeTheList(t *testing.T) {
+	v := &view{tool: "guide", w: 80, h: 24, open: new(watchRuns()[2]), read: watchNow}
+	has(t, drawn(t, v), "as of 14:32:10")
+	v.key("h")
+	if frame := drawn(t, v); !strings.Contains(frame, "Reading the history...") || strings.Contains(frame, "as of") {
+		t.Errorf("the list before it is read:\n%s", frame)
+	}
+}
+
+func TestWatchParseKeys(t *testing.T) {
+	keys, rest := parseKeys([]byte("j\x1b[A\x1bOB\x1b[5~\x1b[99zé\r\x1b"), false)
+	if want := []string{"j", "up", "down", "pgup", "é", "enter"}; !slices.Equal(keys, want) || string(rest) != "\x1b" {
+		t.Errorf("keys %q, rest %q", keys, rest)
+	}
+	for in, want := range map[string]string{"\x1b": "esc", "\x1bj": "esc j", "\x1b[": "", "\x03\x1a\x04\x15\x7f\x01": "ctrl-c ctrl-z ctrl-d ctrl-u backspace"} {
+		keys, rest := parseKeys([]byte(in), true)
+		if got := strings.Join(keys, " "); got != want || len(rest) > 0 {
+			t.Errorf("%q: keys %q, rest %q", in, got, rest)
+		}
+	}
+	// Half an arrow key, or half a letter, waits for the rest.
+	for _, in := range []string{"\x1b[", "\x1b[5", "\xc3"} {
+		if keys, rest := parseKeys([]byte(in), false); len(keys) > 0 || string(rest) != in {
+			t.Errorf("%q: keys %q, rest %q", in, keys, rest)
+		}
+	}
+}
+
+func TestWatchNextRead(t *testing.T) {
+	s := time.Second
+	for _, tt := range []struct {
+		every, took, last time.Duration
+		failed            bool
+		want              time.Duration
+	}{
+		{10 * s, s / 10, 0, false, 10 * s},
+		{10 * s, 3 * s, 0, false, 30 * s},
+		{10 * s, s, 10 * s, true, 20 * s},
+		{10 * s, s, 4 * time.Minute, true, watchSlowest},
+		{time.Minute, s, time.Minute, true, 2 * time.Minute},
+		{10 * s, s, 4 * time.Minute, false, 10 * s},
+	} {
+		if got := nextRead(tt.every, tt.took, tt.last, tt.failed); got != tt.want {
+			t.Errorf("nextRead(%s, %s, %s, %v) = %s, want %s", tt.every, tt.took, tt.last, tt.failed, got, tt.want)
+		}
+	}
+}
