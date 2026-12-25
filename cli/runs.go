@@ -22,6 +22,7 @@ import (
 	"encoding/json/v2"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/internal/printable"
@@ -312,7 +313,9 @@ func auditLogs(ctx context.Context, st store.Store, q runQuery, warn io.Writer) 
 	if needLast {
 		for range runtime.GOMAXPROCS(0) {
 			wg.Go(func() {
+				defer restoringOnPanic(ctx)()
 				for l := range read {
+					watchHook("log")
 					l.last = lastTime(ctx, st.Dir(l.key).Audit())
 				}
 			})
@@ -755,34 +758,56 @@ func (r *runInfo) resultText() string {
 	return dash(r.Result)
 }
 
+// runsFilter is the flags that choose the runs of runs and runs watch.
+type runsFilter struct {
+	action, target, result, fleet, change string
+	limit                                 int
+}
+
+func (r *runsFilter) register(f *pflag.FlagSet) {
+	f.StringVar(&r.action, "action", "", `only runs of this action, such as "site release deploy", or of all actions under "site release"`)
+	f.StringVar(&r.target, "target", "", "only runs against this target")
+	f.StringVar(&r.result, "result", "", "only runs with this result: ok, failed, parked or unfinished")
+	f.StringVar(&r.fleet, "fleet", "", "only the runs of this fleet run (--targets), by ID or the start of one; reads every log unless --action, --target or --limit narrow it")
+	f.StringVar(&r.change, "change", "", "only the runs made under this change ticket, exactly as it was given: a run counts if any of its invocations (a resume has its own) was made under it; reads every log unless --action, --target or --limit narrow it")
+	f.IntVar(&r.limit, "limit", 20, "show at most this many runs; 0 shows all")
+}
+
+func (r *runsFilter) query(cmd *cobra.Command) (runQuery, error) {
+	q := runQuery{action: r.action, target: r.target, limit: r.limit}
+	if cmd.Flags().Changed("fleet") && strings.TrimSpace(r.fleet) == "" {
+		return q, withCode(ExitUsage, errors.New("--fleet needs the ID of a fleet run, from the summary of a --targets run"))
+	}
+	if cmd.Flags().Changed("change") && strings.TrimSpace(r.change) == "" {
+		return q, withCode(ExitUsage, errors.New("--change needs the ID of a change ticket, such as CHG-1234"))
+	}
+	q.keep = runFilter(r.result, r.fleet, strings.TrimSpace(r.change))
+	return q, nil
+}
+
 func runsCmd(g *globals) *cobra.Command {
-	var action, target, result, output, fleet, change string
-	var limit int
+	var filter runsFilter
+	var output string
 	cmd := &cobra.Command{
 		Use:   "runs",
 		Short: "List recent runs, newest first",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			q := runQuery{action: action, target: target, limit: limit}
-			if cmd.Flags().Changed("fleet") && strings.TrimSpace(fleet) == "" {
-				return withCode(ExitUsage, errors.New("--fleet needs the ID of a fleet run, from the summary of a --targets run"))
+			q, err := filter.query(cmd)
+			if err != nil {
+				return err
 			}
-			if cmd.Flags().Changed("change") && strings.TrimSpace(change) == "" {
-				return withCode(ExitUsage, errors.New("--change needs the ID of a change ticket, such as CHG-1234"))
-			}
-			change = strings.TrimSpace(change)
-			q.keep = runFilter(result, fleet, change)
 			shown, err := loadRuns(cmd.Context(), g, output, q, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
-			if fleet != "" {
+			if filter.fleet != "" {
 				ids := map[string]bool{}
 				for _, r := range shown {
 					ids[r.Fleet] = true
 				}
 				if len(ids) > 1 {
-					fmt.Fprintf(cmd.ErrOrStderr(), "warning: %q is the start of %d fleets' IDs: give more of it\n", fleet, len(ids))
+					fmt.Fprintf(cmd.ErrOrStderr(), "warning: %q is the start of %d fleets' IDs: give more of it\n", filter.fleet, len(ids))
 				}
 			}
 			out := cmd.OutOrStdout()
@@ -811,14 +836,9 @@ func runsCmd(g *globals) *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&action, "action", "", `only runs of this action, such as "site release deploy", or of all actions under "site release"`)
-	f.StringVar(&target, "target", "", "only runs against this target")
-	f.StringVar(&result, "result", "", "only runs with this result: ok, failed, parked or unfinished")
-	f.StringVar(&fleet, "fleet", "", "only the runs of this fleet run (--targets), by ID or the start of one; reads every log unless --action, --target or --limit narrow it")
-	f.StringVar(&change, "change", "", "only the runs made under this change ticket, exactly as it was given: a run counts if any of its invocations (a resume has its own) was made under it; reads every log unless --action, --target or --limit narrow it")
-	f.IntVar(&limit, "limit", 20, "show at most this many runs; 0 shows all")
+	filter.register(f)
 	f.StringVar(&output, "output", "text", "text, or json for one JSON object per run")
-	cmd.AddCommand(runShowCmd(g), runsReportCmd(g), runsCleanCmd(g), runsExportCmd(g), runsConfirmCmd(g), runsDeclineCmd(g), runsDueCmd(g), runsResumeDueCmd(g))
+	cmd.AddCommand(runShowCmd(g), runsReportCmd(g), runsCleanCmd(g), runsExportCmd(g), runsConfirmCmd(g), runsDeclineCmd(g), runsDueCmd(g), runsResumeDueCmd(g), runsWatchCmd(g))
 	return cmd
 }
 
