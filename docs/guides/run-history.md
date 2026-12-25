@@ -96,7 +96,8 @@ commands for what it waits on or to continue it. The commands are written whole,
 `--state-dir` and `--config` you gave, so you can copy them. On a short terminal they can be below
 the last row: scroll down. A command longer than the screen is scrolled through like the rest;
 make the window bigger to copy it. Long values come at the end. Nothing is confirmed, declined or
-resumed from the screen. It takes the filters of `runs`: `--action`, `--target`, `--result`,
+resumed from the screen. Where answers are kept under their writers' names, a run killed while
+waiting says that an answer, if one was given, isn't shown: resume it to go on. It takes the filters of `runs`: `--action`, `--target`, `--result`,
 `--fleet`, `--change` and `--limit`.
 
 | Keys | What they do |
@@ -127,12 +128,14 @@ action on one target (and, for some actions, one set of values):
 
 | One refresh of | 10 logs | 200 logs |
 |---|---|---|
-| an opened run | 6 requests | 7 requests |
-| the list | 123 requests, as `runs` | 2,423 requests, as `runs` |
+| an opened run | 6 requests | 6 requests |
+| the list | 123 requests, as `runs` | 1,333 requests, as `runs` |
 
-A run that wrote no end costs one request more, to ask whether it still holds its lock. More runs in
-a log cost more. A list left open on 200 logs makes about 145,000 requests an hour: open the run
-you wait for, or narrow the list with `--action` or `--target`.
+The list's numbers are for runs a minute apart; when the newest record of every log has the same
+time, it has to read them all, 2,423 requests on 200 logs. A run that wrote no end costs one request
+more, to ask whether it still holds its lock, and when nothing holds it, its log is read once more.
+More runs in a log cost more. A list left open on 200 logs makes about 80,000 requests an hour:
+open the run you wait for, or narrow the list with `--action` or `--target`.
 
 ## A step you fixed by hand
 
