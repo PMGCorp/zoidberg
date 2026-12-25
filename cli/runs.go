@@ -924,7 +924,20 @@ func runShowCmd(g *globals) *cobra.Command {
 			if len(r.RevertedBy) > 0 {
 				fmt.Fprintf(w, "undone by\t%s\n", printable.Line("run "+strings.Join(r.RevertedBy, ", run ")))
 			}
+			steps := g.stepsOf(r)
+			lock := lockUnknown
+			if r.Result == "unfinished" {
+				st, err := g.openStore(cmd.Context())
+				if err != nil {
+					return withCode(ExitUsage, err)
+				}
+				lock = lockOf(cmd.Context(), st, r)
+			}
+			n := r.now(lock, steps)
 			fmt.Fprintf(w, "result\t%s\n", printable.Line(r.resultText()))
+			if text := n.text(time.Now()); text != "" {
+				fmt.Fprintf(w, "now\t%s\n", printable.Line(text))
+			}
 			w.Flush()
 			fmt.Fprintln(out, "steps:")
 			for _, l := range r.Lines {
@@ -1015,6 +1028,12 @@ func runShowCmd(g *globals) *cobra.Command {
 					}
 					fmt.Fprintln(out, printable.Line(line))
 				}
+			}
+			if n.state == nowRunning && n.step != "" {
+				fmt.Fprintf(out, "            %-11s %s\n", "running", printable.Line(n.step))
+			}
+			for _, step := range r.notStarted(n, steps) {
+				fmt.Fprintf(out, "            %-11s %s\n", "not started", printable.Line(step))
 			}
 			if r.Resumable {
 				if step := r.stoppedAtFailure(); step != "" {

@@ -30,6 +30,7 @@ steps:
   19:39:21  confirmed   go-live (--yes, you)
   19:39:21  failed      announce: a manual step needs a person to confirm it, but this run can't ask (input is not a terminal, or --non-interactive)
   19:39:21  ended       failed
+            not started make-current
 continue it with: guide site release deploy --notice=5 --version=1.4.0 --resume
 ```
 
@@ -42,11 +43,15 @@ continue it with: guide site release deploy --notice=5 --version=1.4.0 --resume
   invocations did, and the REASON column starts with `[CHG-1234]` for a run that has one.
 - **`runs show RUN`** takes an ID, or enough of its start to name one run. It shows each
   invocation's start (who started it, and why), every step's result with its error and who
-  answered, and how each invocation ended. When the run's state still holds it, it ends with
+  answered, and how each invocation ended. A run that isn't over has a `now` line: `running`
+  and the step it is at, `stopped` when it wrote no end and nothing holds its lock, `waiting`
+  for the person who may confirm, or `unfinished` when that can't be told. The steps a run
+  didn't reach are listed as `not started`, when the tool's action still has the steps that
+  ran. When the run's state still holds it, it ends with
   the command that continues it: the run's values as flags, except those its target sets,
   and the `--state-dir` and `--config` that `runs` was given.
 - **A run is `unfinished`** when its last invocation started and wrote no end: it is still
-  running, or it was killed. A log written by an old version of zoidberg, before audit logs had start and end lines, lists with
+  running, or it was killed (`runs show` says which). A log written by an old version of zoidberg, before audit logs had start and end lines, lists with
   the user blank, and with no result unless a step failed.
 - **`runs show RUN --output markdown`** (or `md`) writes the run as a Markdown change record
   for a ticket, a wiki or a postmortem. It has the action and target, who started the run and
