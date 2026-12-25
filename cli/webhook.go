@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"encoding/json/v2"
-
 	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/httpexec"
 	"github.com/PMGCorp/zoidberg/internal/printable"
@@ -26,9 +24,10 @@ import (
 var webhookTimeout = 5 * time.Second
 
 // runMessage is what a target's webhook gets when a run starts and when it
-// ends. It holds no secrets: values are the action's parameters, with a
-// target's secrets as their references, and the error of a failed run is
-// left out, since it can quote what a step printed.
+// ends, as it is or, with webhook_format, as webhookBody writes it for a chat.
+// It holds no secrets: values are the action's parameters, with a target's
+// secrets as their references, and the error of a failed run is left out,
+// since it can quote what a step printed.
 type runMessage struct {
 	V     int    `json:"v"`
 	Event string `json:"event"` // start, awaiting or end
@@ -89,17 +88,18 @@ func (m runMessage) forPeople() runMessage {
 // webhook posts a run's start and end to a target's webhook. Nothing it
 // does fails the run: a problem is a warning.
 type webhook struct {
-	ref  string
-	warn io.Writer
-	msg  runMessage
-	url  string // resolved at the start; empty when it couldn't be
+	ref    string
+	format string // the target's webhook_format
+	warn   io.Writer
+	msg    runMessage
+	url    string // resolved at the start; empty when it couldn't be
 }
 
 func newWebhook(tool, action string, tgt *target, values Values, reason, change, reverts string, resume, outsideWindow, standard bool, warn io.Writer) *webhook {
 	if tgt == nil || tgt.Webhook == "" {
 		return nil
 	}
-	return &webhook{ref: tgt.Webhook, warn: warn, msg: runMessage{
+	return &webhook{ref: tgt.Webhook, format: tgt.WebhookFormat, warn: warn, msg: runMessage{
 		V: 1, Tool: tool, Action: action, Target: tgt.name, Values: values,
 		Reason: reason, Change: change, Standard: standard, Reverts: reverts, User: engine.Operator(), Resume: resume, OutsideWindow: outsideWindow,
 	}}
@@ -203,7 +203,7 @@ func (w *webhook) send(ctx context.Context, event, what string) {
 	if w.msg.Reason != "" {
 		w.msg.Text += ": " + w.msg.Reason
 	}
-	body, err := json.Marshal(w.msg.forPeople(), json.Deterministic(true))
+	body, err := webhookBody(w.format, w.msg)
 	if err != nil {
 		w.warnf("%v", err)
 		return

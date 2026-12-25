@@ -121,7 +121,8 @@ it on the start line of each run and each resume, and so do the JSON start event
   Whether the ticket is approved is not checked: the webhook only tells, and can't stop a run.
 - **`"webhook"`** is a [reference](secrets.md#secrets) to a URL that gets a JSON message when a run
   against the target starts, when it waits for a person, and when it ends. The URL is a secret, since whoever has a chat
-  service's webhook URL can post to it, so it must be a reference.
+  service's webhook URL can post to it, so it must be a reference. The message is the tool's own
+  JSON, shown below; for a Slack or Teams channel, add [`webhook_format`](#messages-in-slack-and-teams).
 
 With that target:
 
@@ -191,6 +192,93 @@ The webhook got these two messages (a run that waits for another person to confi
   warning on stderr that says why, never with the URL, and the run goes on. Ctrl-C or SIGTERM
   while the start message is being sent stops it, and the run, at once, and no end message
   is sent. A run that doesn't start sends none: a dry run, one that finds another run in progress (exit code 4), a new run that finds a parked one (it is refused, exit code 4), or a `--resume` that is refused or comes before the run is due (exit code 12).
-- It is one generic message, not an integration with a chat service: Slack's and Teams'
-  webhooks each want a format of their own, so point the webhook at something that reshapes
-  it, such as a small relay or a workflow that reads JSON.
+
+### Messages in Slack and Teams
+
+With `"webhook_format": "slack"` or `"teams"` beside `"webhook"`, the URL is a channel's own webhook
+in that service, and each message is one the channel shows, with no relay in between:
+
+```json
+{
+  "targets": {
+    "prod": {"webhook": "env:GUIDE_RUN_WEBHOOK", "webhook_format": "slack", "settings": {"notice": "30"}}
+  }
+}
+```
+
+The format is never guessed from the URL, and it needs a `webhook`. Left out, the message is the
+JSON above.
+
+**Not yet tried on the real services.** The messages follow Slack's and Microsoft's documentation and
+are tested against a local receiver only. Send a harmless run to a channel where a ping would bother
+nobody before you rely on it.
+
+**Get the URL in Slack** ([Slack's guide](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks)):
+
+1. [Create an app](https://api.slack.com/apps?new_app=1) for your workspace. A workspace on the free
+   plan takes [up to 10 apps](https://slack.com/help/articles/115002422943), and yours may ask an
+   admin to approve one.
+2. In the app's settings open **Incoming Webhooks** and turn **Activate Incoming Webhooks** on.
+3. **Add New Webhook to Workspace**, pick the channel, **Authorize**.
+4. Copy the URL under **Webhook URLs for Your Workspace** into the secret your reference names.
+
+A webhook made in Slack's Workflow Builder expects a different body and doesn't work here.
+
+**Get the URL in Teams** ([Microsoft's guide](https://support.microsoft.com/en-US/teams/apps-service/create-incoming-webhooks-with-workflows-for-microsoft-teams)):
+
+1. Open the **Workflows** app in Teams and pick the template **Send webhook alerts to a channel**. The
+   two others limit who may send, and the tool sends no sign-in.
+2. Choose the team and the channel, then **Save**.
+3. Copy the webhook URL from the workflow's page into the secret your reference names.
+
+Microsoft's pages don't say whether free or personal Teams has the Workflows app; plan for a work or
+school account, where an admin can also turn the app off. The workflow belongs to whoever made it, so
+[give it a co-owner](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook).
+The Office 365 connectors that used to be Teams' incoming webhooks are retired and aren't supported.
+
+A message says the tool, action and target, what happened and at which step, and then, where there is
+one, who may confirm and the command they type, who ran it, the reason, the change ticket and the
+values. This is what an `awaiting` message sends to Slack:
+
+```json
+{"text":"guide: site release deploy on prod: waiting for a person","blocks":[{"type":"rich_text","elements":[
+  {"type":"rich_text_section","elements":[
+    {"type":"text","text":"guide: site release deploy on prod","style":{"bold":true}},
+    {"type":"text","text":"\nWaiting for a person at go-live","style":{"bold":true}},
+    {"type":"text","text":"\nuser release-lead may confirm. They type:"}]},
+  {"type":"rich_text_preformatted","elements":[
+    {"type":"text","text":"guide runs confirm cbdb2ee6-7aec-4cc6-ac9a-cd61dcbe7ff1 go-live"}]},
+  {"type":"rich_text_section","elements":[
+    {"type":"text","text":"By: you"},
+    {"type":"text","text":"\nReason: CHG-1234 release 1.4.0"},
+    {"type":"text","text":"\nValues: notice=30 version=1.4.0"}]}]}]}
+```
+
+And to Teams:
+
+```json
+{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","content":{
+  "type":"AdaptiveCard","$schema":"http://adaptivecards.io/schemas/adaptive-card.json","version":"1.2","body":[
+  {"type":"RichTextBlock","inlines":[{"type":"TextRun","text":"guide: site release deploy on prod","weight":"Bolder"}]},
+  {"type":"RichTextBlock","inlines":[{"type":"TextRun","text":"Waiting for a person at go-live","weight":"Bolder"}]},
+  {"type":"RichTextBlock","inlines":[{"type":"TextRun","text":"user release-lead may confirm. They type:"}]},
+  {"type":"RichTextBlock","inlines":[{"type":"TextRun","text":"guide runs confirm cbdb2ee6-7aec-4cc6-ac9a-cd61dcbe7ff1 go-live","fontType":"Monospace"}]},
+  {"type":"RichTextBlock","inlines":[{"type":"TextRun","text":"By: you"}]},
+  {"type":"RichTextBlock","inlines":[{"type":"TextRun","text":"Reason: CHG-1234 release 1.4.0"}]},
+  {"type":"RichTextBlock","inlines":[{"type":"TextRun","text":"Values: notice=30 version=1.4.0"}]}]}}]}
+```
+
+- **What a person or a script wrote can't act in the channel.** A reason, a value, a step name or a
+  user goes only into an element that the service shows as it is, so `<!channel>`, `<at>` or
+  `[a label](https://example.com)` arrives as those characters. A bare address may still become a link
+  to itself. Invisible characters and newlines are written as escapes, such as `\u202e` and `\n`.
+- **Slack's notification** is the one line it reads markup in, and it holds only the tool, the action,
+  the target and a fixed word or the result. A tool or action named with `*`, `_`, `~` or a backtick
+  may show formatted there.
+- **Long content is cut** and ends in `… (cut)`, so a message is never too big to send. A command
+  too long to show (over 2000 bytes) is left out instead, since a part of one must not be pasted: the
+  run's own output has it.
+- **A success is a message received,** not necessarily posted: check the workflow's run history if one
+  doesn't show up in Teams. Slack takes about one message a second for a channel and Teams four
+  requests a second, so a large [fleet](fleets-and-inventories.md) may lose messages, each with a
+  warning; none is sent again.

@@ -290,6 +290,7 @@ var guardFields = []struct {
 	{"change_pattern", func(t *target) any { return t.ChangePattern }},
 	{"min_build", func(t *target) any { return t.MinBuild }},
 	{"webhook", func(t *target) any { return t.Webhook }},
+	{"webhook_format", func(t *target) any { return t.WebhookFormat }},
 	{"windows", func(t *target) any { return t.Windows }},
 	{"require_plan", func(t *target) any { return t.RequirePlan }},
 	{"standard", func(t *target) any { return t.Standard }},
