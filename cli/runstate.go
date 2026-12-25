@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -33,6 +34,9 @@ type runNow struct {
 	who   string // who may answer a waiting step
 	asks  bool   // the step may be asking in its own terminal
 	over  bool   // waiting, and the run that asked has ended
+	// unseen is over with an answer that would not be in the run's log: it is
+	// kept under its writer's name, and only the run reads it there.
+	unseen bool
 }
 
 // lockState is what a probe of a run's lock found.
@@ -57,6 +61,24 @@ func lockOf(ctx context.Context, st store.Store, r *runInfo) lockState {
 		return lockHeld
 	}
 	return lockUnknown
+}
+
+// probe is lockOf for a run that was read before its lock was asked. A run can
+// end between the two, so when the lock is free its log is read once more, and
+// the run returned is that newer reading: it stopped only if it still has no end.
+func probe(ctx context.Context, st store.Store, r *runInfo) (*runInfo, lockState) {
+	lock := lockOf(ctx, st, r)
+	if lock != lockFree {
+		return r, lock
+	}
+	runs, err := readAudit(ctx, st, auditLog{key: r.log, action: r.path},
+		runQuery{limit: 1, lines: true, keep: func(x *runInfo) bool { return x.ID == r.ID }},
+		stateRunID(ctx, st.Dir(r.log)), io.Discard) // the first read said what it skipped
+	if err != nil || len(runs) != 1 {
+		return r, lockUnknown
+	}
+	runs[0].RevertedBy = r.RevertedBy
+	return runs[0], lock
 }
 
 // stepLine reports whether l is the run's own record of one of its steps, and
@@ -88,14 +110,19 @@ func (r *runInfo) now(lock lockState, steps []engine.Step) runNow {
 		}
 	}
 
-	// A step handed to another person waits until a line of the run's says more,
-	// whether the run is still there or gave up waiting.
+	// A step handed to another person waits until they answer, or a line of the
+	// run's says more, whether the run is still there or gave up waiting.
+	answered := false
 	own := slices.DeleteFunc(slices.Clone(r.Lines), func(l auditLine) bool { return !stepLine(l) })
 	if len(own) > 0 {
 		last := own[len(own)-1]
-		if last.Result == string(engine.Awaiting) && r.FailedStep != last.Step {
+		if last.Result == string(engine.Awaiting) {
+			answered = awaitingStep(r.Lines, last.Step, func(auditLine) bool { return true }) == nil
+		}
+		if last.Result == string(engine.Awaiting) && !answered && r.FailedStep != last.Step {
 			n.state, n.who, n.since = nowWaiting, last.Who, last.Time
 			number(last.Step)
+			n.unseen = n.over && last.Ask != ""
 			return n
 		}
 	}
@@ -128,7 +155,7 @@ func (r *runInfo) now(lock lockState, steps []engine.Step) runNow {
 		number(steps[i].Name())
 		switch steps[i].(type) {
 		case *engine.Manual, *engine.Gate:
-			n.asks = n.state != nowStopped
+			n.asks = n.state != nowStopped && !answered
 		}
 	}
 	return n
@@ -146,6 +173,9 @@ func (n runNow) text(at time.Time) string {
 	}
 	switch n.state {
 	case nowWaiting:
+		if n.unseen {
+			return fmt.Sprintf("ended while waiting for %s to confirm %s; their answer, if given, isn't shown here: resume it to go on", dash(n.who), n.step)
+		}
 		text := fmt.Sprintf("waiting for %s to confirm %s, %s", dash(n.who), n.step, took)
 		if n.over {
 			text += " (the run has ended: resume it after their answer)"

@@ -901,6 +901,15 @@ func runShowCmd(g *globals) *cobra.Command {
 				writeRecord(out, r, resume)
 				return nil
 			}
+			lock := lockUnknown
+			if r.Result == "unfinished" {
+				st, err := g.openStore(cmd.Context())
+				if err != nil {
+					return withCode(ExitUsage, err)
+				}
+				r, lock = probe(cmd.Context(), st, r) // before anything of r is printed
+			}
+			steps := g.stepsOf(r)
 			w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 			// Everything shown comes from the audit log, whose values and
 			// errors can hold escape sequences.
@@ -943,15 +952,6 @@ func runShowCmd(g *globals) *cobra.Command {
 			}
 			if len(r.RevertedBy) > 0 {
 				fmt.Fprintf(w, "undone by\t%s\n", printable.Line("run "+strings.Join(r.RevertedBy, ", run ")))
-			}
-			steps := g.stepsOf(r)
-			lock := lockUnknown
-			if r.Result == "unfinished" {
-				st, err := g.openStore(cmd.Context())
-				if err != nil {
-					return withCode(ExitUsage, err)
-				}
-				lock = lockOf(cmd.Context(), st, r)
 			}
 			n := r.now(lock, steps)
 			fmt.Fprintf(w, "result\t%s\n", printable.Line(r.resultText()))

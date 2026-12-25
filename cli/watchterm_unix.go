@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/signal"
 	"strings"
@@ -32,6 +33,9 @@ func (s *screen) enter() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	was, err := term.MakeRaw(int(s.in.Fd()))
+	for errors.Is(err, syscall.EINTR) { // what fg after bg gives
+		was, err = term.MakeRaw(int(s.in.Fd()))
+	}
 	if err != nil {
 		return err
 	}
@@ -214,6 +218,8 @@ func watchScreen(ctx context.Context, in, out *os.File, v *view, rd *runReader, 
 		case got := <-answers:
 			busy = false
 			switch {
+			case errors.Is(got.err, errGone):
+				v.failing, v.failure, v.gone = time.Time{}, "", true
 			case got.err != nil:
 				if v.failing.IsZero() {
 					v.failing = got.at
@@ -221,14 +227,15 @@ func watchScreen(ctx context.Context, in, out *os.File, v *view, rd *runReader, 
 				v.failure = got.err.Error()
 			default:
 				v.failing, v.failure = time.Time{}, ""
-				v.warning = got.warning
+				v.warning, v.gone = got.warning, false
 				if got.isList {
 					v.setRuns(got.list, got.at)
 				} else {
 					v.setRun(*got.one, got.at)
 				}
 			}
-			last = nextRead(v.every, got.took, last, got.err != nil)
+			failed := got.err != nil && !errors.Is(got.err, errGone)
+			last = nextRead(v.every, got.took, last, failed)
 			v.retry = last
 			switch {
 			case again || got.isList != (v.open == nil):

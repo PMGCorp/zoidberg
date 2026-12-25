@@ -301,9 +301,115 @@ func TestWatchNextRead(t *testing.T) {
 		{10 * s, s, 4 * time.Minute, true, watchSlowest},
 		{time.Minute, s, time.Minute, true, 2 * time.Minute},
 		{10 * s, s, 4 * time.Minute, false, 10 * s},
+		// After a failure, never longer than the longest wait, however long it took.
+		{10 * s, 2 * time.Minute, 0, true, watchSlowest},
+		{10 * s, 40 * s, 0, true, watchSlowest},
 	} {
 		if got := nextRead(tt.every, tt.took, tt.last, tt.failed); got != tt.want {
 			t.Errorf("nextRead(%s, %s, %s, %v) = %s, want %s", tt.every, tt.took, tt.last, tt.failed, got, tt.want)
 		}
+	}
+}
+
+// Nothing from the history, or typed, reaches the terminal as a control character.
+func TestWatchFramesAreClean(t *testing.T) {
+	const bad = "x\x1b[2J\u009b\u202e"
+	v := listView(100, 30)
+	w := &v.runs[1]
+	w.r.Action, w.r.Target, w.r.User = "site "+bad, bad, bad
+	w.r.Params = map[string]string{bad: bad}
+	w.now.step, w.now.who = bad, bad
+	w.r.Lines = []auditLine{{Time: watchNow, Step: bad, Result: bad, ConfirmedBy: bad}}
+	v.filtered, v.warning = true, bad
+	check := func() {
+		t.Helper()
+		if frame := drawn(t, v); strings.ContainsAny(frame, "\x1b\u009b\u202e") {
+			t.Errorf("a control character in:\n%q", frame)
+		}
+	}
+	check()
+	v.key("j")
+	v.key("l")
+	check()
+	w = v.open
+	w.now = runNow{}
+	w.r.Result, w.r.Error = "failed", bad
+	check()
+	v.failing, v.failure = watchNow, bad
+	check()
+	v.key("/")
+	v.key("\u009b")
+	v.key("\u202e")
+	check()
+	v.key("enter")
+	check()
+}
+
+func TestWatchOpenedRunKeys(t *testing.T) {
+	v := listView(80, 8)
+	v.listed = watchNow.Add(-5 * time.Minute)
+	v.read = watchNow // another run was read since the list was
+	v.key("j")
+	v.key("l")
+	has(t, drawn(t, v), "as of 14:27:10")
+
+	// n goes through what is found and round to the first again, also with
+	// finds on the last screen: the run's id is above it and twice on it.
+	for _, k := range []string{"/", "b", "b", "b", "b", "enter"} {
+		v.key(k)
+	}
+	seen := []int{v.scroll}
+	for range 10 {
+		drawn(t, v)
+		v.key("n")
+		drawn(t, v)
+		seen = append(seen, v.scroll)
+	}
+	if !slices.Contains(seen[1:], seen[0]) || len(slices.Compact(slices.Clone(seen))) < 2 {
+		t.Errorf("n doesn't go round: %v", seen)
+	}
+
+	v.h = 40 // the run fits the screen
+	drawn(t, v)
+	for _, tt := range []struct{ text, want string }{{"wait", "found on this screen: wait"}, {"zebra", "not found: zebra"}} {
+		v.key("/")
+		for _, r := range tt.text {
+			v.key(string(r))
+		}
+		v.key("enter")
+		has(t, drawn(t, v), tt.want)
+	}
+}
+
+// A run that ended waiting for an answer this screen can't see is not said to be
+// without one.
+func TestWatchOpenedRunUnseenAnswer(t *testing.T) {
+	v := listView(100, 40)
+	v.runs[1].now.over, v.runs[1].now.unseen = true, true
+	v.runs[1].resume = "guide site release deploy --resume"
+	has(t, drawn(t, v), "ended while waiting for")
+	v.key("j")
+	v.key("l")
+	frame := drawn(t, v)
+	has(t, frame, "ENDED while waiting for", "their answer, if given,", "If they haven't answered, they type", "runs confirm bbbb0000", "To go on:", "--resume")
+	if strings.Contains(frame, "After their answer") {
+		t.Errorf("says there is no answer:\n%s", frame)
+	}
+}
+
+// Nothing to continue while the run is going; and a run that is gone says so,
+// with what was last read of it.
+func TestWatchOpenedRunSaysWhatIsTrue(t *testing.T) {
+	v := listView(80, 30)
+	v.runs[0].resume = "guide site release deploy --resume"
+	v.key("l")
+	if frame := drawn(t, v); strings.Contains(frame, "--resume") {
+		t.Errorf("a running run can be continued:\n%s", frame)
+	}
+	v.gone = true
+	frame := drawn(t, v)
+	has(t, frame, "no longer in the history", "upload")
+	if strings.Contains(frame, "STORE") {
+		t.Errorf("says the store didn't answer:\n%s", frame)
 	}
 }

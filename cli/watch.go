@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
@@ -147,10 +148,10 @@ func (rd *runReader) read(ctx context.Context, of *runInfo) reading {
 			runQuery{limit: 1, lines: true, keep: func(r *runInfo) bool { return r.ID == of.ID }},
 			stateRunID(ctx, rd.st.Dir(of.log)), &rd.warn)
 		switch {
+		case errors.Is(err, fs.ErrNotExist) || err == nil && len(runs) == 0:
+			out.err = errGone
 		case err != nil:
 			out.err = err
-		case len(runs) == 0:
-			out.err = errors.New("the run is no longer in the history")
 		default:
 			out.one = new(rd.watched(ctx, runs[0]))
 		}
@@ -165,6 +166,7 @@ func (rd *runReader) read(ctx context.Context, of *runInfo) reading {
 
 // watched adds to r what the screen says of it.
 func (rd *runReader) watched(ctx context.Context, r *runInfo) watched {
+	r, lock := probe(ctx, rd.st, r)
 	w := watched{r: r}
 	if r.Result == "ok" && r.process() == "" {
 		return w
@@ -176,7 +178,7 @@ func (rd *runReader) watched(ctx context.Context, r *runInfo) watched {
 		rd.steps[key] = steps
 	}
 	w.steps = steps
-	w.now = r.now(lockOf(ctx, rd.st, r), steps)
+	w.now = r.now(lock, steps)
 	if r.Resumable {
 		command, ok := rd.commands[r.ID]
 		if !ok {
@@ -188,12 +190,15 @@ func (rd *runReader) watched(ctx context.Context, r *runInfo) watched {
 	return w
 }
 
+// errGone is what reading an opened run gives when the history no longer has it.
+var errGone = errors.New("the run is no longer in the history")
+
 // nextRead is how long after a read the next one is: every, longer when reading
 // takes long, and after errors twice as long as the last wait, up to a limit.
 func nextRead(every, took, last time.Duration, failed bool) time.Duration {
 	wait := max(every, 10*took)
 	if failed {
-		wait = max(wait, min(2*last, watchSlowest))
+		wait = min(max(wait, 2*last), watchSlowest)
 	}
 	return wait
 }
