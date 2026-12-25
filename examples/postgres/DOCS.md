@@ -38,7 +38,7 @@ Every action checks each step before changing anything, and takes these flags:
 | 1 | A step failed or was refused, or the run couldn't keep its state. `--resume` continues the run. |
 | 2 | A wrong command line, or a `--resume` that can't continue. |
 | 3 | A step needed a person, and the run couldn't ask. |
-| 4 | Another run of the same action holds the lock. |
+| 4 | Another run of the same action holds the lock, or a run holds something this one locks. |
 | 5 | A dry run with `--exit-code`, or `check`, found a step that would change something. |
 | 6 | `check` couldn't check an action (a check failed, or a run of it is in progress), or checked none. |
 | 7 | The target's maintenance window is closed, and `--outside-window` wasn't given. |
@@ -99,6 +99,8 @@ pgops postgres role create --name app --dry-run
 pgops postgres role create --name app --target prod
 ```
 
+Locks the role that `--name` names: while it runs, no other run that locks one of these starts.
+
 Steps, as built for the command above:
 
 1. `create-role`: the role users are granted, which holds the privileges
@@ -145,6 +147,8 @@ Examples:
 # Create the login ada, with the password in PGOPS_PASSWORD, as a member of app
 pgops postgres user create --name ada --role app
 ```
+
+Locks the role that `--name` names, the role that `--role` names: while it runs, no other run that locks one of these starts.
 
 Steps, as built for the command above:
 
@@ -198,6 +202,8 @@ pgops postgres extension enable --name <name>
 |---|---|---|---|---|
 | `--name` | string | yes |  | extension name, such as pgcrypto |
 | `--dsn` | string | no |  | a secret reference to the connection string, such as keychain:pgops/prod; usually from the target (default: PGOPS_DSN) |
+
+Locks the database: while it runs, no other run that locks one of these starts.
 
 Steps, as built for the command above:
 

@@ -116,9 +116,11 @@ func newTool(getenv func(string) string, secrets secret.Resolver, connect func(d
 				Name:  "role",
 				Short: "Group roles, which hold privileges and can't log in",
 				Actions: []cli.Action{{
-					Name:   "create",
-					Short:  "Create a NOLOGIN group role",
-					Params: []cli.Param{{Name: "name", Usage: "role name", Required: true, Validate: checkName}, dsn},
+					Name:  "create",
+					Short: "Create a NOLOGIN group role",
+					// One run at a time changes a role, whichever action it is.
+					Touches: []cli.Touch{{What: "role", Param: "name"}},
+					Params:  []cli.Param{{Name: "name", Usage: "role name", Required: true, Validate: checkName}, dsn},
 					Examples: []cli.Example{
 						{Args: "--name app --dry-run", Text: "See whether the app role would be created"},
 						{Args: "--name app --target prod", Text: "Create the app role on the prod target"},
@@ -143,6 +145,9 @@ func newTool(getenv func(string) string, secrets secret.Resolver, connect func(d
 						{Name: "role", Usage: "existing group role to grant", Required: true, Validate: checkName},
 						dsn,
 					},
+					// The login is a role too, and the group role must not
+					// change under the grant.
+					Touches: []cli.Touch{{What: "role", Param: "name"}, {What: "role", Param: "role"}},
 					Examples: []cli.Example{
 						{Args: "--name ada --role app", Text: "Create the login ada, with the password in PGOPS_PASSWORD, as a member of app"},
 					},
@@ -165,9 +170,12 @@ func newTool(getenv func(string) string, secrets secret.Resolver, connect func(d
 				Name:  "extension",
 				Short: "Extensions in the connected database",
 				Actions: []cli.Action{{
-					Name:   "enable",
-					Short:  "Create an extension in the connected database",
-					Params: []cli.Param{{Name: "name", Usage: "extension name, such as pgcrypto", Required: true, Validate: checkName}, dsn},
+					Name:  "enable",
+					Short: "Create an extension in the connected database",
+					// The database of the target: any other action that says
+					// it changes the database is refused while this one runs.
+					Touches: []cli.Touch{{What: "database"}},
+					Params:  []cli.Param{{Name: "name", Usage: "extension name, such as pgcrypto", Required: true, Validate: checkName}, dsn},
 					Build: func(v cli.Values) ([]engine.Step, error) {
 						name := v["name"]
 						exec := db(v["dsn"])
