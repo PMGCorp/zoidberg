@@ -1,0 +1,4 @@
+{"time":"2026-12-25T09:38:28.626362+01:00","run_id":"84e1a1fe-f72a-4175-98d8-bced23fd78e1","run":"start","build":"(development build)","user":"ops","process":"aa35531354557ed2"}
+{"time":"2026-12-25T09:38:28.626998+01:00","run_id":"84e1a1fe-f72a-4175-98d8-bced23fd78e1","step":"first/down/drain","result":"applied","process":"aa35531354557ed2","scope":"first/down","scope_path":"db cluster stop","scope_params":{"host":"db-1"}}
+{"time":"2026-12-25T09:38:28.635328+01:00","run_id":"84e1a1fe-f72a-4175-98d8-bced23fd78e1","step":"first/down/halt","result":"failed","error":"the server went away","process":"aa35531354557ed2","scope":"first/down","scope_path":"db cluster stop"}
+{"time":"2026-12-25T09:38:28.635338+01:00","run_id":"84e1a1fe-f72a-4175-98d8-bced23fd78e1","result":"failed","error":"step \"first/down/halt\": apply: the server went away","run":"end","process":"aa35531354557ed2"}

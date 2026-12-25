@@ -222,6 +222,12 @@ type Action struct {
 	// registration can refuse a cycle. See Use.
 	Uses []Use
 
+	// Touches are the things a run of this action changes, such as a database.
+	// While a run holds one, no other run that touches it starts, of this or
+	// another action, whatever its values. What the actions in Uses touch is
+	// held too. See Touch.
+	Touches []Touch
+
 	// Rehearse, when set, opts the action in to `rehearse`: the command that runs
 	// the actions that have it, unattended, against a target that isn't
 	// production, to find the ones that no longer work. Leave it nil for an
@@ -367,7 +373,7 @@ func New(tool string, systems ...System) *cobra.Command {
 	g.target = root.PersistentFlags().String("target", "",
 		"the target to run against, from the targets file (default: its default target, if any)")
 
-	sysNames := names(tool, "help", "completion", "docs", "runs", "check", "lint", "rot", "rehearse", "plan", "apply", "rules", "policy") // cobra adds help and completion
+	sysNames := names(tool, "help", "completion", "docs", "runs", "check", "lint", "rot", "rehearse", "plan", "apply", "rules", "policy", thingsDir) // cobra adds help and completion
 	root.AddCommand(docsCmd(tool, systems))
 	root.AddCommand(runsCmd(g))
 	root.AddCommand(checkCmd(g))
@@ -404,6 +410,7 @@ func New(tool string, systems ...System) *cobra.Command {
 		}
 	}
 	checkUses(g.all)
+	checkTouchShapes(g.all)
 	return root
 }
 
@@ -517,15 +524,19 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	}
 	var startedRefusal, runNote string
 	var planEvents []engine.Event
-	forwardID := "" // the run this invocation started, which a failure may undo
+	var locks *thingLocks // the things the run touches, while it holds them
+	forwardID := ""       // the run this invocation started, which a failure may undo
 	if o.apply != nil {
 		o.revert = o.apply.Reverts // a plan of a revert applies the revert
 	}
-	if o.plan != "" || o.apply != nil || o.revert != "" || o.undoOnFailure || o.runID != nil {
+	if o.plan != "" || o.apply != nil || o.revert != "" || o.undoOnFailure || o.runID != nil || len(act.Touches) > 0 || len(act.Uses) > 0 {
 		// The plan is made from the dry run's events, and an applied plan
 		// records the run it started.
 		env.Observe = func(e engine.Event) {
 			planEvents = append(planEvents, e)
+			if e.Event == "start" && locks != nil {
+				locks.started(context.WithoutCancel(cmd.Context()), e.RunID, env.Prompt)
+			}
 			if e.Event == "start" && forwardID == "" {
 				forwardID = e.RunID
 				if o.runID != nil {
@@ -682,7 +693,19 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		return withCode(s.Code, errors.New(s.message(tgt)))
 	}
 	if o.unlock {
-		return unlockAction(cmd, dir, path, tgt, values, reason, change)
+		// The things the run touched are unlocked too, where this run is the
+		// recorded holder; which they are is in the steps.
+		steps := act.Steps
+		if act.Build != nil {
+			if steps, err = act.Build(maps.Clone(values)); err != nil {
+				return withCode(ExitUsage, err)
+			}
+		}
+		things, terr := thingsOf(tgt, strings.Join(path, " "), act, values, steps)
+		if terr != nil {
+			return withCode(ExitUsage, terr)
+		}
+		return unlockAction(cmd, g.tool, st, actionKey(path, tgt, run), things, path, tgt, values, reason, change)
 	}
 	if o.abandon {
 		return abandonAction(cmd, dir, path, tgt, values, reason, change)
@@ -918,6 +941,31 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	ctx, stop := cancelOnSignal(cmd.Context())
 	defer stop()
 	if !dryRun {
+		// The things the run touches first, so that a run refused for one is told
+		// which.
+		things, terr := thingsOf(tgt, strings.Join(path, " "), act, values, steps)
+		if terr != nil {
+			return withCode(ExitUsage, terr)
+		}
+		if len(things) > 0 {
+			lockedCtx, cancelLost := context.WithCancelCause(ctx)
+			defer cancelLost(nil)
+			me := thingUse{Action: strings.Join(path, " "), Key: actionKey(path, tgt, run), Target: targetName, Params: values,
+				By: fmt.Sprintf("%s@%s (process %d)", operator(), hostName(), os.Getpid()), Since: now().UTC().Truncate(time.Second)}
+			skip := func(u thingUse) bool { return u.Key == me.Key && (resume || reverting != nil) }
+			l, lerr := lockThings(lockedCtx, st, g.tool, things, me, skip, func(x store.Lease) { watchLost(lockedCtx, cancelLost, x) }, env.Prompt)
+			if lerr != nil {
+				if errors.Is(lerr, store.ErrNotAnswering) {
+					lerr = &storeError{lerr} // a fleet stops here
+				}
+				return withCode(runCode(ctx, lerr), lerr)
+			}
+			locks, ctx = l, lockedCtx
+			defer func() {
+				o := outcome{ok: err == nil, changed: runChanged(planEvents, err), runID: stateRunID(context.WithoutCancel(cmd.Context()), dir)}
+				locks.end(cmd.Context(), st, o, env.Prompt)
+			}()
+		}
 		// The actions this one is made of are locked as a run of each alone would
 		// lock them, so that none is run on this target while this run changes it.
 		held, usesCtx, cancelUses, err := lockUses(ctx, st, tgt, act, strings.Join(path, " "), steps)
@@ -1147,6 +1195,7 @@ func checkAction(name string, act Action) {
 		panic(fmt.Sprintf("cli: %s: Params need Build", name))
 	}
 	checkIgnores(name, act.LintIgnore)
+	checkTouches(name, act)
 	params := names(name, sharedFlags...)
 	for _, p := range act.Params {
 		params.add(p.Name)

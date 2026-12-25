@@ -16,8 +16,12 @@ type scopeInfo struct {
 }
 
 // A scopeLevel is one use of a process: the name the outer process gave the
-// use, which process it is (its command path), and its Version.
-type scopeLevel struct{ as, path, version string }
+// use, which process it is (its command path), its Version and the values it
+// was given. The values are not part of the fingerprint.
+type scopeLevel struct {
+	as, path, version string
+	params            map[string]string
+}
 
 // innermost is the use of the process the step is a step of.
 func (s *scopeInfo) innermost() scopeLevel { return s.chain[len(s.chain)-1] }
@@ -43,7 +47,7 @@ func Scope(as, path, version string, params map[string]string, steps []Step) []S
 	}
 	out := make([]Step, len(steps))
 	for i, s := range steps {
-		out[i] = scopeStep(s, scopeLevel{as, path, version}, params)
+		out[i] = scopeStep(s, scopeLevel{as, path, version, maps.Clone(params)}, params)
 	}
 	return out
 }
@@ -121,6 +125,27 @@ func ScopeParams(s Step) map[string]string {
 		return maps.Clone(sc.params)
 	}
 	return nil
+}
+
+// A ScopeUse is one use of a process that a step is inside: the process, by
+// its command path, and the values it was given.
+type ScopeUse struct {
+	Process string
+	Params  map[string]string
+}
+
+// ScopeUses returns every use that s is a step of, the outermost first, or nil
+// for a step that isn't scoped. ScopeProcess and ScopeParams give the last.
+func ScopeUses(s Step) []ScopeUse {
+	sc := scopeOf(s)
+	if sc == nil {
+		return nil
+	}
+	out := make([]ScopeUse, len(sc.chain))
+	for i, l := range sc.chain {
+		out[i] = ScopeUse{Process: l.path, Params: maps.Clone(l.params)}
+	}
+	return out
 }
 
 // enter makes s the step the Env is for: its name, which step names Output

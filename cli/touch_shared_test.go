@@ -1,0 +1,290 @@
+package cli
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/store"
+)
+
+// sharedStore is the local store made to fail as a shared one can: a lock
+// outlives a run that died and can be broken, a record can't be written, or a
+// lease is lost.
+type sharedStore struct {
+	store.Store
+	mu       sync.Mutex
+	dead     map[string]store.Lease // held by runs that are gone
+	unlocked []string
+	failSave func(key string, data []byte) error // data is nil for a removal
+	lost     map[string]chan struct{}
+}
+
+func withSharedStore(t *testing.T) *sharedStore {
+	t.Helper()
+	s := &sharedStore{dead: map[string]store.Lease{}, lost: map[string]chan struct{}{}}
+	old := newStore
+	newStore = func(base string) store.Store { s.Store = store.Local(base); return s }
+	t.Cleanup(func() {
+		newStore = old
+		for _, l := range s.dead {
+			l.Close()
+		}
+	})
+	return s
+}
+
+func (s *sharedStore) Dir(key string) store.Dir { return sharedDir{s.Store.Dir(key), s, key} }
+
+type sharedDir struct {
+	store.Dir
+	s   *sharedStore
+	key string
+}
+
+func (d sharedDir) Lock(ctx context.Context) (store.Lease, error) {
+	l, err := d.Dir.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return sharedLease{l, d.s, d.key}, nil
+}
+
+func (d sharedDir) Unlock(context.Context) (string, error) {
+	d.s.mu.Lock()
+	defer d.s.mu.Unlock()
+	l, ok := d.s.dead[d.key]
+	if !ok {
+		return "", nil
+	}
+	delete(d.s.dead, d.key)
+	d.s.unlocked = append(d.s.unlocked, d.key)
+	return "bob@laptop", l.Close()
+}
+
+type sharedLease struct {
+	store.Lease
+	s   *sharedStore
+	key string
+}
+
+func (l sharedLease) Lost() <-chan struct{} {
+	if c, ok := l.s.lost[l.key]; ok {
+		return c
+	}
+	return l.Lease.Lost()
+}
+
+func (l sharedLease) SaveState(ctx context.Context, data []byte) error {
+	if f := l.s.failSave; f != nil {
+		if err := f(l.key, data); err != nil {
+			return err
+		}
+	}
+	return l.Lease.SaveState(ctx, data)
+}
+
+func (l sharedLease) RemoveState(ctx context.Context) error {
+	if f := l.s.failSave; f != nil {
+		if err := f(l.key, nil); err != nil {
+			return err
+		}
+	}
+	return l.Lease.RemoveState(ctx)
+}
+
+// die leaves key locked, as a run that was killed does, with rec as its record
+// when there is one.
+func (s *sharedStore) die(t *testing.T, state, key string, rec *thingRecord) {
+	t.Helper()
+	s.Store = store.Local(state)
+	l, err := s.Store.Dir(key).Lock(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec != nil {
+		data, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := l.SaveState(t.Context(), data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.dead[key] = l
+}
+
+const (
+	failoverKey = "postgres/cluster/failover"
+	databaseKey = thingsDir + "/no-target/database"
+)
+
+func holds(action, key string) *thingRecord {
+	return &thingRecord{Holder: &thingUse{Action: action, Key: key, By: "bob@laptop (process 41)", Since: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), RunID: "gone"}}
+}
+
+func TestUnlockBreaksTheLocksOfTheThingsTheRunHolds(t *testing.T) {
+	systems := touchTool(act("failover", &fakeStep{name: "failover"}, database), act("upgrade", &fakeStep{name: "upgrade"}, database))
+	unlock := func(t *testing.T, state string) string {
+		t.Helper()
+		out, err := run(t, state, systems, "postgres", "cluster", "failover", "--unlock", "--reason", "the laptop is gone")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return out
+	}
+	history := func(t *testing.T, state string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(state, filepath.FromSlash(failoverKey), "audit.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	for _, tt := range []struct {
+		name          string
+		runLocked     bool
+		rec           *thingRecord
+		unlocked      []string
+		says, history []string
+	}{
+		{"both are still held", true, holds("postgres cluster failover", failoverKey), []string{databaseKey, failoverKey},
+			[]string{"it was held by bob@laptop; unlocked database too"}, []string{"broke the lock held by bob@laptop; also of database"}},
+		{"the run's own lock has already ended", false, holds("postgres cluster failover", failoverKey), []string{databaseKey},
+			[]string{"unlocked database: it was held by bob@laptop"}, []string{"broke the lock of database held by bob@laptop"}},
+		{"another action holds the thing", true, holds("postgres cluster upgrade", "postgres/cluster/upgrade"), []string{failoverKey},
+			[]string{"database was not unlocked: postgres cluster upgrade holds it", "If that run is gone: tool postgres cluster upgrade --unlock --reason 'why'"},
+			[]string{"broke the lock held by bob@laptop\""}},
+		{"a holder that has not said which it is", true, nil, []string{failoverKey},
+			[]string{"database was not unlocked: it is held by a run that has not said which"}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, state := withSharedStore(t), t.TempDir()
+			if tt.runLocked {
+				s.die(t, state, failoverKey, nil)
+			}
+			s.die(t, state, databaseKey, tt.rec)
+
+			// A run is refused first, and told how to go on.
+			out, err := run(t, state, systems, "postgres", "cluster", "upgrade")
+			refusedFor(t, out, err, "database is held by another run")
+			if tt.rec != nil && !strings.Contains(err.Error(), "its lock ends by itself within 3 minutes, or: tool "+tt.rec.Holder.Action+" --unlock --reason 'why'") {
+				t.Errorf("message: %v", err)
+			}
+
+			out = unlock(t, state)
+			slices.Sort(s.unlocked)
+			if !slices.Equal(s.unlocked, tt.unlocked) {
+				t.Errorf("unlocked %q, want %q\n%s", s.unlocked, tt.unlocked, out)
+			}
+			for _, want := range tt.says {
+				if !strings.Contains(out, want) {
+					t.Errorf("want %q in:\n%s", want, out)
+				}
+			}
+			for _, want := range tt.history {
+				if h := history(t, state); !strings.Contains(h, want) {
+					t.Errorf("want %q in the history:\n%s", want, h)
+				}
+			}
+		})
+	}
+}
+
+func TestARecordThatCantBeWritten(t *testing.T) {
+	full := errors.New("the bucket is full")
+	t.Run("at the start, nothing runs and nothing stays held", func(t *testing.T) {
+		s, state := withSharedStore(t), t.TempDir()
+		step := &fakeStep{name: "failover"}
+		systems := touchTool(act("failover", step, Touch{What: "a"}, database))
+		s.failSave = func(key string, data []byte) error {
+			if key == databaseKey && data != nil {
+				return full
+			}
+			return nil
+		}
+		out, err := run(t, state, systems, "postgres", "cluster", "failover")
+		if ExitCode(err) != ExitFailed || !errors.Is(err, full) || !strings.Contains(err.Error(), "lock database: the record of who holds it couldn't be written") {
+			t.Errorf("exit %d, %v\n%s", ExitCode(err), err, out)
+		}
+		if step.checks != 0 {
+			t.Error("a step was checked")
+		}
+		s.failSave = nil
+		if out, err := run(t, state, systems, "postgres", "cluster", "failover"); err != nil || strings.Contains(out, "note:") {
+			t.Errorf("the next run: %v\n%s", err, out)
+		}
+		noThings(t, state)
+	})
+	t.Run("at the end, the run's result stands", func(t *testing.T) {
+		s, state := withSharedStore(t), t.TempDir()
+		systems := touchTool(act("failover", &fakeStep{name: "failover"}, database))
+		s.failSave = func(key string, data []byte) error {
+			if key == databaseKey && data == nil {
+				return full
+			}
+			return nil
+		}
+		out, err := run(t, state, systems, "postgres", "cluster", "failover")
+		if err != nil || !strings.Contains(out, "warning: the end of this run couldn't be recorded on database: the bucket is full") {
+			t.Errorf("%v\n%s", err, out)
+		}
+	})
+}
+
+// loseStep takes the lease of a thing away while it is applied.
+type loseStep struct {
+	fakeStep
+	lost chan struct{}
+}
+
+func (s *loseStep) Apply(ctx context.Context, _ *engine.Env) error {
+	close(s.lost)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(10 * time.Second):
+		return errors.New("the run was not stopped")
+	}
+}
+
+func TestALostThingStopsTheRunAndUndoesNothing(t *testing.T) {
+	s, state := withSharedStore(t), t.TempDir()
+	lost := make(chan struct{})
+	s.lost[databaseKey] = lost
+	first, undo, last := &fakeStep{name: "first"}, &fakeStep{name: "undo-first"}, &fakeStep{name: "last"}
+	failover := Action{Name: "failover", Touches: []Touch{database},
+		Steps: []engine.Step{engine.Undo(first, undo), &loseStep{fakeStep{name: "lose"}, lost}, last}}
+	out, err := run(t, state, touchTool(failover), "postgres", "cluster", "failover", "--undo-on-failure")
+	if !errors.Is(err, engine.ErrLockLost) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if first.applies != 1 || undo.applies != 0 || last.applies != 0 {
+		t.Errorf("first %d, undo %d, last %d\n%s", first.applies, undo.applies, last.applies, out)
+	}
+}
+
+func TestThingsStayHeldThroughTheUndo(t *testing.T) {
+	state := t.TempDir()
+	first, undo := &fakeStep{name: "first"}, &fakeStep{name: "undo-first"}
+	broken := &fakeStep{name: "broken", applyErr: errors.New("no")}
+	failover := Action{Name: "failover", Steps: []engine.Step{engine.Undo(first, undo), broken}, Touches: []Touch{database}}
+	systems := touchTool(failover, act("upgrade", &fakeStep{name: "upgrade"}, database))
+	ran := false
+	undo.onApply = func() {
+		ran = true
+		out, err := run(t, state, systems, "postgres", "cluster", "upgrade")
+		refusedFor(t, out, err, "database is held by another run")
+	}
+	if out, err := run(t, state, systems, "postgres", "cluster", "failover", "--undo-on-failure"); ExitCode(err) == 0 || !ran {
+		t.Fatalf("ran=%v err=%v\n%s", ran, err, out)
+	}
+}

@@ -253,6 +253,11 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 			return err
 		}
 	}
+	if f.concurrency > 1 && !o.dryRun && len(targets) > 1 {
+		if what := oneForAllTargets(strings.Join(path, " "), act); what != "" {
+			return withCode(ExitUsage, fmt.Errorf("with --concurrency above 1 every target but one would be refused: each run holds %s, which is one thing for all targets; give --concurrency 1", what))
+		}
+	}
 	if f.concurrency > 1 && !o.dryRun {
 		if err := fleetNeedsPerson(g, path, act, cfg, targets, o); err != nil {
 			return err
