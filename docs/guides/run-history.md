@@ -94,7 +94,8 @@ go run ./examples/guide runs watch d2e68430
 An opened run shows what `runs show` shows of it, shorter: the `now` line, its steps, and the
 commands for what it waits on or to continue it. The commands are written whole, with the
 `--state-dir` and `--config` you gave, so you can copy them. On a short terminal they can be below
-the last row: scroll down. Nothing is confirmed, declined or resumed from the screen. It takes
+the last row: scroll down. A command too long for the screen is left out, and the `runs show`
+command that prints it is there instead. Long values come at the end. Nothing is confirmed, declined or resumed from the screen. It takes
 the filters of `runs`: `--action`, `--target`, `--result`, `--fleet`, `--change` and `--limit`.
 
 | Keys | What they do |
