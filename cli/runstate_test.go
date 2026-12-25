@@ -1,16 +1,19 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 func TestRunNow(t *testing.T) {
@@ -53,11 +56,17 @@ func TestRunNow(t *testing.T) {
 			lines: []auditLine{start, step(1, "one", engine.Applied), step(40, "two", engine.Awaiting)},
 			want:  "waiting for group dba to confirm two, 1m0s", rest: []string{"three"}},
 		{name: "another person has answered, the run has not yet", result: "unfinished", resumable: true, lock: lockHeld, steps: steps,
-			lines: []auditLine{start, step(40, "two", engine.Awaiting), {Time: at.Add(50 * time.Second), Step: "two", Result: "confirmed", Via: "confirm"}},
-			want:  "waiting for group dba to confirm two, 1m0s", rest: []string{"one", "three"}},
+			lines: []auditLine{start, step(10, "one", engine.Applied), step(40, "two", engine.Awaiting), {Time: at.Add(50 * time.Second), Step: "two", Result: "confirmed", Via: "confirm"}},
+			want:  "running: two (step 2 of 3), 1m30s", rest: []string{"three"}},
+		{name: "killed while waiting, then answered", result: "unfinished", resumable: true, lock: lockFree, steps: steps,
+			lines: []auditLine{start, step(10, "one", engine.Applied), step(40, "two", engine.Awaiting), {Time: at.Add(50 * time.Second), Step: "two", Result: "confirmed", Via: "confirm"}},
+			want:  "stopped at two (step 2 of 3): no end recorded", rest: []string{"three"}},
 		{name: "the wait ran out", result: "failed", steps: steps,
 			lines: []auditLine{start, step(40, "two", engine.Awaiting), {Time: at.Add(50 * time.Second), Run: "end", Result: "failed"}},
 			want:  "waiting for group dba to confirm two, 1m0s (the run has ended: resume it after their answer)", rest: []string{"one", "three"}},
+		{name: "killed while waiting, and an answer would be in the store", result: "unfinished", resumable: true, lock: lockFree, steps: steps,
+			lines: []auditLine{start, {Time: at.Add(40 * time.Second), Step: "two", Result: string(engine.Awaiting), Who: "group dba", Ask: "a1"}},
+			want:  "ended while waiting for group dba to confirm two; their answer, if given, isn't shown here: resume it to go on", rest: []string{"one", "three"}},
 		{name: "failed", result: "failed", steps: steps,
 			lines: []auditLine{start, step(1, "one", engine.Failed)}, rest: []string{"two", "three"}},
 		{name: "ok", result: "ok", steps: steps, lines: []auditLine{start, step(1, "one", engine.Applied)}},
@@ -169,5 +178,91 @@ func TestRunsShowSaysWhereARunIs(t *testing.T) {
 				t.Errorf("changed tool: %v\n%s", err, changed)
 			}
 		})
+	}
+}
+
+// hookedStore runs hook when a lock is asked about, and then gives its error or
+// the lock's own answer.
+type hookedStore struct {
+	store.Store
+	hook func() error
+}
+
+func (s hookedStore) Dir(key string) store.Dir { return hookedDir{s.Store.Dir(key), s.hook} }
+
+type hookedDir struct {
+	store.Dir
+	hook func() error
+}
+
+func (d hookedDir) Held(ctx context.Context) error {
+	if err := d.hook(); err != nil {
+		return err
+	}
+	return d.Dir.Held(ctx)
+}
+
+// The screen's reading of a run that is going, one that ends between the read of
+// its log and the question about its lock, and one whose lock can't be read.
+func TestWatchReaderAsksTheLock(t *testing.T) {
+	dir := t.TempDir()
+	in, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	second := &fakeStep{name: "two", onApply: func() { close(in); <-release }}
+	go func() {
+		defer close(done)
+		if out, err := run(t, dir, stateTool(second, ""), "s", "r", "ship", "--host=a"); err != nil {
+			t.Error(err, out)
+		}
+	}()
+	<-in
+	finish := sync.OnceFunc(func() { close(release); <-done })
+	defer finish()
+
+	read := func(hook func() error) string {
+		t.Helper()
+		none := ""
+		rd := &runReader{g: &globals{tool: "tool", config: &none, stateDir: &none}, st: hookedStore{store.Local(dir), hook},
+			q: runQuery{limit: 20}, steps: map[string][]engine.Step{}, commands: map[string]string{}}
+		got := rd.read(t.Context(), nil)
+		if got.err != nil || len(got.list) != 1 {
+			t.Fatal(got.err, len(got.list))
+		}
+		return got.list[0].r.Result + ": " + got.list[0].now.text(time.Now())
+	}
+	if got := read(func() error { return nil }); !strings.Contains(got, "running") {
+		t.Errorf("a run that is going: %q", got)
+	}
+	if got := read(func() error { return errors.New("no answer") }); strings.Contains(got, "stopped") || strings.Contains(got, "running") {
+		t.Errorf("a lock that can't be read: %q", got)
+	}
+	if got := read(func() error { finish(); return nil }); got != "ok: " {
+		t.Errorf("a run that ends before its lock is asked: %q", got)
+	}
+}
+
+// A run whose process is gone, with no end in its log, is read as stopped, and
+// one whose log is removed is no longer in the history.
+func TestWatchReaderStoppedAndGone(t *testing.T) {
+	dir := t.TempDir()
+	st := store.Local(dir)
+	a, err := st.Dir("s/r/ship").Audit().Appender(t.Context(), "dead0000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(a.Append([]byte(`{"run_id":"dead0000","time":"2026-03-02T10:00:00Z","action":"s r ship","run":"start"}`)), a.Close()); err != nil {
+		t.Fatal(err)
+	}
+	none := ""
+	rd := &runReader{g: &globals{tool: "tool", config: &none, stateDir: &none}, st: st, q: runQuery{limit: 20},
+		steps: map[string][]engine.Step{}, commands: map[string]string{}}
+	list := rd.read(t.Context(), nil)
+	if list.err != nil || len(list.list) != 1 || list.list[0].now.state != nowStopped {
+		t.Fatalf("%v: %+v", list.err, list.list)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "s")); err != nil {
+		t.Fatal(err)
+	}
+	if got := rd.read(t.Context(), list.list[0].r); !errors.Is(got.err, errGone) {
+		t.Errorf("a removed run: %v", got.err)
 	}
 }

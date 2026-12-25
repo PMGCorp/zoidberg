@@ -109,6 +109,8 @@ type view struct {
 	failure       string
 	retry         time.Duration
 	warning       string
+	gone          bool // the opened run is no longer in the history
+	found         int  // the row of the opened run found last
 	filtered      bool
 	pendingG      bool
 	listTop, rows int // of the last drawing: what a page is
@@ -232,7 +234,8 @@ func (v *view) key(k string) int {
 		}
 	case "l", "enter":
 		if v.open == nil && len(v.runs) > 0 {
-			v.open, v.scroll = new(v.runs[v.at]), 0
+			v.open, v.scroll, v.read = new(v.runs[v.at]), 0, v.listed
+			v.found, v.gone = 0, false
 		}
 	case "h", "esc":
 		v.open = nil
@@ -272,7 +275,11 @@ func (v *view) find(by int, here bool) {
 			}
 			texts = append(texts, row)
 		}
+		// From the row found last, when the screen is still where that left it.
 		at = v.scroll
+		if v.scroll == min(v.found, max(0, len(rows)-v.rows)) {
+			at = v.found
+		}
 	}
 	start := 0
 	if !here {
@@ -282,15 +289,18 @@ func (v *view) find(by int, here bool) {
 	for i := start; i <= len(texts); i++ {
 		j := ((at+by*i)%max(1, len(texts)) + len(texts)) % max(1, len(texts))
 		if j < len(texts) && strings.Contains(strings.ToLower(texts[j]), want) {
-			if v.open == nil {
+			switch {
+			case v.open == nil:
 				v.selectRow(j)
-			} else {
-				v.scroll = j
+			case len(texts) <= v.rows:
+				v.note = "found on this screen: " + printable.Line(v.query) // nothing moves
+			default:
+				v.found, v.scroll = j, min(j, len(texts)-v.rows)
 			}
 			return
 		}
 	}
-	v.note = "not found: " + v.query
+	v.note = "not found: " + printable.Line(v.query)
 }
 
 // The screen's lines, each at most one row of the terminal except one of an
@@ -305,10 +315,7 @@ func (v *view) lines(now time.Time) []string {
 	} else {
 		head = v.head(printable.Line(v.tool)+" runs", v.listed, v.every)
 	}
-	if !v.failing.IsZero() {
-		head = append(head, "  THE STORE HAS NOT ANSWERED SINCE "+v.failing.Format(time.TimeOnly)+". What follows may be out of date.")
-		head = append(head, "  "+printable.Line(v.failure), "  Trying again in "+shortSpan(v.retry)+".", "")
-	}
+	head = append(head, v.banner()...)
 	foot = v.foot()
 	bottom := max(0, v.h-len(foot))
 	head = head[:min(len(head), bottom)]
@@ -371,6 +378,20 @@ var helpLines = []string{
 	"Nothing is changed from here. Any key goes back.",
 }
 
+// banner says why what is shown may not be how things are.
+func (v *view) banner() []string {
+	switch {
+	case !v.failing.IsZero():
+		return []string{
+			"  THE STORE HAS NOT ANSWERED SINCE " + v.failing.Format(time.TimeOnly) + ". What follows may be out of date.",
+			"  " + printable.Line(v.failure), "  Trying again in " + shortSpan(v.retry) + ".", "",
+		}
+	case v.gone && v.open != nil:
+		return []string{"  This run is no longer in the history.", "  What follows is what was last read.", ""}
+	}
+	return nil
+}
+
 func (v *view) head(title string, read time.Time, every time.Duration) []string {
 	right := ""
 	if !read.IsZero() {
@@ -393,7 +414,7 @@ func (v *view) foot() []string {
 	}
 	switch {
 	case v.typing:
-		return append(lines, "/"+v.query+"_")
+		return append(lines, "/"+printable.Line(v.query)+"_")
 	case v.note != "":
 		lines = append(lines, "  "+v.note)
 	}
@@ -411,7 +432,7 @@ func (v *view) what(w watched, now time.Time) string {
 		text = w.r.resultText() + w.r.recoveryText() + w.r.revertText()
 	case w.now.state == nowRunning && w.now.num > 0:
 		text = fmt.Sprintf("running: %s (step %d of %d), %s", w.now.step, w.now.num, w.now.of, timeText(max(now.Sub(w.now.since), 0).Seconds()))
-	case w.now.state == nowWaiting:
+	case w.now.state == nowWaiting && !w.now.unseen:
 		text = "waiting for " + dash(w.now.who)
 	}
 	if !v.failing.IsZero() && w.now.state != "" {
@@ -532,10 +553,7 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 
 	// A command is one line, however long, so that it can be copied. It can be
 	// longer than the screen: then say what to do about it.
-	room := v.h - len(head) - len(v.foot())
-	if !v.failing.IsZero() {
-		room -= 4
-	}
+	room := v.h - len(head) - len(v.banner()) - len(v.foot())
 	command := func(label, cmd string) {
 		body = append(body, "")
 		body = append(body, wrap(label, v.w)...)
@@ -549,10 +567,14 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 		answer := func(verb string) string {
 			return v.base + " runs " + verb + " " + shellQuote(short(r.ID)) + " " + shellQuote(w.now.step)
 		}
-		command("They type, in their own terminal:", answer("confirm"))
+		ask, goOn := "They type, in their own terminal:", "After their answer, continue it with:"
+		if w.now.unseen {
+			ask, goOn = "If they haven't answered, they type, in their own terminal:", "To go on:"
+		}
+		command(ask, answer("confirm"))
 		command("To say no instead:", answer("decline")+` --reason "why"`)
 		if w.now.over && w.resume != "" {
-			command("After their answer, continue it with:", w.resume)
+			command(goOn, w.resume)
 		}
 	case w.resume != "" && w.now.state != nowRunning:
 		command("To continue it:", w.resume)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -39,6 +40,9 @@ func TestWatchChild(t *testing.T) {
 	dir := os.Getenv("WATCH_DIR")
 	if dir == "" {
 		t.Skip("run by the other tests")
+	}
+	if every, err := time.ParseDuration(os.Getenv("WATCH_EVERY")); err == nil {
+		watchEvery = every
 	}
 	where, how, _ := strings.Cut(os.Getenv("WATCH_HOOK"), " ")
 	var reads int
@@ -84,10 +88,16 @@ func startWatch(t *testing.T, env ...string) *watchSession {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.cmd.Process.Kill() })
+	s.read()
+	return s
+}
+
+// read keeps what the terminal is sent.
+func (s *watchSession) read() {
 	go func() {
 		buf := make([]byte, 4096)
 		for {
-			n, err := controller.Read(buf)
+			n, err := s.controller.Read(buf)
 			s.mu.Lock()
 			s.out.Write(buf[:n])
 			s.mu.Unlock()
@@ -96,7 +106,6 @@ func startWatch(t *testing.T, env ...string) *watchSession {
 			}
 		}
 	}()
-	return s
 }
 
 func (s *watchSession) output() string {
@@ -223,6 +232,198 @@ func TestWatchGivesTheTerminalBack(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (s *watchSession) stopped() {
+	s.t.Helper()
+	var ws syscall.WaitStatus
+	s.until("stopped tool", func() bool {
+		pid, err := syscall.Wait4(s.cmd.Process.Pid, &ws, syscall.WUNTRACED|syscall.WNOHANG, nil)
+		// The low bits say stopped on Linux and macOS. ws.Stopped() is false
+		// on macOS for SIGSTOP.
+		return err == nil && pid == s.cmd.Process.Pid && ws&0x7f == 0x7f
+	})
+}
+
+func (s *watchSession) signal(sig syscall.Signal) {
+	s.t.Helper()
+	if err := syscall.Kill(-s.cmd.Process.Pid, sig); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// taken waits for the screen to have taken the terminal n times.
+func (s *watchSession) taken(n int) {
+	s.t.Helper()
+	s.until("screen taken again", func() bool {
+		now, err := term.GetState(int(s.tty.Fd()))
+		return err == nil && *now != *s.before && strings.Count(s.output(), "\x1b[?1049h") >= n &&
+			strings.Contains(s.output()[strings.LastIndex(s.output(), "\x1b[?1049h"):], watchListed)
+	})
+}
+
+// Signals another process sends, as kill does.
+func TestWatchSignalsFromOutside(t *testing.T) {
+	dir := watchHistory(t)
+	for _, tt := range []struct {
+		name string
+		code int
+		do   func(*watchSession)
+	}{
+		{"SIGTSTP", 0, func(s *watchSession) {
+			s.signal(syscall.SIGTSTP)
+			s.stopped()
+			s.asItWas()
+			s.signal(syscall.SIGCONT)
+			s.taken(2)
+			s.types("q")
+		}},
+		// The terminal is still the screen's when it is continued.
+		{"SIGSTOP and SIGCONT", 0, func(s *watchSession) {
+			s.signal(syscall.SIGSTOP)
+			s.stopped()
+			s.signal(syscall.SIGCONT)
+			s.taken(2)
+			s.types("q")
+		}},
+		{"SIGTERM while suspended", ExitTerminated, func(s *watchSession) {
+			s.types("\x1a")
+			s.stopped()
+			s.signal(syscall.SIGTERM)
+			s.signal(syscall.SIGCONT)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := startWatch(t, "WATCH_DIR="+dir)
+			s.shows(watchListed)
+			tt.do(s)
+			if code := s.exit(); code != tt.code {
+				t.Errorf("exit code %d, want %d", code, tt.code)
+			}
+			s.asItWas()
+		})
+	}
+}
+
+// Ctrl-Z, bg, fg in a shell with job control.
+func TestWatchContinuedInTheBackground(t *testing.T) {
+	dir := watchHistory(t)
+	for _, sh := range [][]string{{"/bin/zsh", "-f", "-i"}, {"/bin/bash", "--norc", "--noprofile", "-i"}} {
+		t.Run(filepath.Base(sh[0]), func(t *testing.T) {
+			if _, err := os.Stat(sh[0]); err != nil {
+				t.Skip("no " + sh[0])
+			}
+			controller, tty := ptytest.Open(t)
+			if err := unix.IoctlSetWinsize(int(tty.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: 24, Col: 100}); err != nil {
+				t.Fatal(err)
+			}
+			s := &watchSession{t: t, controller: controller, tty: tty}
+			s.cmd = exec.Command(sh[0], sh[1:]...)
+			s.cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=/usr/bin:/bin", "TERM=xterm", "WATCH_DIR=" + dir, "PS1=PROMPT> "}
+			s.cmd.Stdin, s.cmd.Stdout, s.cmd.Stderr = tty, tty, tty
+			s.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+			if err := s.cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = s.cmd.Process.Kill() })
+			s.read()
+			left := func() bool {
+				out := s.output()
+				return strings.LastIndex(out, "\x1b[?1049l") > strings.LastIndex(out, "\x1b[?1049h")
+			}
+			s.until("prompt", func() bool { return strings.Contains(s.output(), "PROMPT> ") })
+			s.types(os.Args[0] + " -test.run='^TestWatchChild$'\r")
+			s.shows(watchListed)
+			s.types("\x1a")
+			s.until("first screen", left)
+			time.Sleep(300 * time.Millisecond) // the shell takes the terminal back
+			s.types("bg\r")
+			time.Sleep(time.Second) // the tool asks for the terminal from behind
+			entered := strings.Count(s.output(), "\x1b[?1049h")
+			s.types("fg\r")
+			s.until("screen after fg", func() bool {
+				return strings.Count(s.output(), "\x1b[?1049h") > entered && strings.Contains(s.frame(), watchListed)
+			})
+			s.types("q")
+			s.until("first screen", left)
+			if strings.Contains(s.output(), "Error:") {
+				t.Errorf("the screen ended with an error: %q", s.output())
+			}
+			s.types("exit\r")
+		})
+	}
+}
+
+// blockedRun starts a run whose second step waits until the returned function.
+func blockedRun(t *testing.T, dir, host string) (finish func()) {
+	t.Helper()
+	in, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	step := &fakeStep{name: "two", onApply: func() { close(in); <-release }}
+	go func() {
+		defer close(done)
+		if out, err := run(t, dir, stateTool(step, ""), "s", "r", "ship", "--host="+host); err != nil {
+			t.Error(err, out)
+		}
+	}()
+	<-in
+	finish = sync.OnceFunc(func() { close(release); <-done })
+	t.Cleanup(finish)
+	return finish
+}
+
+// The headline of an opened run that ended ok: "OK" alone is also in "TOOK".
+const watchEndedOK = "\r\n  OK"
+
+// The screen reads again by itself, and when a run is opened.
+func TestWatchReadsAgain(t *testing.T) {
+	t.Run("the list", func(t *testing.T) {
+		dir := watchHistory(t)
+		s := startWatch(t, "WATCH_DIR="+dir, "WATCH_EVERY=100ms")
+		s.shows(watchListed)
+		finish := blockedRun(t, dir, "later")
+		s.shows("running: two")
+		finish()
+	})
+	t.Run("on opening", func(t *testing.T) {
+		dir := watchHistory(t)
+		finish := blockedRun(t, dir, "c")
+		s := startWatch(t, "WATCH_DIR="+dir, "WATCH_EVERY=1h")
+		s.shows("running: two")
+		finish()
+		s.types("ggl")
+		s.shows("h/Esc back")
+		s.shows(watchEndedOK)
+	})
+	t.Run("the opened run", func(t *testing.T) {
+		dir := watchHistory(t)
+		finish := blockedRun(t, dir, "c")
+		s := startWatch(t, "WATCH_DIR="+dir, "WATCH_EVERY=100ms")
+		s.shows("running: two")
+		s.types("ggl")
+		s.shows("RUNNING")
+		finish()
+		s.shows(watchEndedOK)
+	})
+	t.Run("after the store didn't answer", func(t *testing.T) {
+		if os.Getuid() == 0 {
+			t.Skip("root reads what nobody may")
+		}
+		dir := watchHistory(t)
+		s := startWatch(t, "WATCH_DIR="+dir, "WATCH_EVERY=100ms")
+		s.shows(watchListed)
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		s.shows("HAS NOT ANSWERED")
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		s.until("the banner gone", func() bool {
+			frame := s.frame()
+			return strings.Contains(frame, watchListed) && !strings.Contains(frame, "HAS NOT ANSWERED")
+		})
+	})
 }
 
 func TestWatchStopsAndContinues(t *testing.T) {

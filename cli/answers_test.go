@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,6 +170,60 @@ func TestASecondConfirmOfTheSameAskIsRefused(t *testing.T) {
 	}
 	if got := answerFiles(t, w.state); len(got) != 1 {
 		t.Errorf("answers %v, want only the first", got)
+	}
+}
+
+// An answer kept under its writer's name isn't in the run's log, so a run killed
+// while waiting can't say whether it was answered. Resuming is right either way:
+// with no answer it asks again, with one it goes on.
+func TestARunKilledWhileWaitingByIdentity(t *testing.T) {
+	w := newIDWorld(t)
+	asID(w, "carol", "AROAOPS:carol")
+	args := append(slices.Clip(promoteArgs), "--confirm-wait", "0")
+	if _, _, err := w.exec("", args...); ExitCode(err) != ExitNeedsPerson {
+		t.Fatalf("the run: exit %d, %v", ExitCode(err), err)
+	}
+	run := w.awaiting("promote")
+	// What a kill leaves: nothing after the line that says it is waiting.
+	killed := func() {
+		t.Helper()
+		_ = filepath.WalkDir(w.state, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || d.Name() != "audit.jsonl" {
+				return nil
+			}
+			data, _ := os.ReadFile(path)
+			last := strings.LastIndex(string(data), `"result":"awaiting"`)
+			end := last + strings.IndexByte(string(data[last:]), '\n') + 1
+			if err := os.WriteFile(path, data[:end], 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return nil
+		})
+	}
+	says := func() {
+		t.Helper()
+		killed()
+		if out := w.mustExec("runs", "show", run); !strings.Contains(out, "their answer, if given, isn't shown here: resume it") {
+			t.Errorf("runs show:\n%s", out)
+		}
+	}
+	says()
+
+	if _, _, err := w.exec("", append(args, "--resume")...); ExitCode(err) != ExitNeedsPerson || w.tool.post.applies != 0 {
+		t.Fatalf("resumed with no answer: exit %d, %v", ExitCode(err), err)
+	}
+	asID(w, "bob", "AROADBB:bob")
+	if _, errOut, err := w.exec("", "runs", "confirm", run, "promote", "--yes"); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	says()
+
+	asID(w, "carol", "AROAOPS:carol")
+	if _, errOut, err := w.exec("", append(args, "--resume")...); err != nil {
+		t.Fatalf("resumed with an answer: %v\n%s", err, errOut)
+	}
+	if w.tool.post.applies != 1 {
+		t.Errorf("post applied %d times, want 1", w.tool.post.applies)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/credentials"
 
@@ -42,7 +43,9 @@ func TestWatchOneRunCostsFewRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			line := fmt.Sprintf(`{"run_id":"run%03d-%d","time":"2026-12-25T12:00:00Z","action":"site release deploy","step":"build","result":"failed"}`, i, logs)
+			// A minute apart, as runs are: the list stops at the logs too old to be in it.
+			at := time.Date(2026, 12, 25, 12, i, 0, 0, time.UTC).Format(time.RFC3339)
+			line := fmt.Sprintf(`{"run_id":"run%03d-%d","time":"%s","action":"site release deploy","step":"build","result":"failed"}`, i, logs, at)
 			if err := a.Append([]byte(line)); err != nil {
 				t.Fatal(err)
 			}
