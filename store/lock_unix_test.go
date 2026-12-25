@@ -4,12 +4,14 @@ package store
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -164,5 +166,41 @@ func TestLockSaysWhyTheDirectoryCantBeMade(t *testing.T) {
 	_, err = Local(file).Dir("s/r/a").Lock(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "not a directory") || !strings.Contains(err.Error(), "mkdir") {
 		t.Errorf("state directory is a file: err = %v", err)
+	}
+}
+
+// Two runs can take the first lock in a new directory at once: one's open fails
+// with no directory, and by the time it looks the other has made it.
+func TestLockDirectoryMadeByAnotherMeanwhile(t *testing.T) {
+	real := openFile
+	defer func() { openFile = real }()
+	calls := 0
+	openFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
+		if calls++; calls == 1 {
+			return nil, &fs.PathError{Op: "open", Path: name, Err: syscall.ENOENT}
+		}
+		return real(name, flag, perm)
+	}
+	f, err := lock(filepath.Join(t.TempDir(), "state.json.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+}
+
+// An open that always says there is no such file, as a link to nowhere does,
+// is reported as that and not as a held lock.
+func TestLockPathLinksNowhere(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json.lock")
+	if err := os.Symlink(filepath.Join(dir, "missing", "lock"), path); err != nil {
+		t.Fatal(err)
+	}
+	f, err := lock(path)
+	if err == nil {
+		f.Close()
+	}
+	if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrLocked) {
+		t.Errorf("err = %v, want the open's own", err)
 	}
 }
