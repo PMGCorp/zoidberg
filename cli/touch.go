@@ -99,19 +99,22 @@ func checkTouchShapes(all []checkItem) {
 // oneForAllTargets is the name of a thing for all targets that a run of the
 // action holds, or one of the actions it uses, or "".
 func oneForAllTargets(name string, act Action) string {
-	actions := []Action{act}
-	used, _ := usedActions(name, act) // New has refused one that fails
-	for _, u := range used {
-		actions = append(actions, u.act)
-	}
-	for _, a := range actions {
-		for _, t := range a.Touches {
-			if t.AllTargets {
-				return t.What
-			}
+	for _, t := range declaredTouches(name, act) {
+		if t.AllTargets {
+			return t.What
 		}
 	}
 	return ""
+}
+
+// declaredTouches is what the action and the actions it uses declare.
+func declaredTouches(name string, act Action) []Touch {
+	touches := slices.Clone(act.Touches)
+	used, _ := usedActions(name, act) // New has refused one that fails
+	for _, u := range used {
+		touches = append(touches, u.act.Touches...)
+	}
+	return touches
 }
 
 // thingHeld is the label of the first of the things that a run holds, or "".
@@ -174,7 +177,7 @@ func thingsOf(tgt *target, name string, act Action, values Values, steps []engin
 				label += " on " + tgt.name
 			}
 			if _, ok := found[key]; !ok {
-				found[key] = thing{key, label}
+				found[key] = thing{key, printable.Line(label)} // a value is part of it
 			}
 		}
 		return nil
@@ -277,17 +280,36 @@ type thingLocks struct {
 	me     thingUse
 }
 
-// runChanged says whether a run may have changed something: a step was
-// applied, or one failed while it was applied.
-func runChanged(events []engine.Event, err error) bool {
+// halfDone says whether the step a run failed at may have done part of its
+// work: its Apply or the check after it failed, or it was tried again. An undo
+// doesn't undo that step.
+func halfDone(events []engine.Event, err error) bool {
 	if se, ok := errors.AsType[*engine.StepError](err); ok && (se.Phase == "apply" || se.Phase == "verify") {
 		return true
 	}
-	return slices.ContainsFunc(events, func(e engine.Event) bool { return e.Event == "step" && e.Result == engine.Applied && !e.DryRun })
+	return slices.ContainsFunc(events, func(e engine.Event) bool { return e.Event == "step" && e.Result == engine.Retrying && !e.DryRun })
+}
+
+// runChanged says whether a run that failed may have changed something: its
+// failed step may be half done, a step was applied, or the audit log has a
+// change that --revert would count, such as a Manual step a person confirmed.
+// When the log can't be read it says yes: one note too many is the safe side.
+func runChanged(ctx context.Context, audit store.Audit, runID string, events []engine.Event, err error) bool {
+	if halfDone(events, err) || slices.ContainsFunc(events, func(e engine.Event) bool { return e.Event == "step" && e.Result == engine.Applied && !e.DryRun }) {
+		return true
+	}
+	if runID == "" {
+		return false // it never started
+	}
+	changes, cerr := engine.ChangesOf(ctx, audit, runID)
+	if cerr != nil {
+		return !errors.Is(cerr, engine.ErrRunNotFound)
+	}
+	return len(changes.Changed) > 0
 }
 
 // thingBusy is the refusal because another run holds t.
-func thingBusy(ctx context.Context, tool string, dir store.Dir, t thing, cause error) error {
+func thingBusy(ctx context.Context, g *globals, dir store.Dir, t thing, cause error) error {
 	msg := fmt.Sprintf("%s is held by another run", t.label)
 	rec, err := readThing(ctx, dir)
 	h := rec.Holder
@@ -296,30 +318,22 @@ func thingBusy(ctx context.Context, tool string, dir store.Dir, t thing, cause e
 	}
 	msg += fmt.Sprintf(": %s, started by %s. Nothing was run; try again when it finishes.", h.describe(), h.who())
 	if _, shared := dir.(store.Unlocker); shared {
-		msg += "\nIf that run is gone, its lock ends by itself within 3 minutes, or: " + unlockCommand(tool, *h)
+		msg += "\nIf that run is gone, its lock ends by itself within 3 minutes, or: " + unlockCommand(g, *h)
 	}
 	return &usedLockedError{msg, cause}
 }
 
 // unlockCommand is the command that breaks the locks of a use.
-func unlockCommand(tool string, u thingUse) string {
-	words := append([]string{tool}, strings.Fields(u.Action)...)
-	if u.Target != "" {
-		words = append(words, "--target", shellQuote(u.Target))
-	}
-	for _, name := range slices.Sorted(maps.Keys(u.Params)) {
-		if v := u.Params[name]; v != "" {
-			words = append(words, "--"+name+"="+shellQuote(v))
-		}
-	}
-	return strings.Join(append(words, "--unlock", "--reason", "'why'"), " ")
+func unlockCommand(g *globals, u thingUse) string {
+	r := &runInfo{Action: u.Action, path: strings.Fields(u.Action), Target: u.Target, Params: u.Params}
+	return commandFor(g, r, nil, "--unlock", "--reason") + " 'why'"
 }
 
 // lockThings takes every thing's lock, all or none, without waiting, and
 // records that me holds them. A thing that is busy stops the run with
 // ErrLocked. skip says which unfinished runs need no note, and watch is called
 // with each lease.
-func lockThings(ctx context.Context, st store.Store, tool string, things []thing, me thingUse, skip func(thingUse) bool, watch func(store.Lease), notes io.Writer) (*thingLocks, error) {
+func lockThings(ctx context.Context, st store.Store, g *globals, things []thing, me thingUse, skip func(thingUse) bool, watch func(store.Lease), notes io.Writer) (*thingLocks, error) {
 	held := &thingLocks{me: me}
 	fail := func(err error) (*thingLocks, error) {
 		held.end(ctx, st, outcome{}, notes)
@@ -329,7 +343,7 @@ func lockThings(ctx context.Context, st store.Store, tool string, things []thing
 		dir := st.Dir(t.key)
 		lease, err := dir.Lock(ctx)
 		if errors.Is(err, store.ErrLocked) {
-			return fail(thingBusy(ctx, tool, dir, t, err))
+			return fail(thingBusy(ctx, g, dir, t, err))
 		}
 		if err != nil {
 			return fail(fmt.Errorf("lock %s: %w", t.label, err))
@@ -357,7 +371,7 @@ func lockThings(ctx context.Context, st store.Store, tool string, things []thing
 	for _, h := range held.things {
 		for _, u := range h.rec.Unfinished {
 			if !skip(u) {
-				fmt.Fprintf(notes, "note: %s\n", printable.Line(fmt.Sprintf("%s (by %s) touched %s and did not finish: see %s runs", u.describe(), u.who(), h.label, tool)))
+				fmt.Fprintf(notes, "note: %s\n", printable.Line(fmt.Sprintf("%s (by %s) touched %s and did not finish: see %s runs", u.describe(), u.who(), h.label, g.tool)))
 			}
 		}
 	}
@@ -428,6 +442,9 @@ func (l *thingLocks) end(ctx context.Context, st store.Store, o outcome, warn io
 			if err := h.save(ctx, nil); err != nil {
 				fmt.Fprintf(warn, "warning: %s\n", printable.Line(fmt.Sprintf("the end of this run couldn't be recorded on %s: %v", h.label, err)))
 			}
+		}
+		if !h.recorded {
+			h.lease.Tidy(ctx) // a run refused for another thing leaves no folder
 		}
 		h.lease.Close()
 	}

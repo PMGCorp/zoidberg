@@ -22,7 +22,7 @@ only word on how they ended.
 | 3 | `ExitNeedsPerson` | `needs-person` | A manual step or gate needed a person, and the run couldn't ask. |
 | 4 | `ExitLocked` | `locked` | Another run of the same action is in progress, or a run holds something this one [locks](../concepts.md#locking-what-an-action-changes). |
 | 5 | `ExitWouldChange` | `would-change` | A dry run with `--exit-code`, or `check`, found a step that would change something. A gate or manual step that would ask doesn't count. `policy diff` uses it too, when the targets file's guard differs from the shared policy. |
-| 6 | `ExitCouldntCheck` | `could-not-check` | `check` couldn't check an action (a check failed, or a run of it is in progress), or checked none; `lint` could build the steps of none; `rehearse` ran none of its actions (all were skipped). |
+| 6 | `ExitCouldntCheck` | `could-not-check` | `check` couldn't check an action (a check failed, or a run of it, or one that holds what it changes, is in progress), or checked none; `lint` could build the steps of none; `rehearse` ran none of its actions (all were skipped). |
 | 7 | `ExitOutsideWindow` | `outside-window` | The target's maintenance window is closed, and `--outside-window` wasn't given. |
 | 8 | `ExitPlanRefused` | `plan-refused` | A plan can't be used: it isn't approved, has expired, was applied, was edited or is out of date; or the target needs a plan. |
 | 9 | `ExitNotAllowed` | `not-allowed` | The target's rules don't let this user do it: run, resume, apply, revert, run outside the window, or approve a plan. |

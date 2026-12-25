@@ -526,6 +526,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	var planEvents []engine.Event
 	var locks *thingLocks // the things the run touches, while it holds them
 	forwardID := ""       // the run this invocation started, which a failure may undo
+	undone := false       // no step of that run is left changed
 	if o.apply != nil {
 		o.revert = o.apply.Reverts // a plan of a revert applies the revert
 	}
@@ -695,17 +696,20 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if o.unlock {
 		// The things the run touched are unlocked too, where this run is the
 		// recorded holder; which they are is in the steps.
-		steps := act.Steps
-		if act.Build != nil {
-			if steps, err = act.Build(maps.Clone(values)); err != nil {
-				return withCode(ExitUsage, err)
+		// Build is only for that, so a tool that declares nothing doesn't need
+		// it to work, and when it fails the run's own lock is still broken.
+		var things []thing
+		var unseen error
+		if len(declaredTouches(strings.Join(path, " "), act)) > 0 {
+			steps := act.Steps
+			if act.Build != nil {
+				steps, unseen = act.Build(maps.Clone(values))
+			}
+			if unseen == nil {
+				things, unseen = thingsOf(tgt, strings.Join(path, " "), act, values, steps)
 			}
 		}
-		things, terr := thingsOf(tgt, strings.Join(path, " "), act, values, steps)
-		if terr != nil {
-			return withCode(ExitUsage, terr)
-		}
-		return unlockAction(cmd, g.tool, st, actionKey(path, tgt, run), things, path, tgt, values, reason, change)
+		return unlockAction(cmd, g, st, actionKey(path, tgt, run), things, unseen, path, tgt, values, reason, change)
 	}
 	if o.abandon {
 		return abandonAction(cmd, dir, path, tgt, values, reason, change)
@@ -953,7 +957,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			me := thingUse{Action: strings.Join(path, " "), Key: actionKey(path, tgt, run), Target: targetName, Params: values,
 				By: fmt.Sprintf("%s@%s (process %d)", operator(), hostName(), os.Getpid()), Since: now().UTC().Truncate(time.Second)}
 			skip := func(u thingUse) bool { return u.Key == me.Key && (resume || reverting != nil) }
-			l, lerr := lockThings(lockedCtx, st, g.tool, things, me, skip, func(x store.Lease) { watchLost(lockedCtx, cancelLost, x) }, env.Prompt)
+			l, lerr := lockThings(lockedCtx, st, g, things, me, skip, func(x store.Lease) { watchLost(lockedCtx, cancelLost, x) }, env.Prompt)
 			if lerr != nil {
 				if errors.Is(lerr, store.ErrNotAnswering) {
 					lerr = &storeError{lerr} // a fleet stops here
@@ -962,7 +966,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			}
 			locks, ctx = l, lockedCtx
 			defer func() {
-				o := outcome{ok: err == nil, changed: runChanged(planEvents, err), runID: stateRunID(context.WithoutCancel(cmd.Context()), dir)}
+				after := context.WithoutCancel(cmd.Context()) // the run's own may be over
+				changed := err != nil && !undone && runChanged(after, dir.Audit(), forwardID, planEvents, err)
+				o := outcome{ok: err == nil, changed: changed, runID: stateRunID(after, dir)}
 				locks.end(cmd.Context(), st, o, env.Prompt)
 			}()
 		}
@@ -1007,9 +1013,14 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			// its own messages.
 			wh.end(cmd.Context(), withCode(runCode(ctx, err), err))
 			wh = nil
-			err = undoFailedRun(ctx, env, steps, forwardID, r.Options, err, func() *webhook {
+			// The undo doesn't undo the failed step. Read before the undo adds
+			// its own events.
+			left := halfDone(planEvents, err)
+			var whole bool
+			whole, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, err, func() *webhook {
 				return newWebhook(g.tool, strings.Join(path, " "), tgt, values, reason, change, forwardID, false, outside, standard, env.Prompt)
 			})
+			undone = whole && !left
 		}
 	}
 	if err == nil && reverting != nil {

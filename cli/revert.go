@@ -101,14 +101,15 @@ func notUndone(events []engine.Event) []string {
 // undoFailedRun undoes what a run that failed had changed, when its action was
 // started with --undo-on-failure: the steps that run changed, in reverse order,
 // as a revert of it, which runs after the failed run ended and is a run of its
-// own. It returns the failure, with what went wrong undoing it if something did.
-func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, failure error, hook func() *webhook) error {
+// own. It returns the failure, with what went wrong undoing it if something did;
+// whole says that every step the run changed was undone.
+func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, failure error, hook func() *webhook) (whole bool, err error) {
 	rv, err := revertOf(ctx, o.Dir.Audit(), id, steps)
 	if err != nil {
-		return errors.Join(failure, fmt.Errorf("couldn't undo it: %w", err))
+		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", err))
 	}
 	if len(rv.steps) == 0 {
-		return failure // it changed nothing
+		return false, failure // it changed nothing
 	}
 	fmt.Fprintf(env.Prompt, "run %s failed; undoing the steps it changed\n", id)
 	rv.noteMarked(env.Prompt)
@@ -121,12 +122,12 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 	err = (&engine.Runner{Steps: rv.steps, Options: o}).Run(ctx, env)
 	wh.end(ctx, withCode(runCode(ctx, err), err))
 	if err != nil {
-		return errors.Join(failure, fmt.Errorf("undoing it failed: %w; continue the undo with --revert %s --resume", err, id))
+		return false, errors.Join(failure, fmt.Errorf("undoing it failed: %w; continue the undo with --revert %s --resume", err, id))
 	}
 	if left := env.NotUndone - before; left > 0 {
-		return errors.Join(failure, fmt.Errorf("%s it changed can't be undone: no undo is declared for them", plural(left, "step")))
+		return false, errors.Join(failure, fmt.Errorf("%s it changed can't be undone: no undo is declared for them", plural(left, "step")))
 	}
-	return failure
+	return true, failure
 }
 
 // short is the start of a run's ID that runs shows.
