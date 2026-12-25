@@ -59,6 +59,10 @@ func lockHeld(path string) error {
 	return nil
 }
 
+// openFile is os.OpenFile; a test replaces it to put another process between
+// an open that failed and the look at the directory.
+var openFile = os.OpenFile
+
 // lock takes an exclusive flock on path that waits only for a short time (see
 // lockTries), making its directory if it is missing. The lock is released when the returned file is closed or
 // the process exits.
@@ -66,10 +70,13 @@ func lockHeld(path string) error {
 // Whoever holds the lock can remove the lock file and its directory, as
 // cleaning old runs does once a directory has none left. So a lock is only
 // kept when the file locked is still the one at path, and a directory that
-// is gone is made again.
+// is gone is made again. Another run can make or remove the directory between
+// any two of these calls, so an open that found nothing is tried again.
 func lock(path string) (*os.File, error) {
+	var openErr error // why the last try could not open the file
 	for range 10 {
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+		f, err := openFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+		openErr = nil
 		if err != nil {
 			// Make the directory, and say why when it can't be made: a state
 			// directory that is read-only or a file is what a person has to fix.
@@ -77,9 +84,11 @@ func lock(path string) (*os.File, error) {
 				if mkerr := os.MkdirAll(filepath.Dir(path), 0o700); mkerr != nil {
 					return nil, mkerr
 				}
-				continue
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return nil, fmt.Errorf("open lock: %w", err)
 			}
-			return nil, fmt.Errorf("open lock: %w", err)
+			openErr = err
+			continue
 		}
 		if err := flock(f, syscall.LOCK_EX); err != nil {
 			f.Close()
@@ -94,6 +103,9 @@ func lock(path string) (*os.File, error) {
 			return f, nil
 		}
 		f.Close() // removed while it was being taken
+	}
+	if openErr != nil {
+		return nil, fmt.Errorf("open lock: %w", openErr) // such as a link to nowhere
 	}
 	// Removed again and again: something else is at work here.
 	return nil, fmt.Errorf("%w: %s", ErrLocked, path)
