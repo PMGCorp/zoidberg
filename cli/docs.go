@@ -104,7 +104,7 @@ func markdown(tool string, systems []System) string {
 		{ExitNeedsPerson, "A step needed a person, and the run couldn't ask."},
 		{ExitLocked, locked},
 		{ExitWouldChange, "A dry run with `--exit-code`, or `check`, found a step that would change something."},
-		{ExitCouldntCheck, "`check` couldn't check an action (a check failed, or a run of it is in progress), or checked none."},
+		{ExitCouldntCheck, "`check` couldn't check an action (a check failed, or a run of it, or one that holds what it changes, is in progress), or checked none."},
 		{ExitOutsideWindow, "The target's maintenance window is closed, and `--outside-window` wasn't given."},
 		{ExitPlanRefused, "A plan can't be used: it isn't approved, has expired, was applied, was edited or is out of date; or the target needs a plan."},
 		{ExitNotAllowed, "The target's rules don't let this user do it: run, resume, apply, revert, run outside the window, or approve a plan."},

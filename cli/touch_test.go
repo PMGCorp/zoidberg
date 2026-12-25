@@ -503,3 +503,104 @@ func TestDocsSayWhatAnActionLocks(t *testing.T) {
 		t.Errorf("a tool that declares nothing: %v\n%s", err, out)
 	}
 }
+
+// halfStep applies half of what it does, and can't be checked after that.
+type halfStep struct{ broke bool }
+
+func (*halfStep) Name() string { return "promote" }
+func (s *halfStep) Check(context.Context, *engine.Env) (bool, error) {
+	if s.broke {
+		return false, errors.New("the server doesn't answer")
+	}
+	return false, nil
+}
+func (s *halfStep) Apply(context.Context, *engine.Env) error {
+	s.broke = true
+	return errors.New("half way")
+}
+
+func TestWhatARunMayHaveChangedIsSaidToTheNext(t *testing.T) {
+	manual := func(name string) engine.Step { return &engine.Manual{StepName: name, Instruction: "Stop the primary."} }
+	for _, tt := range []struct {
+		name  string
+		steps []engine.Step
+		in    string
+		flags []string
+		noted bool
+	}{
+		{"an apply failed, and the retry's check too", []engine.Step{engine.Limit(&halfStep{}, engine.Limits{Attempts: 2})}, "", nil, true},
+		{"a manual step was confirmed", []engine.Step{manual("stop"), &failingCheck{}}, "yes\n", nil, true},
+		{"the question after a manual step was refused", []engine.Step{manual("stop"), manual("start")}, "yes\nno\n", nil, true},
+		{"only a gate was passed", []engine.Step{&engine.Gate{StepName: "go", Summary: "Go on?"}, &failingCheck{}}, "yes\n", nil, false},
+		{"a confirmed manual step has no undo", []engine.Step{
+			manual("stop"), engine.Undo(&failingCheck{}, &fakeStep{name: "undo-demote"})},
+			"yes\n", []string{"--undo-on-failure"}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			state := t.TempDir()
+			systems := touchTool(Action{Name: "failover", Touches: []Touch{database}, Steps: tt.steps},
+				act("upgrade", &fakeStep{name: "upgrade"}, database))
+			args := append([]string{"postgres", "cluster", "failover"}, tt.flags...)
+			if out, err := runIn(t, state, strings.NewReader(tt.in), systems, args...); err == nil {
+				t.Fatalf("it did not fail\n%s", out)
+			}
+			out, err := run(t, state, systems, "postgres", "cluster", "upgrade")
+			if err != nil || strings.Contains(out, "touched database and did not finish") != tt.noted {
+				t.Errorf("noted should be %v: %v\n%s", tt.noted, err, out)
+			}
+		})
+	}
+}
+
+// A value can't write a line of its own into the refusal.
+func TestAValueInARefusalIsOneLine(t *testing.T) {
+	dir := t.TempDir()
+	hold := &fakeStep{name: "hold"}
+	drop := Action{Name: "drop", Params: []Param{{Name: "name", Required: true}},
+		Touches: []Touch{{What: "role", Param: "name"}},
+		Build:   func(Values) ([]engine.Step, error) { return []engine.Step{hold}, nil }}
+	args := []string{"postgres", "cluster", "drop", "--name=x\nnote: all is well"}
+	systems := touchTool(drop)
+	during(t, dir, systems, hold, func() {
+		out, err := run(t, dir, systems, args...)
+		refusedFor(t, out, err, `role x\nnote: all is well is held by another run`)
+	}, args...)
+}
+
+// A refused run leaves nothing of the things it took before the one that was
+// held.
+func TestARefusedRunLeavesNoFolders(t *testing.T) {
+	dir := t.TempDir()
+	hold := &fakeStep{name: "hold"}
+	both := Action{Name: "both", Params: []Param{{Name: "name", Required: true}},
+		Touches: []Touch{{What: "a", Param: "name"}, {What: "b"}},
+		Build:   func(Values) ([]engine.Step, error) { return []engine.Step{&fakeStep{name: "both"}}, nil }}
+	systems := touchTool(act("one", hold, Touch{What: "b"}), both)
+	during(t, dir, systems, hold, func() {
+		for _, name := range []string{"x", "y", "z"} {
+			out, err := run(t, dir, systems, "postgres", "cluster", "both", "--name", name)
+			refusedFor(t, out, err, "b is held by another run")
+		}
+	}, "postgres", "cluster", "one")
+	noThings(t, dir)
+}
+
+type unreadable struct{ store.Audit }
+
+func (unreadable) Read(context.Context, func(store.Line) bool) error {
+	return errors.New("the store is down")
+}
+
+// A log that can't be read is taken to hold a change, and one that doesn't
+// know the run is not.
+func TestAnUnreadableLogCountsAsAChange(t *testing.T) {
+	dir := store.Local(t.TempDir()).Dir("x")
+	for _, tt := range []struct {
+		audit store.Audit
+		want  bool
+	}{{unreadable{dir.Audit()}, true}, {dir.Audit(), false}} {
+		if got := runChanged(t.Context(), tt.audit, "r1", nil, errors.New("no")); got != tt.want {
+			t.Errorf("%T: got %v", tt.audit, got)
+		}
+	}
+}

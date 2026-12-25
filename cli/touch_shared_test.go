@@ -161,7 +161,7 @@ func TestUnlockBreaksTheLocksOfTheThingsTheRunHolds(t *testing.T) {
 		{"the run's own lock has already ended", false, holds("postgres cluster failover", failoverKey), []string{databaseKey},
 			[]string{"unlocked database: it was held by bob@laptop"}, []string{"broke the lock of database held by bob@laptop"}},
 		{"another action holds the thing", true, holds("postgres cluster upgrade", "postgres/cluster/upgrade"), []string{failoverKey},
-			[]string{"database was not unlocked: postgres cluster upgrade holds it", "If that run is gone: tool postgres cluster upgrade --unlock --reason 'why'"},
+			[]string{"database was not unlocked: postgres cluster upgrade holds it", "postgres cluster upgrade --unlock --reason 'why'"},
 			[]string{"broke the lock held by bob@laptop\""}},
 		{"a holder that has not said which it is", true, nil, []string{failoverKey},
 			[]string{"database was not unlocked: it is held by a run that has not said which"}, nil},
@@ -176,7 +176,7 @@ func TestUnlockBreaksTheLocksOfTheThingsTheRunHolds(t *testing.T) {
 			// A run is refused first, and told how to go on.
 			out, err := run(t, state, systems, "postgres", "cluster", "upgrade")
 			refusedFor(t, out, err, "database is held by another run")
-			if tt.rec != nil && !strings.Contains(err.Error(), "its lock ends by itself within 3 minutes, or: tool "+tt.rec.Holder.Action+" --unlock --reason 'why'") {
+			if tt.rec != nil && !strings.Contains(err.Error(), "its lock ends by itself within 3 minutes, or: tool --state-dir "+state+" "+tt.rec.Holder.Action+" --unlock --reason 'why'") {
 				t.Errorf("message: %v", err)
 			}
 
@@ -286,5 +286,128 @@ func TestThingsStayHeldThroughTheUndo(t *testing.T) {
 	}
 	if out, err := run(t, state, systems, "postgres", "cluster", "failover", "--undo-on-failure"); ExitCode(err) == 0 || !ran {
 		t.Fatalf("ran=%v err=%v\n%s", ran, err, out)
+	}
+}
+
+// After --undo-on-failure the note goes only when the failure changed nothing
+// itself and everything before it was undone.
+func TestAnUndoneRunIsNotedOnlyWhenSomethingIsLeft(t *testing.T) {
+	no := errors.New("no")
+	undo := []string{"--undo-on-failure"}
+	for _, tt := range []struct {
+		name  string
+		runs  [][]string  // the failovers that fail
+		undo  *fakeStep   // nil: the first step has no undo
+		last  engine.Step // the one that fails
+		noted bool
+	}{
+		{"a check failed", [][]string{undo}, &fakeStep{name: "undo-first"}, &failingCheck{}, false},
+		{"a refused gate undoes nothing", [][]string{undo}, &fakeStep{name: "undo-first"}, &engine.Gate{StepName: "go", Summary: "Go on?"}, true},
+		{"an apply failed", [][]string{undo}, &fakeStep{name: "undo-first"}, &fakeStep{name: "broken", applyErr: no}, true},
+		{"a verify failed", [][]string{undo}, &fakeStep{name: "undo-first"}, &fakeStep{name: "broken", noEffect: true}, true},
+		{"a step was retried", [][]string{undo}, &fakeStep{name: "undo-first"}, engine.Limit(&failingCheck{}, engine.Limits{Attempts: 2}), true},
+		// An earlier invocation may have left half of a step, and this one
+		// can't tell.
+		{"undone on a resume", [][]string{nil, {"--resume", "--undo-on-failure"}}, &fakeStep{name: "undo-first"}, &failingCheck{}, true},
+		{"the undo failed", [][]string{undo}, &fakeStep{name: "undo-first", applyErr: no}, &failingCheck{}, true},
+		{"a step has no undo", [][]string{undo}, nil, &failingCheck{}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			state := t.TempDir()
+			var first engine.Step = &fakeStep{name: "first"}
+			if tt.undo != nil {
+				first = engine.Undo(first, tt.undo)
+			}
+			// A second step with an undo, so that there is one to run when the
+			// first has none.
+			second := engine.Undo(&fakeStep{name: "second"}, &fakeStep{name: "undo-second"})
+			failover := Action{Name: "failover", Touches: []Touch{database}, Steps: []engine.Step{first, second, tt.last}}
+			systems := touchTool(failover, act("upgrade", &fakeStep{name: "upgrade"}, database))
+			for _, flags := range tt.runs {
+				args := append([]string{"postgres", "cluster", "failover"}, flags...)
+				if out, err := runIn(t, state, strings.NewReader("no\n"), systems, args...); err == nil {
+					t.Fatalf("it did not fail\n%s", out)
+				}
+			}
+			out, err := run(t, state, systems, "postgres", "cluster", "upgrade")
+			if err != nil || strings.Contains(out, "touched database and did not finish") != tt.noted {
+				t.Errorf("noted should be %v: %v\n%s", tt.noted, err, out)
+			}
+		})
+	}
+}
+
+// An undone run says nothing of its own, and takes nothing from what an earlier
+// run of the same action left.
+func TestAnUndoneRunKeepsAnEarlierRunsNote(t *testing.T) {
+	state := t.TempDir()
+	again := &fakeStep{name: "again"}
+	failover := Action{Name: "failover", Touches: []Touch{database}, Steps: []engine.Step{
+		&fakeStep{name: "kept"}, engine.Undo(again, &fakeStep{name: "undo-again"}), &failingCheck{}}}
+	systems := touchTool(failover, act("upgrade", &fakeStep{name: "upgrade"}, database))
+	for _, flags := range [][]string{nil, {"--undo-on-failure"}} {
+		again.done = false
+		if out, err := run(t, state, systems, append([]string{"postgres", "cluster", "failover"}, flags...)...); err == nil {
+			t.Fatalf("it did not fail\n%s", out)
+		}
+	}
+	out, err := run(t, state, systems, "postgres", "cluster", "upgrade")
+	if err != nil || !strings.Contains(out, "touched database and did not finish") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+func TestUnlockBuildsOnlyForWhatTouches(t *testing.T) {
+	broken := func(touches ...Touch) Action {
+		return Action{Name: "failover", Touches: touches,
+			Build: func(Values) ([]engine.Step, error) { return nil, errors.New("the inventory is down") }}
+	}
+	for _, tt := range []struct {
+		name    string
+		touches []Touch
+		says    bool
+	}{
+		{"nothing declared", nil, false},
+		{"a thing declared", []Touch{database}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, state := withSharedStore(t), t.TempDir()
+			s.die(t, state, failoverKey, nil)
+			out, err := run(t, state, touchTool(broken(tt.touches...)), "postgres", "cluster", "failover", "--unlock", "--reason", "gone")
+			if err != nil || !slices.Equal(s.unlocked, []string{failoverKey}) || !strings.Contains(out, "unlocked postgres cluster failover") {
+				t.Errorf("unlocked %q: %v\n%s", s.unlocked, err, out)
+			}
+			said := strings.Contains(out, "the things it locks weren't looked at: the inventory is down")
+			if said != tt.says {
+				t.Errorf("said=%v, want %v:\n%s", said, tt.says, out)
+			}
+		})
+	}
+}
+
+// The command a refused run prints is the one that runs: it leaves out what the
+// target sets, keeps an empty value the environment would fill, and begins with
+// what the tool needs.
+func TestTheUnlockCommandCanBePasted(t *testing.T) {
+	s, state := withSharedStore(t), t.TempDir()
+	config := filepath.Join(t.TempDir(), "targets.json")
+	if err := os.WriteFile(config, []byte(`{"targets":{"prod":{"settings":{"host":"db-1"}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REGION", "eu")
+	failover := Action{Name: "failover", Touches: []Touch{database},
+		Params: []Param{{Name: "host", Required: true}, {Name: "name"}, {Name: "region", Env: "REGION"}},
+		Build:  func(Values) ([]engine.Step, error) { return []engine.Step{&fakeStep{name: "f"}}, nil }}
+	systems := touchTool(failover, act("upgrade", &fakeStep{name: "upgrade"}, database))
+	const key = thingsDir + "/target-prod/database"
+	rec := holds("postgres cluster failover", "postgres/cluster/failover/elsewhere")
+	rec.Holder.Target, rec.Holder.Params = "prod", map[string]string{"host": "db-1", "name": "my orders", "region": ""}
+	s.die(t, state, key, rec)
+
+	out, err := run(t, state, systems, "--config", config, "--target", "prod", "postgres", "cluster", "upgrade")
+	refusedFor(t, out, err, "database on prod is held by another run")
+	want := "or: tool --state-dir " + state + " --config " + config + " --target prod postgres cluster failover '--name=my orders' --region= --unlock --reason 'why'"
+	if err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("message: %v\nwant it to end %q", err, want)
 	}
 }

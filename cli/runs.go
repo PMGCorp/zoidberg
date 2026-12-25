@@ -1054,6 +1054,12 @@ func resumeCommand(g *globals, r *runInfo) string {
 // resumeCommandFor is resumeCommand with only the recorded values that keep(name) says to
 // give: a value left out must be one that leaving its flag out gives again. nil gives all.
 func resumeCommandFor(g *globals, r *runInfo, keep func(name string) bool) string {
+	return commandFor(g, r, keep, "--resume")
+}
+
+// commandFor is the command line of r's action with its target and values, as
+// resumeCommandFor says, and end after them.
+func commandFor(g *globals, r *runInfo, keep func(name string) bool, end ...string) string {
 	args := []string{g.tool}
 	if *g.stateDir != "" {
 		args = append(args, "--state-dir", *g.stateDir)
@@ -1084,7 +1090,7 @@ func resumeCommandFor(g *globals, r *runInfo, keep func(name string) bool) strin
 		}
 		args = append(args, "--"+k+"="+v)
 	}
-	args = append(args, "--resume")
+	args = append(args, end...)
 	for i, a := range args {
 		args[i] = shellQuote(a)
 	}

@@ -21,7 +21,7 @@ import (
 // run that crashed in a store whose locks outlive their holders, or a holder
 // that is known to be gone and whose lease hasn't run out. The break is
 // recorded in the history, with who did it, whose lock it was and why.
-func unlockAction(cmd *cobra.Command, tool string, st store.Store, key string, things []thing, path []string, tgt *target, values Values, reason, change string) error {
+func unlockAction(cmd *cobra.Command, g *globals, st store.Store, key string, things []thing, unseen error, path []string, tgt *target, values Values, reason, change string) error {
 	ctx := cmd.Context()
 	dir := st.Dir(key)
 	u, ok := dir.(store.Unlocker)
@@ -37,9 +37,12 @@ func unlockAction(cmd *cobra.Command, tool string, st store.Store, key string, t
 		name += " on " + tgt.name
 	}
 	out := cmd.OutOrStdout()
+	if unseen != nil {
+		defer fmt.Fprintf(out, "warning: %s\n", printable.Line(fmt.Sprintf("the things it locks weren't looked at: %v; a lock of one ends by itself within 3 minutes", unseen)))
+	}
 	// The run's lock and the things' end at different moments after a crash, so
 	// the things are looked at whether or not the run's was still held.
-	broke, holders, err := unlockThings(ctx, tool, st, key, things, out)
+	broke, holders, err := unlockThings(ctx, g, st, key, things, out)
 	if held == "" && len(broke) == 0 {
 		if err != nil {
 			return withCode(ExitFailed, err)
@@ -76,7 +79,7 @@ func unlockAction(cmd *cobra.Command, tool string, st store.Store, key string, t
 // unlockThings breaks the lock of each thing whose record says the run at key
 // holds it, and says of the others that they are left. It gives the labels of
 // those it broke and who held them.
-func unlockThings(ctx context.Context, tool string, st store.Store, key string, things []thing, out io.Writer) (broke, holders []string, err error) {
+func unlockThings(ctx context.Context, g *globals, st store.Store, key string, things []thing, out io.Writer) (broke, holders []string, err error) {
 	for _, t := range things {
 		dir := st.Dir(t.key)
 		held := dir.Held(ctx)
@@ -101,7 +104,7 @@ func unlockThings(ctx context.Context, tool string, st store.Store, key string, 
 		case !errors.Is(held, store.ErrLocked):
 			return broke, holders, fmt.Errorf("unlock %s: %w", t.label, held)
 		case rerr == nil && h != nil:
-			fmt.Fprintln(out, printable.Line(fmt.Sprintf("%s was not unlocked: %s holds it, started by %s. If that run is gone: %s", t.label, h.describe(), h.who(), unlockCommand(tool, *h))))
+			fmt.Fprintln(out, printable.Line(fmt.Sprintf("%s was not unlocked: %s holds it, started by %s. If that run is gone: %s", t.label, h.describe(), h.who(), unlockCommand(g, *h))))
 		default:
 			fmt.Fprintln(out, printable.Line(fmt.Sprintf("%s was not unlocked: it is held by a run that has not said which; if it is gone, the lock ends by itself within 3 minutes", t.label)))
 		}

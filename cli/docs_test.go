@@ -97,7 +97,7 @@ const wantDocs = "# tool\n\n" +
 	"| 3 | A step needed a person, and the run couldn't ask. |\n" +
 	"| 4 | Another run of the same action holds the lock. |\n" +
 	"| 5 | A dry run with `--exit-code`, or `check`, found a step that would change something. |\n" +
-	"| 6 | `check` couldn't check an action (a check failed, or a run of it is in progress), or checked none. |\n" +
+	"| 6 | `check` couldn't check an action (a check failed, or a run of it, or one that holds what it changes, is in progress), or checked none. |\n" +
 	"| 7 | The target's maintenance window is closed, and `--outside-window` wasn't given. |\n" +
 	"| 8 | A plan can't be used: it isn't approved, has expired, was applied, was edited or is out of date; or the target needs a plan. |\n" +
 	"| 9 | The target's rules don't let this user do it: run, resume, apply, revert, run outside the window, or approve a plan. |\n" +

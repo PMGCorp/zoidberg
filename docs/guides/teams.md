@@ -110,7 +110,10 @@ pgops is build v1.3.9, which is older; target prod needs build v1.4.0 or later (
   affected.
 - **What is held to it.** A run, `--resume`, `--revert`, `apply` and each target of a fleet. A dry run,
   `--plan`, `check` and the commands that only read are not, so an old build can still show what it
-  would do. `rules explain` says whether this build is new enough.
+  would do. `rules explain` says whether this build is new enough. An old build that finishes a newer
+  build's failed run leaves that run's
+  [did-not-finish note](../concepts.md#locking-what-an-action-changes) in place, until a run of the
+  action with the same target and values ends ok.
 - **It is in the targets file.** Whoever can pass `--config` another file can take it out; it keeps
   an honest mistake from reaching production, and doesn't stop someone who works around it. See
   [limitations](../reference/limitations.md).
