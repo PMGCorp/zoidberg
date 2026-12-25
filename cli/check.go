@@ -343,6 +343,17 @@ func checkOne(ctx context.Context, g *globals, st store.Store, tgt *target, it c
 		res.Status, res.Error = checkCouldNot, "a run is in progress; check again when it finishes"
 		return res
 	}
+	// Another action's run that holds something this one touches has changed
+	// some of it and not the rest, the same way.
+	things, err := thingsOf(tgt, name, it.act, values, steps)
+	if err != nil {
+		res.Status, res.Error = checkCouldNot, printable.Line(err.Error())
+		return res
+	}
+	if held := thingHeld(ctx, st, things); held != "" {
+		res.Status, res.Error = checkCouldNot, printable.Line(held+" is held by a run; check again when it finishes")
+		return res
+	}
 
 	var targetName string
 	if tgt != nil {

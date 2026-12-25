@@ -230,6 +230,19 @@ type usedLockedError struct {
 func (e *usedLockedError) Error() string { return e.msg }
 func (e *usedLockedError) Unwrap() error { return e.err }
 
+// watchLost stops the run, with cancel, when the lease is lost.
+func watchLost(ctx context.Context, cancel context.CancelCauseFunc, lease store.Lease) {
+	if lost := lease.Lost(); lost != nil {
+		go func() {
+			select {
+			case <-lost:
+				cancel(engine.ErrLockLost)
+			case <-ctx.Done():
+			}
+		}()
+	}
+}
+
 // useLock is a lock a composite holds on an action it uses.
 type useLocks struct {
 	leases []store.Lease
@@ -287,15 +300,7 @@ func lockUses(ctx context.Context, st store.Store, tgt *target, act Action, name
 			return nil, ctx, cancel, err
 		}
 		held.leases = append(held.leases, lease)
-		if lost := lease.Lost(); lost != nil {
-			go func() {
-				select {
-				case <-lost:
-					cancel(engine.ErrLockLost)
-				case <-ctx.Done():
-				}
-			}()
-		}
+		watchLost(ctx, cancel, lease)
 	}
 	return held, ctx, cancel, nil
 }

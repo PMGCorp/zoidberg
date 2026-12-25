@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -88,6 +89,10 @@ func markdown(tool string, systems []System) string {
 	} {
 		p("| %s | %s |\n", f[0], f[1])
 	}
+	locked := "Another run of the same action holds the lock."
+	if anyTouches(systems) {
+		locked = "Another run of the same action holds the lock, or a run holds something this one locks."
+	}
 	p("\n| Exit code | Meaning |\n|---|---|\n")
 	for _, c := range []struct {
 		code int
@@ -97,7 +102,7 @@ func markdown(tool string, systems []System) string {
 		{ExitFailed, "A step failed or was refused, or the run couldn't keep its state. `--resume` continues the run."},
 		{ExitUsage, "A wrong command line, or a `--resume` that can't continue."},
 		{ExitNeedsPerson, "A step needed a person, and the run couldn't ask."},
-		{ExitLocked, "Another run of the same action holds the lock."},
+		{ExitLocked, locked},
 		{ExitWouldChange, "A dry run with `--exit-code`, or `check`, found a step that would change something."},
 		{ExitCouldntCheck, "`check` couldn't check an action (a check failed, or a run of it is in progress), or checked none."},
 		{ExitOutsideWindow, "The target's maintenance window is closed, and `--outside-window` wasn't given."},
@@ -151,6 +156,50 @@ func markdown(tool string, systems []System) string {
 	toc(&b, systems)
 	b.WriteString(body.String())
 	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// anyTouches says whether any action of the tool declares something it touches.
+// A used action is registered too, so the ones it uses need no look of their own.
+func anyTouches(systems []System) bool {
+	for _, sys := range systems {
+		for _, res := range sys.Resources {
+			for _, act := range res.Actions {
+				if len(act.Touches) > 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// locksDocs says what a run of the action holds, its own things and those of
+// the actions it uses, or "" for nothing.
+func locksDocs(name string, act Action) string {
+	var things []string
+	add := func(a Action, of string) {
+		for _, t := range a.Touches {
+			s := "the " + t.What
+			if t.Param != "" {
+				s += " that " + of + "`--" + t.Param + "` names"
+			}
+			if t.AllTargets {
+				s += " (one for all targets)"
+			}
+			if !slices.Contains(things, s) {
+				things = append(things, s)
+			}
+		}
+	}
+	add(act, "")
+	used, _ := usedActions(name, act) // New has refused one that fails
+	for _, u := range used {
+		add(u.act, "`"+printable.Line(u.path)+"`'s ")
+	}
+	if len(things) == 0 {
+		return ""
+	}
+	return "Locks " + strings.Join(things, ", ") + ": while it runs, no other run that locks one of these starts."
 }
 
 // tocMin is how many actions a tool has before its docs get a table of
@@ -265,6 +314,11 @@ func action(b *strings.Builder, path string, act Action) (drawn bool) {
 		} else {
 			p("Rehearsed: the `rehearse` command runs it on a target that isn't production.\n\n")
 		}
+	}
+
+	_, name, _ := strings.Cut(path, " ")
+	if locks := locksDocs(name, act); locks != "" {
+		p("%s\n\n", locks)
 	}
 
 	if err != nil {
