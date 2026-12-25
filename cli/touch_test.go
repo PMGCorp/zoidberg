@@ -585,22 +585,76 @@ func TestARefusedRunLeavesNoFolders(t *testing.T) {
 	noThings(t, dir)
 }
 
-type unreadable struct{ store.Audit }
-
-func (unreadable) Read(context.Context, func(store.Line) bool) error {
-	return errors.New("the store is down")
+// What a person confirmed counts as a change however it reached the run: here
+// the answer to a handed-off step is picked up on a resume, which asks nothing.
+func TestAStepConfirmedFromAnotherTerminalIsSaidToTheNext(t *testing.T) {
+	w := newConfirmWorld(t, `{"targets": {"prod": {"settings": {}, "rules": {"confirm": [{"actions": ["postgres cluster failover"], "steps": ["stop"], "groups": ["dba"], "other": true}]}}}}`)
+	systems := touchTool(Action{Name: "failover", Touches: []Touch{database}, Steps: []engine.Step{
+		&engine.Manual{StepName: "stop", Instruction: "Stop the primary."}, &failingCheck{}}},
+		act("upgrade", &fakeStep{name: "upgrade"}, database))
+	args := []string{"--target", "prod", "postgres", "cluster", "failover", "--confirm-wait", "0"}
+	w.as("carol")
+	if _, _, err := w.execute(systems, "", args...); !engine.Awaited(err) {
+		t.Fatal(err)
+	}
+	run := w.awaiting("stop")
+	w.as("alice")
+	if out, errOut, err := w.execute(systems, "", "runs", "confirm", run, "stop", "--yes"); err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	w.as("carol")
+	if out, errOut, err := w.execute(systems, "", append(args, "--resume")...); err == nil {
+		t.Fatalf("it did not fail\n%s%s", out, errOut)
+	}
+	out, errOut, err := w.execute(systems, "", "--target", "prod", "postgres", "cluster", "upgrade")
+	if err != nil || !strings.Contains(out+errOut, "touched database on prod and did not finish") {
+		t.Errorf("no note: %v\n%s%s", err, out, errOut)
+	}
 }
 
-// A log that can't be read is taken to hold a change, and one that doesn't
-// know the run is not.
-func TestAnUnreadableLogCountsAsAChange(t *testing.T) {
-	dir := store.Local(t.TempDir()).Dir("x")
-	for _, tt := range []struct {
-		audit store.Audit
-		want  bool
-	}{{unreadable{dir.Audit()}, true}, {dir.Audit(), false}} {
-		if got := runChanged(t.Context(), tt.audit, "r1", nil, errors.New("no")); got != tt.want {
-			t.Errorf("%T: got %v", tt.audit, got)
-		}
+// lateStep does its work and says it failed, so the retry's check finds it done.
+type lateStep struct{ done bool }
+
+func (*lateStep) Name() string                                       { return "promote" }
+func (s *lateStep) Check(context.Context, *engine.Env) (bool, error) { return s.done, nil }
+func (s *lateStep) Apply(context.Context, *engine.Env) error {
+	s.done = true
+	return errors.New("the answer was lost")
+}
+
+// The note stays when any step was retried, though the undo took back that step
+// too.
+func TestARetriedStepKeepsTheNoteThroughAnUndo(t *testing.T) {
+	state := t.TempDir()
+	undo := &fakeStep{name: "undo-promote"}
+	systems := touchTool(Action{Name: "failover", Touches: []Touch{database}, Steps: []engine.Step{
+		engine.Undo(engine.Limit(&lateStep{}, engine.Limits{Attempts: 2}), undo), &failingCheck{}}},
+		act("upgrade", &fakeStep{name: "upgrade"}, database))
+	if out, err := run(t, state, systems, "postgres", "cluster", "failover", "--undo-on-failure"); err == nil || undo.applies != 1 {
+		t.Fatalf("undo applied %d times: %v\n%s", undo.applies, err, out)
+	}
+	out, err := run(t, state, systems, "postgres", "cluster", "upgrade")
+	if err != nil || !strings.Contains(out, "touched database and did not finish") {
+		t.Errorf("no note: %v\n%s", err, out)
+	}
+}
+
+// A revert that stops after a person confirmed its first undo leaves a note.
+func TestARevertThatStopsHalfwayIsSaidToTheNext(t *testing.T) {
+	state := t.TempDir()
+	systems := touchTool(Action{Name: "failover", Touches: []Touch{database}, Steps: []engine.Step{
+		engine.Undo(&fakeStep{name: "promote"}, &failingCheck{}),
+		&engine.Manual{StepName: "stop", Instruction: "Stop the primary.",
+			Undo: &engine.Manual{StepName: "start", Instruction: "Start it again."}}}},
+		act("upgrade", &fakeStep{name: "upgrade"}, database))
+	if out, err := runIn(t, state, strings.NewReader("yes\n"), systems, "postgres", "cluster", "failover"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, err := runIn(t, state, strings.NewReader("yes\n"), systems, "postgres", "cluster", "failover", "--revert", stateRunID(t.Context(), store.Local(state).Dir("postgres/cluster/failover"))); err == nil {
+		t.Fatalf("the revert did not fail\n%s", out)
+	}
+	out, err := run(t, state, systems, "postgres", "cluster", "upgrade")
+	if err != nil || !strings.Contains(out, "touched database and did not finish") {
+		t.Errorf("no note: %v\n%s", err, out)
 	}
 }

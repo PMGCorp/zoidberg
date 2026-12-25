@@ -83,15 +83,22 @@ func (s *step) count() int { s.mu.Lock(); defer s.mu.Unlock(); return s.applied 
 // A tool is the same program on every machine, so its steps are shared here:
 // what one machine's run did, the next sees, as it would in the world. The
 // steps' own "was it done" is the world's.
-type tool struct{ a, b, c, post *step }
+type tool struct {
+	a, b, c, post *step
+	touches       bool // ship touches a database
+}
 
 func newTool() *tool {
 	return &tool{a: &step{name: "a"}, b: &step{name: "b"}, c: &step{name: "c"}, post: &step{name: "post"}}
 }
 
 func (tl *tool) systems(secretStep engine.Step) []cli.System {
+	var touches []cli.Touch
+	if tl.touches {
+		touches = []cli.Touch{{What: "database"}}
+	}
 	return []cli.System{{Name: "s", Resources: []cli.Resource{{Name: "r", Actions: []cli.Action{
-		{Name: "ship", Steps: []engine.Step{engine.Undo(tl.a, &step{name: "un-a", always: true}), engine.Undo(tl.b, &step{name: "un-b", always: true}), tl.c}},
+		{Name: "ship", Touches: touches, Steps: []engine.Step{engine.Undo(tl.a, &step{name: "un-a", always: true}), engine.Undo(tl.b, &step{name: "un-b", always: true}), tl.c}},
 		{Name: "soak", Steps: []engine.Step{tl.a, engine.WaitFor("soak", 1200*time.Millisecond), tl.c}},
 		{Name: "promote", Steps: []engine.Step{&engine.Manual{StepName: "promote", Instruction: "Promote the replica in the console."}, tl.post}},
 		{Name: "leak", Params: []cli.Param{{Name: "dsn"}}, Build: func(v cli.Values) ([]engine.Step, error) {
@@ -478,11 +485,18 @@ func TestFrozenStoreEndsTheTool(t *testing.T) {
 		name    string
 		giveUp  bool // Ctrl-C, not the lock lost
 		waiting bool // the step fails, so a history line is already waiting when Ctrl-C comes
-	}{{"the lock is lost", false, false}, {"Ctrl-C", true, false}, {"Ctrl-C with a history line waiting", true, true}} {
+		touches bool // the run holds a thing, and reads the store once more at its end
+	}{
+		{"the lock is lost", false, false, false},
+		{"Ctrl-C", true, false, false},
+		{"Ctrl-C with a history line waiting", true, true, false},
+		{"Ctrl-C, touching a thing", true, false, true},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			sh := newShared(t, `{"prod": {}}`)
 			s3store.SetFailureTimeouts(t.Cleanup, time.Minute, time.Second)
 			frozen := freeze(t)
+			sh.tool.touches = tt.touches
 			alice := sh.machine("alice")
 			started, release := make(chan struct{}), make(chan struct{})
 			sh.tool.b.block = func(ctx context.Context) error {
@@ -533,7 +547,12 @@ func TestFrozenStoreEndsTheTool(t *testing.T) {
 			// second; Ctrl-C needs no wait for the lease.
 			// Everything left to write shares one failedTimeout (a second here):
 			// each line and the lease's release waiting its own would take two.
-			if tt.giveUp && r.took-ctrlCAt.Sub(froze) > 1500*time.Millisecond {
+			// A run that holds a thing gives its last read 3 s more.
+			atMost := 1500 * time.Millisecond
+			if tt.touches {
+				atMost += 3 * time.Second
+			}
+			if tt.giveUp && r.took-ctrlCAt.Sub(froze) > atMost {
 				t.Errorf("the tool ended %v after Ctrl-C, the store being frozen: the waits add up", r.took-ctrlCAt.Sub(froze))
 			}
 			if r.took > 8*time.Second {
