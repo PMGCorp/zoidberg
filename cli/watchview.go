@@ -262,7 +262,16 @@ func (v *view) find(by int, here bool) {
 			texts = append(texts, strings.Join([]string{w.r.Action, w.r.Target, v.what(w, v.listed), short(w.r.ID)}, " "))
 		}
 	} else {
-		texts, _ = v.runLines(v.read)
+		body, _ := v.runLines(v.read)
+		rows, cont := v.split(body)
+		// A row is searched with as much of the next as could finish the text.
+		for i, row := range rows {
+			if i+1 < len(rows) && cont[i+1] {
+				next := []rune(rows[i+1])
+				row += string(next[:min(len(next), utf8.RuneCountInString(v.query)-1)])
+			}
+			texts = append(texts, row)
+		}
 		at = v.scroll
 	}
 	start := 0
@@ -284,8 +293,8 @@ func (v *view) find(by int, here bool) {
 	v.note = "not found: " + v.query
 }
 
-// The screen's lines, each at most one row of the terminal except a command,
-// which is never cut.
+// The screen's lines, each at most one row of the terminal except one of an
+// opened run that the terminal wraps, so that a command is copied whole.
 func (v *view) lines(now time.Time) []string {
 	if v.help {
 		return v.clipped(helpLines[:min(len(helpLines), v.h)])
@@ -301,31 +310,49 @@ func (v *view) lines(now time.Time) []string {
 		head = append(head, "  "+printable.Line(v.failure), "  Trying again in "+shortSpan(v.retry)+".", "")
 	}
 	foot = v.foot()
-	room := max(1, v.h-len(head)-len(foot))
+	bottom := max(0, v.h-len(foot))
+	head = head[:min(len(head), bottom)]
+	room := bottom - len(head)
 	if v.open == nil {
-		body = v.listLines(now, room)
-	} else {
-		v.rows = room
-		// No further than shows the last line at the bottom.
-		last := len(body)
-		for used := 0; last > 0 && used+v.height(body[last-1]) <= room; last-- {
-			used += v.height(body[last-1])
-		}
-		v.scroll = max(0, min(v.scroll, last))
-		body = body[v.scroll:]
+		body = v.listLines(now, max(1, room))
 	}
-	var out []string
-	used := 0
-	for _, l := range append(v.clipped(head), body...) {
-		if used+v.height(l) > v.h-len(foot) {
-			break
-		}
-		out, used = append(out, l), used+v.height(l)
+	rows, cont := v.split(body)
+	if v.open != nil {
+		v.rows = max(1, room)
+		// No further than shows the last row at the bottom.
+		v.scroll = max(0, min(v.scroll, len(rows)-v.rows))
+		rows, cont = rows[v.scroll:], cont[v.scroll:]
 	}
-	for ; used < v.h-len(foot); used++ {
+	out := v.clipped(head)
+	shown := min(room, len(rows))
+	// The rows of a line are written as one again.
+	for i, row := range rows[:shown] {
+		if i > 0 && cont[i] {
+			out[len(out)-1] += row
+		} else {
+			out = append(out, row)
+		}
+	}
+	for range room - shown {
 		out = append(out, "")
 	}
 	return append(out, v.clipped(foot)...)
+}
+
+// split breaks lines into the terminal's rows. cont says which rows the one
+// before runs into.
+func (v *view) split(lines []string) (rows []string, cont []bool) {
+	for _, l := range lines {
+		for first := true; first || l != ""; first = false {
+			n := fitting(l, max(1, v.w))
+			if n == 0 && l != "" {
+				_, n = utf8.DecodeRuneInString(l) // wider than the terminal
+			}
+			rows, cont = append(rows, l[:n]), append(cont, !first)
+			l = l[n:]
+		}
+	}
+	return rows, cont
 }
 
 var helpLines = []string{
@@ -452,7 +479,7 @@ func (v *view) listLines(now time.Time, room int) []string {
 	return v.clipped(append(lines, tail...))
 }
 
-// runLines is the opened run: its lines, and the head above them.
+// runLines is the opened run: the lines that scroll, and the head above them.
 func (v *view) runLines(now time.Time) (body, head []string) {
 	w := *v.open
 	r := w.r
@@ -465,11 +492,12 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 		every = 0 // it isn't read again
 	}
 	head = v.head(title, v.read, every)
+	head = head[:len(head)-1] // the run's lines follow at once
 	info := "run " + printable.Line(short(r.ID)) + "   started " + r.Started.Local().Format(time.TimeOnly)
 	if r.User != "" {
 		info += " by " + printable.Line(r.User)
 	}
-	// The head doesn't scroll, so long values go at the end of the body.
+	// Long values go at the end, after what there is to do.
 	var values []string
 	if len(r.Params) > 0 {
 		all := printable.Line(Values(r.Params).String())
@@ -480,8 +508,7 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 			values = wrap(all, v.w-2)
 		}
 	}
-	head = append(head[:len(head)-1], wrap(info, v.w)...)
-	head = append(head, "")
+	body = append(wrap(info, v.w), "")
 
 	var headline string
 	switch text := w.now.text(now); {
@@ -503,20 +530,19 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 	body = append(body, "")
 	body = append(body, v.stepRows(w, now)...)
 
-	// A command is one line, however long, so that it can be copied. A line
-	// taller than the screen can't be drawn: say where to get it instead.
-	room := v.h - len(head) - 3 // the most the bottom lines take
+	// A command is one line, however long, so that it can be copied. It can be
+	// longer than the screen: then say what to do about it.
+	room := v.h - len(head) - len(v.foot())
 	if !v.failing.IsZero() {
 		room -= 4
 	}
 	command := func(label, cmd string) {
-		if v.height("  "+cmd) > max(1, room) {
-			body = append(body, "", label, "", "  It is too long for this screen. Print it with:", "")
-			cmd = v.base + " runs show " + shellQuote(short(r.ID))
-		} else {
-			body = append(body, "", label, "")
+		body = append(body, "")
+		body = append(body, wrap(label, v.w)...)
+		if rows, _ := v.split([]string{"  " + cmd}); len(rows) > room {
+			body = append(body, wrap("Longer than this screen. Make the window bigger to copy it.", v.w)...)
 		}
-		body = append(body, "  "+cmd)
+		body = append(body, "", "  "+cmd)
 	}
 	switch {
 	case w.now.state == nowWaiting:
@@ -603,12 +629,7 @@ func (v *view) stepRows(w watched, now time.Time) []string {
 	return rows
 }
 
-// height is the rows of the terminal a line takes.
-func (v *view) height(l string) int {
-	return max(1, (textWidth(l)+v.w-1)/max(1, v.w))
-}
-
-// clipped cuts each line to the terminal's width, but not a command.
+// clipped cuts each line to the terminal's width.
 func (v *view) clipped(lines []string) []string {
 	out := make([]string, len(lines))
 	for i, l := range lines {

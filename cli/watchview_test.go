@@ -133,32 +133,69 @@ func TestWatchRunFrames(t *testing.T) {
 	has(t, drawn(t, v), "WAITING")
 }
 
-// A long value can't push the run off the screen.
-func TestWatchRunWithALongValue(t *testing.T) {
-	for _, n := range []int{700, 1700} {
-		v := listView(80, 24)
-		long := strings.Repeat("v", n) + "END"
+// Every part of an opened run can be reached by scrolling, at any size and
+// with any length of value or command.
+func TestWatchRunReachesEverything(t *testing.T) {
+	const flags = " --state-dir /srv/a-state-directory-with-a-long-name --config /etc/guide/a-long-name-too.yaml"
+	for _, tt := range []struct {
+		w, h, value int
+		flags       string
+	}{
+		{80, 24, 700, ""},
+		{80, 24, 1700, ""},
+		{80, 24, 2500, ""}, // the command is longer than the screen
+		{30, 10, 3, flags},
+		{30, 10, 60, ""},
+		{30, 10, 60, flags},
+	} {
+		v := listView(tt.w, tt.h)
+		v.base = "guide" + tt.flags
+		long := strings.Repeat("v", tt.value) + "END"
+		resume := v.base + " site release deploy --notes=" + long + " --resume"
 		v.runs[1].r.Params = map[string]string{"notes": long}
-		v.runs[1].resume = "guide site release deploy --notes=" + long + " --resume"
-		v.runs[1].now.over = true
+		v.runs[1].resume, v.runs[1].now.over = resume, true
 		v.key("j")
 		v.key("l")
-		has(t, drawn(t, v), "WAITING", "STEP", "go-live", "values at the end")
-		seen := ""
-		for range 100 {
-			v.key("j")
-			// A command is one line, which the terminal wraps.
+		frame := func() string {
 			lines := v.lines(watchNow)
-			if strings.TrimSpace(strings.Join(lines[3:len(lines)-1], "")) == "" {
-				t.Fatalf("%d: an empty screen:\n%s", n, strings.Join(lines, "\n"))
+			rows := 0
+			for _, l := range lines {
+				rows += max(1, (textWidth(l)+tt.w-1)/tt.w)
 			}
-			seen += strings.Join(lines, "\n") + "\n"
+			if rows != tt.h {
+				t.Fatalf("%+v: %d rows:\n%s", tt, rows, strings.Join(lines, "\n"))
+			}
+			return strings.Join(lines, "\n")
 		}
-		has(t, seen, "After their answer, continue it with:", "vvvEND")
-		if n == 700 {
-			has(t, seen, "  "+v.runs[1].resume+"\n")
-		} else {
-			has(t, seen, "too long for this screen", "  guide runs show bbbb0000\n")
+		// Row by row, what was on screen adds up to the whole of the run.
+		seen := frame()
+		whole := false
+		for range 500 {
+			at := v.scroll
+			v.key("j")
+			all := frame()
+			whole = whole || strings.Contains(all, "  "+resume+"\n")
+			seen += "\n" + all
+			if v.scroll == at { // j goes no further
+				break
+			}
+		}
+		flat := strings.ReplaceAll(seen, "\n", "")
+		for _, want := range []string{"WAITING", "go-live", "continue", "END", "--resume", "bbbb0000"} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%+v: never saw %q", tt, want)
+			}
+		}
+		// A command that fits the screen is on it as one line, to be copied.
+		if fits := textWidth(resume) < tt.w*(tt.h-6); fits != whole && fits {
+			t.Errorf("%+v: the command was never whole", tt)
+		}
+		if textWidth(resume) > tt.w*tt.h {
+			has(t, flat, "Make the window bigger")
+		}
+		v.key("G")
+		if all := frame(); strings.TrimSpace(strings.Join(strings.Split(all, "\n")[2:tt.h/2], "")) == "" {
+			t.Errorf("%+v: G left an empty screen:\n%s", tt, all)
 		}
 	}
 }
