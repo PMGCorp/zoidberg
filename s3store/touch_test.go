@@ -61,7 +61,7 @@ func TestAThingIsHeldAcrossMachines(t *testing.T) {
 
 	out, err := bob.touching(failover, upgrade, "s", "r", "upgrade")
 	if exitCode(err) != cli.ExitLocked || !strings.Contains(err.Error(), "database on prod is held by another run: s r failover, started by alice@") ||
-		!strings.Contains(err.Error(), "within 3 minutes, or: tool s r failover --target prod --unlock --reason 'why'") {
+		!strings.Contains(err.Error(), "within 3 minutes, or: tool --config "+sh.cfg+" --target prod s r failover --unlock --reason 'why'") {
 		t.Errorf("bob: exit %d, %v\n%s", exitCode(err), err, out)
 	}
 	if upgrade.count() != 0 {
