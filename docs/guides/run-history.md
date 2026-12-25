@@ -81,6 +81,57 @@ step's instruction, a gate's plan and the text of `docs` are printed the same wa
 copied from a runbook can't hide anything. The zero-width joiner and non-joiner (`\u200d`,
 `\u200c`) stay, since emoji sequences and Persian and Indic scripts need them. `--output json` keeps the text exact, and writes those characters as `\uXXXX` escapes, so a line that is printed as it is shows them too ([JSON events](../reference/json-events.md)).
 
+## Watching runs
+
+`runs watch` is the list of `runs` on a full screen that reads the history again while you look.
+`runs watch RUN` opens one run at once, by its ID or enough of its start:
+
+```sh
+go run ./examples/guide runs watch
+go run ./examples/guide runs watch d2e68430
+```
+
+An opened run shows what `runs show` shows of it, shorter: the `now` line, its steps, and the
+commands for what it waits on or to continue it. The commands are written whole, with the
+`--state-dir` and `--config` you gave, so you can copy them. On a short terminal they can be below
+the last row: scroll down. Nothing is confirmed, declined or resumed from the screen. It takes
+the filters of `runs`: `--action`, `--target`, `--result`, `--fleet`, `--change` and `--limit`.
+
+| Keys | What they do |
+|---|---|
+| `j`, `k`, or the down and up arrows | Choose a run; in an opened run, scroll. |
+| `gg`, `G`, or Home and End | The first and the last. |
+| Ctrl-D, Ctrl-U, or Page Down and Page Up | Half a page down and up. |
+| `l` or Enter | Open the run. |
+| `h` or Esc | Go back to the list. |
+| `/`, then `n` and `N` | Find text in what is listed, and go to the next or the previous. It hides nothing and reads nothing from the history. Enter goes, Esc cancels. |
+| `r` | Read again now. |
+| `q` | Quit. Ctrl-C quits too, also while you type. |
+| `?` | List the keys. |
+
+The terminal is given back as it was when you quit, when the tool is stopped by a signal, and
+while it is suspended with Ctrl-Z; `fg` brings the screen back. It needs a terminal that can draw
+a screen: in a pipe, a CI job or with `TERM=dumb` it is refused with exit code 2, and `runs` and
+`runs show` are the way. It isn't available on Windows.
+
+**How often it reads.** The list every 10 seconds, or every minute when the targets file puts the
+history in a shared store; an opened run every 10 seconds, until it has ended `ok`. When a read
+takes long, the next one waits at least ten times as long as it took. When the store doesn't answer, the
+screen keeps the last thing it read, says since when, and tries again after a wait that doubles up
+to five minutes.
+
+**What it costs in S3**, counted against a local test server with one run in each log. A log is one
+action on one target (and, for some actions, one set of values):
+
+| One refresh of | 10 logs | 200 logs |
+|---|---|---|
+| an opened run | 6 requests | 7 requests |
+| the list | 123 requests, as `runs` | 2,423 requests, as `runs` |
+
+A run that wrote no end costs one request more, to ask whether it still holds its lock. More runs in
+a log cost more. A list left open on 200 logs makes about 145,000 requests an hour: open the run
+you wait for, or narrow the list with `--action` or `--target`.
+
 ## A step you fixed by hand
 
 A run stopped at step 4, and you fixed it yourself, from a console or another tool. A plain `--resume`

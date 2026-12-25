@@ -122,7 +122,7 @@ itself refuse to do harm: a conditional write, `IF NOT EXISTS`, a `WHERE` clause
 
 Every run appends to an audit log: who started it, why (`--reason`), each step's result and how
 the run ended. `<tool> runs` lists recent runs, `runs show` shows one run and the command that
-resumes it, and `--output markdown` writes it as a change record for a ticket. See [Run
+resumes it, `runs watch` follows them on a full screen, and `--output markdown` writes it as a change record for a ticket. See [Run
 history](guides/run-history.md) and [Automation](guides/automation.md).
 
 ## Targets

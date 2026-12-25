@@ -31,6 +31,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **New:** `runs show` says in a `now` line what a run that isn't over is doing (running and at which step, stopped, or waiting for a person), and lists the steps a run didn't reach as `not started`. `--output json` and `markdown` are unchanged.
 
+**New:** `runs watch` shows the runs on a full screen that reads them again, and one run's steps, with vim keys and arrows: see [Watching runs](guides/run-history.md#watching-runs). It changes nothing. A tool that uses it needs no change.
+
 ## v0.28.3
 
 **Fixed:** with a history shared in S3, a run waiting for a confirmation could miss a `runs confirm` or `runs decline` from a machine whose clock was behind, since v0.15.0: if that clock was behind by more than the time since the run had started, the run did not see the answer, waited out its time and gave up.
