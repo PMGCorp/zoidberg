@@ -35,7 +35,7 @@ the name of one of the tool's systems.
 | `runs decline` | Decline such a step with a reason, which stops the run as failed. Arguments as for `runs confirm`. |
 | `runs report` | Rank the manual steps by the time people spent on them. |
 | `runs show` | Show one run's steps; the argument is its ID or the start of it. |
-| `runs watch` | Show the runs on a full screen that reads them again, and one run's steps; nothing is changed from it. The argument, which may be left out, is a run's ID or the start of it. |
+| `runs watch` | Show the runs on a full screen that reads them again, and one run's steps; nothing is changed from it. The argument, which may be left out, is a run's ID or the start of it: [Watching runs](../guides/run-history.md#watching-runs). |
 | `runs export` | Write every run of a period as CSV or JSON, for an audit: see [exporting runs](../guides/run-history.md#exporting-runs-for-an-audit). |
 | `<system> config` | Inspect the system's configuration. |
 | `<system> config show` | Print the non-secret configuration and the targets. |
