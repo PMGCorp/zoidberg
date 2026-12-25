@@ -133,6 +133,36 @@ func TestWatchRunFrames(t *testing.T) {
 	has(t, drawn(t, v), "WAITING")
 }
 
+// A long value can't push the run off the screen.
+func TestWatchRunWithALongValue(t *testing.T) {
+	for _, n := range []int{700, 1700} {
+		v := listView(80, 24)
+		long := strings.Repeat("v", n) + "END"
+		v.runs[1].r.Params = map[string]string{"notes": long}
+		v.runs[1].resume = "guide site release deploy --notes=" + long + " --resume"
+		v.runs[1].now.over = true
+		v.key("j")
+		v.key("l")
+		has(t, drawn(t, v), "WAITING", "STEP", "go-live", "values at the end")
+		seen := ""
+		for range 100 {
+			v.key("j")
+			// A command is one line, which the terminal wraps.
+			lines := v.lines(watchNow)
+			if strings.TrimSpace(strings.Join(lines[3:len(lines)-1], "")) == "" {
+				t.Fatalf("%d: an empty screen:\n%s", n, strings.Join(lines, "\n"))
+			}
+			seen += strings.Join(lines, "\n") + "\n"
+		}
+		has(t, seen, "After their answer, continue it with:", "vvvEND")
+		if n == 700 {
+			has(t, seen, "  "+v.runs[1].resume+"\n")
+		} else {
+			has(t, seen, "too long for this screen", "  guide runs show bbbb0000\n")
+		}
+	}
+}
+
 func TestWatchListKeys(t *testing.T) {
 	v := listView(80, 24)
 	v.key("j")
