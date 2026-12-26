@@ -145,62 +145,75 @@ func stepTook(l auditLine, d time.Duration) string {
 		return ""
 	case answered(l):
 		return " (" + tookText(d) + " to answer)"
-	case l.ConfirmedBy != "":
-		return " (took " + tookText(d) + ", the wait for " + l.ConfirmedBy + " included)"
 	}
 	return " (took " + tookText(d) + ")"
 }
 
-// attempts reads the invocations of a run: how many it had, and how long they
-// took, each from its start to its last line. ordered is false when the clock
-// stepped back anywhere in the run's own lines, which then don't say how long it
-// took. A line another command added, to abandon or refuse, is no part of one.
-func attempts(lines []auditLine) (n int, busy time.Duration, ordered bool) {
+// ownTimes is what the lines a run wrote itself say of its time. A line another
+// command added, to abandon, confirm or decline, is none of them, whatever clock
+// it carries.
+type ownTimes struct {
+	n    int           // the invocations
+	busy time.Duration // how long they took, each from its start to its last line
+	last time.Time     // the latest time of them
+	// ended says the last invocation wrote its end, and ordered that the clock
+	// stepped back nowhere: if it did, the lines don't say how long the run took.
+	ended, ordered bool
+}
+
+// attempts reads the invocations of a run from its lines.
+func attempts(lines []auditLine) ownTimes {
+	a := ownTimes{ordered: true}
 	var start, prev time.Time
-	ordered = true
 	for _, l := range lines {
-		own := stepLine(l) || l.Run == "start" || l.Run == "end" && l.Result != "abandoned"
-		if !own {
+		end := l.Run == "end" && l.Result != "abandoned"
+		if !stepLine(l) && l.Run != "start" && !end {
 			continue
 		}
 		if l.Time.Before(prev) {
-			ordered = false
+			a.ordered = false
 		}
 		if l.Run == "start" {
-			n++
+			a.n++
 			start = l.Time
 		} else if !start.IsZero() {
-			busy += max(l.Time.Sub(prev), 0)
+			a.busy += max(l.Time.Sub(prev), 0)
 		}
+		a.ended = end
 		prev = l.Time
+		if l.Time.After(a.last) {
+			a.last = l.Time
+		}
 	}
-	return n, busy, ordered
+	return a
 }
 
 // tookWords says how long a run took in all, for runs show, the change record and
 // runs watch: "" for a run that never started or whose lines can't tell. running
 // says the run holds its lock now. The first number is elapsed_seconds.
 func (r *runInfo) tookWords(running bool) string {
-	n, busy, ordered := attempts(r.Lines)
-	if !r.hasStart || !ordered {
+	a := attempts(r.Lines)
+	if !r.hasStart || !a.ordered {
 		return ""
 	}
-	total := tookText(r.Ended.Sub(r.Started))
-	unfinished := r.Result == "unfinished"
+	took := a.last.Sub(r.Started)
+	total := tookText(took)
+	// Not r.Result: a run killed and then abandoned wrote no end either.
+	unfinished := !a.ended
 	switch {
-	case n > 1 && r.Ended.Sub(r.Started) >= time.Second: // under it, two times under 1s say nothing
+	case a.n > 1 && took >= time.Second: // under it, two times under 1s say nothing
 		to := "end"
 		if unfinished {
 			to = "its last line"
 		}
-		text := fmt.Sprintf("%s from first start to %s, %s of it in its %d attempts", total, to, tookText(busy), n)
+		text := fmt.Sprintf("%s from first start to %s, %s of it in its %d attempts", total, to, tookText(a.busy), a.n)
 		if unfinished && running {
 			text += "; still running"
 		}
 		return text
 	case unfinished && running:
 		return total + " up to the last line written; still running"
-	case unfinished && r.Ended.Sub(r.Started) < time.Second:
+	case unfinished && took < time.Second:
 		return "under 1s: no end was recorded" // "at least under 1s" says nothing
 	case unfinished:
 		return "at least " + total + ": no end was recorded"
