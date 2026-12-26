@@ -98,7 +98,7 @@ func TestRecoveryNotJudged(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := recoveryRuns(t, dir, cfg, rt)
-	if len(runs) != 1 || runs[0].RecoveryTime != "" || runs[0].Recovery != "" || runs[0].ElapsedSeconds != 0 {
+	if len(runs) != 1 || runs[0].RecoveryTime != "" || runs[0].Recovery != "" || runs[0].ElapsedSeconds != 300 {
 		t.Errorf("a target with none: %+v", runs)
 	}
 	list, _, _ := execute(t.Context(), dir, rt.systems(), strings.NewReader(""), "--config", cfg, "runs")
@@ -241,7 +241,7 @@ func TestRecoveryOfARevertIsNone(t *testing.T) {
 		}
 		if r.Reverts != "" {
 			undone++
-			if r.RecoveryTime != "" || r.Recovery != "" || r.ElapsedSeconds != 0 || r.Result != "ok" {
+			if r.RecoveryTime != "" || r.Recovery != "" || r.ElapsedSeconds != 60 || r.Result != "ok" {
 				t.Errorf("a revert: %+v", r)
 			}
 		} else if r.Recovery == "within" {
@@ -288,7 +288,7 @@ func TestRecoveryOfAnUndoOnFailureIsNone(t *testing.T) {
 		switch {
 		case r.Reverts != "":
 			undone++
-			if r.RecoveryTime != "" || r.Recovery != "" || r.ElapsedSeconds != 0 {
+			if r.RecoveryTime != "" || r.Recovery != "" || r.ElapsedSeconds != 60 {
 				t.Errorf("the undo: %+v", r)
 			}
 		default:

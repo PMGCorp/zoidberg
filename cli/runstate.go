@@ -37,6 +37,7 @@ type runNow struct {
 	// unseen is over with an answer that would not be in the run's log: it is
 	// kept under its writer's name, and only the run reads it there.
 	unseen bool
+	held   bool // the run holds its lock now
 }
 
 // lockState is what a probe of a run's lock found.
@@ -91,7 +92,7 @@ func (r *runInfo) now(lock lockState, steps []engine.Step) runNow {
 	if r.Result != "unfinished" && r.Result != "failed" {
 		return runNow{}
 	}
-	var n runNow
+	n := runNow{held: lock == lockHeld && r.Resumable}
 	switch {
 	case r.Result != "unfinished":
 		n.over = true
