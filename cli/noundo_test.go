@@ -13,7 +13,7 @@ import (
 // undoTool is an action where some steps have an undo and some don't, with a
 // gate that shows the plan. none takes the undos away.
 type undoTool struct {
-	none, gone, broken, extra bool
+	none, gone, broken, panics, extra bool
 }
 
 func (u *undoTool) systems() []System {
@@ -26,6 +26,9 @@ func (u *undoTool) systems() []System {
 		Build: func(Values) ([]engine.Step, error) {
 			if u.broken {
 				return nil, errors.New("no such site")
+			}
+			if u.panics {
+				panic("no such site")
 			}
 			write := engine.Step(engine.Undo(&fakeStep{name: "write"}, &fakeStep{name: "unwrite"}))
 			if u.none {
@@ -91,7 +94,7 @@ func TestStepsWithoutUndoAreNamed(t *testing.T) {
 			t.Errorf("plan show as json: %v\n%s", err, out)
 		}
 		// A plan this tool's steps no longer match is still shown.
-		for _, change := range []*bool{&u.extra, &u.broken, &u.gone} {
+		for _, change := range []*bool{&u.extra, &u.broken, &u.panics, &u.gone} {
 			*change = true
 			if out := show(); !strings.HasSuffix(out, "\ncan't tell which steps have no undo: this tool's steps differ from the plan's\n") {
 				t.Errorf("plan show of a changed tool (%+v):\n%s", u, out)

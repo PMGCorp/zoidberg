@@ -916,7 +916,7 @@ func runShowCmd(g *globals) *cobra.Command {
 				}
 				r, lock = probe(cmd.Context(), st, r) // before anything of r is printed
 			}
-			steps := g.stepsOf(r)
+			steps := g.stepsOf(r.Action, r.Target, r.process(), r.Params)
 			w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 			// Everything shown comes from the audit log, whose values and
 			// errors can hold escape sequences.
