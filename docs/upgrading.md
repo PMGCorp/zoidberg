@@ -37,6 +37,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **New:** `runs watch` shows the runs on a full screen that reads them again, and one run's steps, with vim keys and arrows: see [Watching runs](guides/run-history.md#watching-runs). It changes nothing. A tool that uses it needs no change.
 
+**New:** the tool says which steps a revert would leave as changed, before anything changes: see [Rollback](guides/rollback.md). For an action with an undo on some steps only, a dry run adds a `note:` line on stderr, a gate that shows the plan adds a last line (in `--output json`, in the `ask` event's `text`), and `plan show` adds a line after the steps. For an action with no undo at all, `plan show` says so. A run with `--undo-on-failure` says at its start what the flag would leave. A script that compares these outputs whole will see the new lines.
+
 ## v0.28.3
 
 **Fixed:** with a history shared in S3, a run waiting for a confirmation could miss a `runs confirm` or `runs decline` from a machine whose clock was behind, since v0.15.0: if that clock was behind by more than the time since the run had started, the run did not see the answer, waited out its time and gave up.

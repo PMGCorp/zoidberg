@@ -24,8 +24,20 @@ part down:
 An undo's `Check` must say "undone" when the step never ran ("the role is absent", "the file isn't
 there"), which is what `files.Absent` does. A step that is done by a person can be undone by a person: give
 a `Manual` step its undo in its `Undo` field, and an undo can be a `Manual` step too, whose instruction
-the revert shows and waits for. A step with no undo isn't a problem until a run is reverted. `docs` lists each
-step's undo.
+the revert shows and waits for. `docs` lists each step's undo.
+
+A step with no undo is left as it is by a revert, so when an action declares an undo for some steps only, the
+tool names the others before anything changes, such as `no undo is declared for send-welcome, tell-team:
+--revert would leave what they change`:
+
+- a dry run, as a `note:` line on stderr after the steps;
+- a gate's question that shows the plan, as its last line, for the steps it shows;
+- `plan show`, after the steps.
+
+It names the steps that would change something, never a gate or a wait. An action that declares no undo at all
+gets no such line in a dry run or a gate, and `plan show` says `no step of <action> declares an undo`.
+`plan show` reads the undos from your tool's steps: when those are no longer the plan's, it says it can't tell.
+A revert, and a revert's plan, say nothing of it.
 
 ```console
 $ tool --target prod notes site publish --reason "CHG-1235 publish the notes"
@@ -83,6 +95,9 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
 
 **Undo on failure.** `--undo-on-failure` (on an action, and on `apply`) makes a run that fails at a step undo
 the steps it changed so far, in reverse order, as a revert of that run, which is a run of its own in the history.
+Such a run says at its start what the flag would leave: `note: no undo is declared for send-welcome:
+--undo-on-failure would leave what it changes`, naming every step without an undo but gates and waits, since
+nothing is checked yet, or `note: no step of <action> has an undo, so --undo-on-failure would undo nothing`.
 It is off by default, since a half-done change is often better fixed forward: fix the cause and `--resume`, which
 continues the run and doesn't redo what it did. Use the flag when a half-done state is worse than none, such as a
 rollout that must not be left on half the servers, and the steps have undos. A run that was undone can't be
