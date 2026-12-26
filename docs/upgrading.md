@@ -19,6 +19,10 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**New:** `runs show` says [how long a run took](guides/run-history.md), in all and on each step's line, and so do the change record and `runs watch`. `elapsed_seconds` in `runs`, `runs show` and `runs export` is now there for every run that started, not only for one with a recovery time.
+
+**Changed:** the `Took` column of a change record is now the step's time. A retried or handed-off step's whole time is on the line that ended it, and lines that are waiting, retrying, skipped or done in an earlier attempt have none.
+
 **New:** a target with `"webhook_format": "slack"` or `"teams"` sends its webhook [messages that the channel shows](guides/targets.md#messages-in-slack-and-teams), with no relay; without it, nothing changes. An older build of your tool refuses a targets file that has the key (exit code 2, `unknown object member name "webhook_format"`), and refuses a shared policy that has it, so upgrade every build that reads that file or policy before you add it.
 
 **New:** an action can say what it changes, with `cli.Action.Touches`, such as `[]cli.Touch{{What: "database"}}`, and only one run holds that thing at a time, whichever action or values, in a local store and in S3: see [Locking what an action changes](concepts.md#locking-what-an-action-changes). A tool that declares nothing behaves as before. When you add it to a tool, know that:
