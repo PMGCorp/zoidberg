@@ -88,6 +88,7 @@ process a5d3e85416315390
 would-skip  create-dir
 would-apply write-page
 would-apply publish
+no step of notes site publish declares an undo
 $ tool plan approve change.plan
 approved plan 27fe2babec41 as bob; apply it with: tool apply change.plan
 $ tool apply change.plan
@@ -107,7 +108,7 @@ exit 8
    can't be used with `--resume`. Planning needs no window and no approval: it changes nothing.
 2. **Show and approve.** `<tool> plan show FILE` prints the plan as a dry run prints one, with
    who planned it, when it expires and whether it is approved (`--output json` prints the
-   file). `<tool> plan approve FILE` records who approved it and when. The person who planned
+   file). It also says [which steps have no undo](rollback.md). `<tool> plan approve FILE` records who approved it and when. The person who planned
    it can't approve it; an approved, expired or applied plan can't be approved again.
 3. **Apply.** `<tool> apply FILE` takes no values: it runs the plan's action with the plan's
    values against the plan's target, and with the plan's `--reason` unless it is given its own.

@@ -56,6 +56,7 @@ import (
 
 	"github.com/PMGCorp/zoidberg/internal/fastwait"
 	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/stepkind"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -910,6 +911,9 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		defer in.close()
 	}
 
+	// left are the steps of a dry run whose changes a revert would leave.
+	var left []string
+	undoable := r.Reverts == "" && hasUndo(r.Steps)
 	for i, s := range r.Steps {
 		cur = i
 		if err := ctx.Err(); err != nil {
@@ -1113,6 +1117,9 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		}
 		if err != nil && env.DryRun && errors.Is(err, ErrNoOutput) {
 			// An earlier step's Apply would set it; a dry run can't know.
+			if stepkind.Leaves(s) {
+				left = append(left, name)
+			}
 			env.WouldChange++
 			emit(Event{Event: "step", Step: name, Result: Unknown, Error: err.Error() + " yet"})
 			continue
@@ -1141,10 +1148,16 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			if err != nil {
 				return &StepError{Step: name, Phase: "ask", Err: scrub.err(err)}
 			}
+			if stepkind.Leaves(s) {
+				left = append(left, name)
+			}
 			h, handed := r.Handoffs[name]
 			emit(Event{Event: "step", Step: name, Result: WouldAsk, Text: text, HandedOff: handed, Who: h.Who})
 		case env.DryRun:
 			// A dry run writes no audit log: the event is all there is.
+			if stepkind.Leaves(s) {
+				left = append(left, name)
+			}
 			env.WouldChange++
 			emit(Event{Event: "step", Step: name, Result: WouldApply, Changes: describe(ctx, env, s)})
 		case done:
@@ -1170,7 +1183,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			if h, handed := r.Handoffs[name]; handed {
 				rec, askErr = r.handOff(ctx, env, dir, prompt, emit, appendAudit, st.RunID, process, q, h)
 			} else {
-				rec, askErr = ask(ctx, env, prompt, in, q, r.Steps[i+1:], emit)
+				rec, askErr = ask(ctx, env, prompt, in, q, r.Steps[i+1:], undoable, emit)
 			}
 			if askErr != nil {
 				askErr = lockLost(ctx, askErr)
@@ -1194,6 +1207,9 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		if err != nil {
 			return err
 		}
+	}
+	if env.DryRun && undoable && len(left) > 0 {
+		fmt.Fprintf(prompt, "note: %s\n", stepkind.Note("--revert", left))
 	}
 	if keepsState && !env.DryRun {
 		if pe != nil && !pe.ended {

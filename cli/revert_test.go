@@ -17,10 +17,10 @@ import (
 type revTool struct {
 	a, b, c    *fakeStep
 	ua, ub, uc *fakeStep
-	noUndoC    bool           // c has no undo
-	noUndoA    bool           // a has no undo
-	manualUndo *engine.Manual // a's undo, when set, is a manual instruction
-	askBeforeC bool           // a manual step before c
+	noUndoC    bool        // c has no undo
+	noUndoA    bool        // a has no undo
+	manualUndo engine.Step // a's undo, when set, is this step
+	askBeforeC bool        // a manual step before c
 }
 
 func newRevTool() *revTool {

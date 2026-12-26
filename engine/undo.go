@@ -8,6 +8,7 @@ import (
 
 	"encoding/json/v2"
 
+	"github.com/PMGCorp/zoidberg/internal/stepkind"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -43,6 +44,24 @@ func UndoOf(s Step) Step {
 		return s.Undo
 	}
 	return nil
+}
+
+func init() {
+	stepkind.Leaves = func(v any) bool {
+		s := v.(Step)
+		if q, ok := s.(question); ok {
+			if _, gate := q.question(); gate {
+				return false
+			}
+		}
+		return UndoOf(s) == nil && waiterOf(s) == nil && LimitsOf(s).Poll == 0
+	}
+}
+
+// hasUndo reports whether any of the steps declares an undo: the engine says
+// which have none only then, since an action without any never offered undoing.
+func hasUndo(steps []Step) bool {
+	return slices.ContainsFunc(steps, func(s Step) bool { return UndoOf(s) != nil })
 }
 
 // RevertPrefix starts the name of each step of a revert: the step that undoes

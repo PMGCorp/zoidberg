@@ -21,6 +21,7 @@ import (
 
 	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/stepkind"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -310,6 +311,60 @@ func (p *planFile) show(w io.Writer, at time.Time) {
 	}
 }
 
+// undoNote is the line plan show ends with about the steps a revert would leave
+// as changed, or empty. A plan's file doesn't say which steps have an undo, so
+// this tool's steps do, when they are still the plan's.
+func (p *planFile) undoNote(g *globals) string {
+	if p.Reverts != "" {
+		return ""
+	}
+	const cantTell = "can't tell which steps have no undo: this tool's steps differ from the plan's"
+	item, ok := findAction(g, p.Action)
+	if !ok {
+		return cantTell
+	}
+	steps := item.act.Steps
+	if item.act.Build != nil {
+		var err error
+		if steps, err = item.act.Build(maps.Clone(p.Values)); err != nil {
+			return cantTell
+		}
+	}
+	// A target with confirm begins the run with its gate. The plan says so by
+	// its first step, without the targets file being read.
+	if len(p.Steps) > 0 && p.Steps[0].Step == "target "+p.Target {
+		steps = append([]engine.Step{&engine.Gate{StepName: p.Steps[0].Step}}, steps...)
+	}
+	if engine.Fingerprint(item.act.Version, steps) != p.Process {
+		return cantTell
+	}
+	byName := map[string]engine.Step{}
+	for _, s := range steps {
+		if engine.UndoOf(s) != nil {
+			byName[s.Name()] = s
+		}
+	}
+	if len(byName) == 0 {
+		return "no step of " + printable.Line(p.Action) + " declares an undo"
+	}
+	for _, s := range steps {
+		byName[s.Name()] = s
+	}
+	var left []string
+	for _, planned := range p.Steps {
+		switch planned.Result {
+		case engine.WouldApply, engine.Unknown, engine.WouldAsk:
+			if s, ok := byName[planned.Step]; ok && stepkind.Leaves(s) {
+				left = append(left, s.Name())
+			}
+		}
+	}
+	if len(left) == 0 {
+		return ""
+	}
+	return stepkind.Note("--revert", left)
+}
+
 func planCmd(g *globals) *cobra.Command {
 	cmd := group("plan", "Show and approve a saved plan")
 	cmd.Long = `A plan is what a dry run found, saved with --plan FILE on an action, for someone
@@ -329,6 +384,9 @@ else to approve and for "apply" to carry out, and nothing else.`
 				writeJSON(cmd.OutOrStdout(), p)
 			case "text":
 				p.show(cmd.OutOrStdout(), now())
+				if note := p.undoNote(g); note != "" {
+					fmt.Fprintln(cmd.OutOrStdout(), note)
+				}
 			default:
 				return withCode(ExitUsage, fmt.Errorf("--output must be text or json, not %q", output))
 			}
