@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/stepkind"
 	"github.com/PMGCorp/zoidberg/internal/who"
 )
 
@@ -179,9 +180,10 @@ func (a *answers) close() { close(a.want) }
 
 // ask runs a manual step or gate whose Check said not done, and returns the
 // audit record of the answer. It writes the question to prompt. rest is the
-// steps after it, for a gate's plan.
+// steps after it, for a gate's plan, which says which of them have no undo when
+// undoable is true: the run has a step with one, and isn't a revert.
 // An error means the step failed: rec.Result is Refused or Failed.
-func ask(ctx context.Context, env *Env, prompt io.Writer, in *answers, q question, rest []Step, emit func(Event)) (auditRecord, error) {
+func ask(ctx context.Context, env *Env, prompt io.Writer, in *answers, q question, rest []Step, undoable bool, emit func(Event)) (auditRecord, error) {
 	text, gate := q.question()
 	kind := "manual"
 	if gate {
@@ -199,7 +201,7 @@ func ask(ctx context.Context, env *Env, prompt io.Writer, in *answers, q questio
 		var planned string
 		whole := g.Summary == "" && g.Measured == nil
 		if g.Plan || whole {
-			planned = plan(ctx, env, rest)
+			planned = plan(ctx, env, rest, undoable)
 		}
 		// Read after the plan, whose checks can take a while, so the text is
 		// as new as it can be when the question shows.
@@ -249,11 +251,12 @@ func ask(ctx context.Context, env *Env, prompt io.Writer, in *answers, q questio
 // plan says what the steps up to the next gate would do, one line each, as
 // --dry-run shows it. A step whose Check fails is shown with the error,
 // since it may depend on a step before it that hasn't run yet.
-func plan(ctx context.Context, env *Env, rest []Step) string {
+func plan(ctx context.Context, env *Env, rest []Step, undoable bool) string {
 	defer func(step, scope string, params map[string]string) {
 		env.step, env.scope, env.params = step, scope, params
 	}(env.step, env.scope, env.params)
 	var out strings.Builder
+	var left []string
 	for _, s := range rest {
 		q, asks := s.(question)
 		if asks {
@@ -263,6 +266,9 @@ func plan(ctx context.Context, env *Env, rest []Step) string {
 		}
 		env.enter(s)
 		done, err := s.Check(ctx, env)
+		if (err != nil || !done) && stepkind.Leaves(s) {
+			left = append(left, s.Name())
+		}
 		switch {
 		case err != nil:
 			fmt.Fprintf(&out, "%-11s %s (check failed: %v)\n", Unknown, s.Name(), env.redacted(err.Error()))
@@ -279,6 +285,9 @@ func plan(ctx context.Context, env *Env, rest []Step) string {
 				fmt.Fprintf(&out, "    %s\n", strings.ReplaceAll(changes, "\n", "\n    "))
 			}
 		}
+	}
+	if undoable && len(left) > 0 {
+		fmt.Fprintln(&out, stepkind.Note("--revert", left))
 	}
 	return strings.TrimSuffix(out.String(), "\n")
 }

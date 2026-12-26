@@ -165,6 +165,7 @@ import (
 
 	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/stepkind"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -1000,6 +1001,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		r.Awaiting = func(step, who, command string) { wh.awaiting(ctx, step, who, command) }
 		defer func() { wh.end(cmd.Context(), err) }()
 	}
+	if o.undoOnFailure {
+		noteNotUndoable(env.Prompt, strings.Join(path, " "), r.Steps)
+	}
 	err = r.Run(ctx, env)
 	if se, ok := errors.AsType[*engine.StepError](err); ok && resume && se.Phase != "ask" && !dryRun && reverting == nil && !o.undoOnFailure && ctx.Err() == nil {
 		// A resume that failed again, at a step that isn't a gate or a manual step: the person is trying to go
@@ -1453,4 +1457,23 @@ func (s nameSet) add(name string) {
 		panic(fmt.Sprintf("cli: %s: duplicate or reserved command name %q", s.parent, name))
 	}
 	s.seen[name] = true
+}
+
+// noteNotUndoable says, as a run with --undo-on-failure starts, what of action
+// that would leave as changed. Nothing is checked yet, so it names every step
+// without an undo.
+func noteNotUndoable(w io.Writer, action string, steps []engine.Step) {
+	if !slices.ContainsFunc(steps, func(s engine.Step) bool { return engine.UndoOf(s) != nil }) {
+		fmt.Fprintf(w, "note: no step of %s has an undo, so --undo-on-failure would undo nothing\n", printable.Line(action))
+		return
+	}
+	var left []string
+	for _, s := range steps {
+		if stepkind.Leaves(s) {
+			left = append(left, s.Name())
+		}
+	}
+	if len(left) > 0 {
+		fmt.Fprintf(w, "note: %s\n", stepkind.Note("--undo-on-failure", left))
+	}
 }
