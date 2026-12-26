@@ -54,11 +54,13 @@ continue it with: guide site release deploy --notice=5 --version=1.4.0 --resume
 - **A run is `unfinished`** when its last invocation started and wrote no end: it is still
   running, or it was killed (`runs show` says which). A log written by an old version of zoidberg, before audit logs had start and end lines, lists with
   the user blank, and with no result unless a step failed.
-- **How long it took.** `runs show` has a `took` line: from the run's first start to its last line. With time at gates or
+- **How long it took.** `runs show` has a `took` line: from the run's first start to the last line the run wrote itself,
+  so an answer or an abandon added later doesn't count. With time at gates or
   manual steps it says how much of it that was, and a run with several attempts says how much was inside them
   (`3h2m0s from first start to end, 4m12s of it in its 2 attempts`). A run that wrote no end says `at least` that long, or
   `still running` when it holds its lock. A step's line ends with its time (`(took 2m10s)`, or `(4m3s to answer)` for a gate
-  or a manual step someone answered); a finished step with none took under a second, was skipped, or was done in an earlier attempt.
+  or a manual step someone answered); a finished step with none took under a second, was skipped, was done in an earlier attempt, was waited for (it says
+  `after 30s`), was marked done, or had its clock step back.
   A step's time is [counted from the step before it](#how-long-a-step-took-last-time), so a local answer's includes the checks
   that made the question's plan, and a step that was running when the process was killed has none. When the clock stepped
   back during a run, the run shows no total. The change record and an opened `runs watch` run show the same numbers.
@@ -299,8 +301,9 @@ by the objective its first start had.
   The result stays `ok`, so `runs --result ok` finds it. A run with no recovery time shows `ok` as before.
 - **`runs show`** has a `recovery` line, and `--output markdown` a Recovery row in the change record.
 - **`runs --output json`** has `recovery_time` and, for a run that ended ok, `recovery` (`"within"` or `"over"`).
-  `elapsed_seconds` is there for every run that started, with a recovery time or without: the seconds from its first start to
-  its last line, so a run that wrote no end counts up to there.
+  `elapsed_seconds` is there for every run that started, with a recovery time or without (one whose clock stepped back has
+  it only with a recovery time): the seconds from its first start to the last line the run wrote itself, so a run that wrote
+  no end counts up to there.
 - **When it was last drilled** is the newest `ok` run of the action on the target: `runs --action "db restore run" --target prod`,
   or `last_ok` in `rot --output json`.
 
