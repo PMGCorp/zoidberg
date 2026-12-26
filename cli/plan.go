@@ -318,25 +318,9 @@ func (p *planFile) undoNote(g *globals) string {
 	if p.Reverts != "" {
 		return ""
 	}
-	const cantTell = "can't tell which steps have no undo: this tool's steps differ from the plan's"
-	item, ok := findAction(g, p.Action)
-	if !ok {
-		return cantTell
-	}
-	steps := item.act.Steps
-	if item.act.Build != nil {
-		var err error
-		if steps, err = item.act.Build(maps.Clone(p.Values)); err != nil {
-			return cantTell
-		}
-	}
-	// A target with confirm begins the run with its gate. The plan says so by
-	// its first step, without the targets file being read.
-	if len(p.Steps) > 0 && p.Steps[0].Step == "target "+p.Target {
-		steps = append([]engine.Step{&engine.Gate{StepName: p.Steps[0].Step}}, steps...)
-	}
-	if engine.Fingerprint(item.act.Version, steps) != p.Process {
-		return cantTell
+	steps := g.stepsOf(p.Action, p.Target, p.Process, p.Values)
+	if steps == nil {
+		return "can't tell which steps have no undo: this tool's steps differ from the plan's"
 	}
 	byName := map[string]engine.Step{}
 	for _, s := range steps {

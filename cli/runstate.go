@@ -229,26 +229,26 @@ func (r *runInfo) notStarted(n runNow, steps []engine.Step) []string {
 	return rest
 }
 
-// stepsOf is the list of steps r ran, built as answerRun builds it, or nil when
-// this tool's action isn't the one that ran: what its fingerprint says.
-func (g *globals) stepsOf(r *runInfo) []engine.Step {
-	ran := r.process()
-	i := slices.IndexFunc(g.all, func(c checkItem) bool { return strings.Join(c.path, " ") == r.Action })
+// stepsOf is the list of steps of the run or saved plan with fingerprint ran,
+// built as answerRun builds it, or nil when this tool's action isn't the one
+// that ran: what the fingerprint says.
+func (g *globals) stepsOf(action, target, ran string, params map[string]string) []engine.Step {
+	i := slices.IndexFunc(g.all, func(c checkItem) bool { return strings.Join(c.path, " ") == action })
 	if i < 0 || ran == "" {
 		return nil
 	}
 	act := g.all[i].act
 	steps := act.Steps
 	if act.Build != nil {
-		steps = quietBuild(act, Values(maps.Clone(r.Params)))
+		steps = quietBuild(act, Values(maps.Clone(params)))
 	}
 	if engine.Fingerprint(act.Version, steps) == ran {
 		return steps
 	}
 	// A target that asks for a yes adds a gate first. Only its name is in the
 	// fingerprint, so the targets file isn't read for it.
-	if r.Target != "" {
-		steps = append([]engine.Step{&engine.Gate{StepName: "target " + r.Target}}, steps...)
+	if target != "" {
+		steps = append([]engine.Step{&engine.Gate{StepName: "target " + target}}, steps...)
 		if engine.Fingerprint(act.Version, steps) == ran {
 			return steps
 		}

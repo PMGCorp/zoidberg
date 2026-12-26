@@ -174,7 +174,7 @@ func (rd *runReader) watched(ctx context.Context, r *runInfo) watched {
 	key := r.ID + " " + r.process()
 	steps, ok := rd.steps[key]
 	if !ok {
-		steps = rd.g.stepsOf(r)
+		steps = rd.g.stepsOf(r.Action, r.Target, r.process(), r.Params)
 		rd.steps[key] = steps
 	}
 	w.steps = steps
