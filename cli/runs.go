@@ -152,9 +152,11 @@ type runInfo struct {
 	users []string
 	// RecoveryTime is the objective the run began under, as the target wrote it, from
 	// its first start line: a resume doesn't move it. ElapsedSeconds is the time from the
-	// first start to its last line, so a run that wrote no end counts up to there; it is
-	// there for every run that started. Recovery says "within" or "over" for a run that
-	// ended ok; the others are not judged.
+	// first start to the last line the run wrote itself (an answer or an abandon added
+	// later doesn't count), so a run that wrote no end counts up to there. It is there
+	// for every run that started, unless its clock stepped back and it had no recovery
+	// time. Recovery says "within" or "over" for a run that ended ok; the others are
+	// not judged.
 	RecoveryTime   string  `json:"recovery_time,omitempty"`
 	ElapsedSeconds float64 `json:"elapsed_seconds,omitzero"`
 	Recovery       string  `json:"recovery,omitempty"`
@@ -690,12 +692,13 @@ func (r *runInfo) finish() {
 	r.judge()
 }
 
-// judge sets how long the run took from its first start to its last line, what the
-// first start line says it was to take, and whether that was within it. Only a run
-// that ended ok is judged: another shows its time so far.
+// judge sets how long the run took from its first start to the last line it wrote
+// itself, what the first start line says it was to take, and whether that was within
+// it. Only a run that ended ok is judged: another shows its time so far.
 func (r *runInfo) judge() {
-	elapsed := r.Ended.Sub(r.Started)
-	if _, _, ordered := attempts(r.Lines); r.hasStart && ordered {
+	a := attempts(r.Lines)
+	elapsed := a.last.Sub(r.Started) // used only for a run with a start line, one of its own
+	if r.hasStart && a.ordered {
 		r.ElapsedSeconds = elapsed.Seconds()
 	}
 	for _, l := range r.Lines {
