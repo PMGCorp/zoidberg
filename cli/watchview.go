@@ -548,6 +548,11 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 	for _, l := range wrap(printable.Line(headline), v.w-2) {
 		body = append(body, "  "+l)
 	}
+	if took := r.tookWords(w.now.held); took != "" {
+		for _, l := range wrap("took "+took, v.w-2) {
+			body = append(body, "  "+l)
+		}
+	}
 	body = append(body, "")
 	body = append(body, v.stepRows(w, now)...)
 
@@ -609,7 +614,12 @@ func (v *view) stepRows(w watched, now time.Time) []string {
 	} else if w.now.step != "" && !slices.Contains(names, w.now.step) {
 		names = append(names, w.now.step)
 	}
-	times := stepTimes(w.r.Lines).Steps
+	times := map[string]time.Duration{} // of the steps that have one
+	for i, d := range lineTimes(w.r.Lines) {
+		if d != noTime {
+			times[w.r.Lines[i].Step] += d
+		}
+	}
 	sw := len("STEP")
 	for _, n := range names {
 		sw = max(sw, textWidth(printable.Line(n)))
@@ -624,8 +634,8 @@ func (v *view) stepRows(w watched, now time.Time) []string {
 		mark, at, took, result := "  ", "", "", "not started"
 		if ran {
 			at, result = l.Time.Local().Format(time.TimeOnly), l.Result
-			if t := times[name]; engine.FinalResult(engine.Result(l.Result)) {
-				took = timeText(t.Last.Seconds())
+			if d, ok := times[name]; ok && engine.FinalResult(engine.Result(l.Result)) {
+				took = timeText(d.Seconds())
 			}
 			if l.ConfirmedBy != "" {
 				result += " (" + l.ConfirmedBy + ")"

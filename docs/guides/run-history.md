@@ -15,6 +15,7 @@ run      d2e68430-b18a-4eb1-938d-ed6d7c50db72
 action   site release deploy
 values   notice=5 version=1.4.0
 started  2026-11-22 19:39:20 by you
+took     1s from first start to end, under 1s of it in its 2 attempts
 reason   CHG-1234 release 1.4.0
 result   failed at announce
 steps:
@@ -53,6 +54,14 @@ continue it with: guide site release deploy --notice=5 --version=1.4.0 --resume
 - **A run is `unfinished`** when its last invocation started and wrote no end: it is still
   running, or it was killed (`runs show` says which). A log written by an old version of zoidberg, before audit logs had start and end lines, lists with
   the user blank, and with no result unless a step failed.
+- **How long it took.** `runs show` has a `took` line: from the run's first start to its last line. With time at gates or
+  manual steps it says how much of it that was, and a run with several attempts says how much was inside them
+  (`3h2m0s from first start to end, 4m12s of it in its 2 attempts`). A run that wrote no end says `at least` that long, or
+  `still running` when it holds its lock. A step's line ends with its time (`(took 2m10s)`, or `(4m3s to answer)` for a gate
+  or a manual step someone answered); a finished step with none took under a second, was skipped, or was done in an earlier attempt.
+  A step's time is [counted from the step before it](#how-long-a-step-took-last-time), so a local answer's includes the checks
+  that made the question's plan, and a step that was running when the process was killed has none. When the clock stepped
+  back during a run, the run shows no total. The change record and an opened `runs watch` run show the same numbers.
 - **`runs show RUN --output markdown`** (or `md`) writes the run as a Markdown change record
   for a ticket, a wiki or a postmortem. It has the action and target, who started the run and
   why (`--reason`), when it started and ended (in UTC), its result, the run's ID and the
@@ -187,6 +196,7 @@ Here is the record of a publish that failed and was resumed:
 | Started | 2026-03-02 14:05:12 UTC by `you` |
 | Reason | CHG-1234 publish the notes |
 | Ended | 2026-03-02 14:19:44 UTC |
+| Took | 14m32s from first start to end, 10s of it in its 2 attempts |
 | Result | `ok` |
 | Run | `d2e68430-5d1e-4a0b-9c7a-3f1b9f6c2a10` |
 | Process | `a5d3e85416315390` |
@@ -208,8 +218,8 @@ Here is the record of a publish that failed and was resumed:
 
 | Time | Step | Result | Took | By |
 |---|---|---|---|---|
-| 14:19:40 | `create-dir` | done in an earlier attempt | under 1s |  |
-| 14:19:40 | `write-page` | done in an earlier attempt | under 1s |  |
+| 14:19:40 | `create-dir` | done in an earlier attempt |  |  |
+| 14:19:40 | `write-page` | done in an earlier attempt |  |  |
 | 14:19:44 | `publish` | done | 5s |  |
 | 14:19:44 | | ended: ok | | |
 
@@ -288,8 +298,9 @@ by the objective its first start had.
 - **`runs`** says it in the RESULT column: `ok in 22m0s (target 30m)`, or `ok in 41m0s (over target 30m)`.
   The result stays `ok`, so `runs --result ok` finds it. A run with no recovery time shows `ok` as before.
 - **`runs show`** has a `recovery` line, and `--output markdown` a Recovery row in the change record.
-- **`runs --output json`** has `recovery_time`, `elapsed_seconds` and, for a run that ended ok,
-  `recovery` (`"within"` or `"over"`).
+- **`runs --output json`** has `recovery_time` and, for a run that ended ok, `recovery` (`"within"` or `"over"`).
+  `elapsed_seconds` is there for every run that started, with a recovery time or without: the seconds from its first start to
+  its last line, so a run that wrote no end counts up to there.
 - **When it was last drilled** is the newest `ok` run of the action on the target: `runs --action "db restore run" --target prod`,
   or `last_ok` in `rot --output json`.
 

@@ -79,6 +79,9 @@ func writeRecord(w io.Writer, r *runInfo, resume string) {
 	if !r.Ended.Equal(r.Started) {
 		row("Ended", utc(r.Ended))
 	}
+	if took := r.tookWords(false); took != "" {
+		row("Took", took)
+	}
 	row("Result", recordResult(r))
 	row("Run", mdCode(r.ID))
 	if proc := r.process(); proc != "" {
@@ -104,6 +107,7 @@ func writeRecord(w io.Writer, r *runInfo, resume string) {
 		parts[len(parts)-1] = append(parts[len(parts)-1], l)
 	}
 	var errs, credentials []auditLine
+	times, at := lineTimes(r.Lines), 0
 	for i, part := range parts {
 		switch {
 		case len(parts) == 1:
@@ -130,11 +134,11 @@ func writeRecord(w io.Writer, r *runInfo, resume string) {
 			p("%s\n\n", line)
 		}
 		p("| Time | Step | Result | Took | By |\n|---|---|---|---|---|\n")
-		prev := time.Time{}
 		for _, l := range part {
+			d := times[at]
+			at++
 			switch l.Run {
 			case "start":
-				prev = l.Time
 				continue
 			case "end":
 				p("| %s | | %s | | |\n", clock(l.Time), "ended: "+mdText(l.Result))
@@ -154,10 +158,9 @@ func writeRecord(w io.Writer, r *runInfo, resume string) {
 			}
 			result := stepResult(l)
 			took := ""
-			if !prev.IsZero() && !l.Time.Before(prev) { // the clock stepped back: unknown
-				took = tookText(l.Time.Sub(prev))
+			if d != noTime {
+				took = tookText(d)
 			}
-			prev = l.Time
 			by := ""
 			if l.User != "" {
 				by = mdCode(l.User)

@@ -152,8 +152,9 @@ type runInfo struct {
 	users []string
 	// RecoveryTime is the objective the run began under, as the target wrote it, from
 	// its first start line: a resume doesn't move it. ElapsedSeconds is the time from the
-	// first start to the final end (or to the last line, for a run that hasn't ended ok), and
-	// Recovery says "within" or "over" for a run that ended ok; the others are not judged.
+	// first start to its last line, so a run that wrote no end counts up to there; it is
+	// there for every run that started. Recovery says "within" or "over" for a run that
+	// ended ok; the others are not judged.
 	RecoveryTime   string  `json:"recovery_time,omitempty"`
 	ElapsedSeconds float64 `json:"elapsed_seconds,omitzero"`
 	Recovery       string  `json:"recovery,omitempty"`
@@ -689,10 +690,14 @@ func (r *runInfo) finish() {
 	r.judge()
 }
 
-// judge sets what the run's first start line says it was to take, how long it took
-// from its first start to its final end, and whether that was within it. Only a run
+// judge sets how long the run took from its first start to its last line, what the
+// first start line says it was to take, and whether that was within it. Only a run
 // that ended ok is judged: another shows its time so far.
 func (r *runInfo) judge() {
+	elapsed := r.Ended.Sub(r.Started)
+	if _, _, ordered := attempts(r.Lines); r.hasStart && ordered {
+		r.ElapsedSeconds = elapsed.Seconds()
+	}
 	for _, l := range r.Lines {
 		if l.Run != "start" {
 			continue
@@ -705,7 +710,6 @@ func (r *runInfo) judge() {
 		r.RecoveryTime = ""
 		return
 	}
-	elapsed := r.Ended.Sub(r.Started)
 	r.ElapsedSeconds = elapsed.Seconds()
 	if r.Result == "ok" {
 		r.Recovery = "within"
@@ -926,6 +930,10 @@ func runShowCmd(g *globals) *cobra.Command {
 				started += " by " + r.User
 			}
 			fmt.Fprintf(w, "started\t%s\n", printable.Line(started))
+			n := r.now(lock, steps)
+			if took := r.tookWords(n.held); took != "" {
+				fmt.Fprintf(w, "took\t%s\n", took)
+			}
 			if r.Reason != "" {
 				fmt.Fprintf(w, "reason\t%s\n", printable.Line(r.Reason))
 			}
@@ -953,14 +961,14 @@ func runShowCmd(g *globals) *cobra.Command {
 			if len(r.RevertedBy) > 0 {
 				fmt.Fprintf(w, "undone by\t%s\n", printable.Line("run "+strings.Join(r.RevertedBy, ", run ")))
 			}
-			n := r.now(lock, steps)
 			fmt.Fprintf(w, "result\t%s\n", printable.Line(r.resultText()))
 			if text := n.text(time.Now()); text != "" {
 				fmt.Fprintf(w, "now\t%s\n", printable.Line(text))
 			}
 			w.Flush()
 			fmt.Fprintln(out, "steps:")
-			for _, l := range r.Lines {
+			times := lineTimes(r.Lines)
+			for i, l := range r.Lines {
 				at := l.Time.Local().Format(time.TimeOnly)
 				switch {
 				case l.Lease != "":
@@ -1043,6 +1051,7 @@ func runShowCmd(g *globals) *cobra.Command {
 					if l.MarkedBy != "" {
 						line += " (by hand, by " + l.MarkedBy + "): " + l.Reason
 					}
+					line += stepTook(l, times[i])
 					if l.Error != "" {
 						line += ": " + l.Error
 					}

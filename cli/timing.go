@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"path"
 	"time"
@@ -73,22 +74,39 @@ func historyOf(ctx context.Context, st store.Store, key string, action []string,
 	return h
 }
 
+// noTime is the time of a line that has none.
+const noTime = time.Duration(-1)
+
+// lineTimes is how long each of a run's lines took, in the order of lines. A line
+// that ends a step has a time: from the last such line of its invocation, or from
+// the invocation's start, to its own, so what a resume waited is in none. A step
+// that was skipped or resumed didn't run and has none, and neither has a line
+// whose clock is behind the one it is counted from.
+func lineTimes(lines []auditLine) []time.Duration {
+	times := make([]time.Duration, len(lines))
+	var prev time.Time
+	for i, l := range lines {
+		times[i] = noTime
+		switch {
+		case l.Run == "start":
+			prev = l.Time
+		case stepLine(l) && engine.FinalResult(engine.Result(l.Result)):
+			if r := engine.Result(l.Result); r != engine.Skipped && r != engine.Resumed && !prev.IsZero() && !l.Time.Before(prev) {
+				times[i] = l.Time.Sub(prev)
+			}
+			prev = l.Time
+		}
+	}
+	return times
+}
+
 // stepTimes works out how long each step of a run took from its lines, in time
-// order. A step's time is the sum of its spans, one for each invocation that
-// wrote a final line for it, each from the invocation's last final line (or its
-// start) to its own: what a resume waited is not in it.
+// order: the sum of what its lines took, over every invocation.
 func stepTimes(lines []auditLine) *engine.History {
 	h := &engine.History{Steps: map[string]engine.StepTiming{}}
-	var prev time.Time
-	for _, l := range lines {
-		if l.Via != "" || l.Lease != "" {
-			continue // another person's answer, or a credential's line
-		}
-		if l.Run == "start" {
-			prev = l.Time
-			continue
-		}
-		if l.Step == "" || l.Run != "" {
+	times := lineTimes(lines)
+	for i, l := range lines {
+		if !stepLine(l) {
 			continue
 		}
 		t := h.Steps[l.Step]
@@ -98,12 +116,7 @@ func stepTimes(lines []auditLine) *engine.History {
 		if l.Result == string(engine.Parked) {
 			t.Parked = true
 		}
-		if engine.FinalResult(engine.Result(l.Result)) {
-			if r := engine.Result(l.Result); r != engine.Skipped && r != engine.Resumed && !prev.IsZero() {
-				t.Last += max(l.Time.Sub(prev), 0)
-			}
-			prev = l.Time
-		}
+		t.Last += max(times[i], 0)
 		h.Steps[l.Step] = t
 	}
 	for _, t := range h.Steps {
@@ -116,6 +129,92 @@ func stepTimes(lines []auditLine) *engine.History {
 		}
 	}
 	return h
+}
+
+// answered reports whether a person's answer ended l, a gate or a manual step:
+// its time is then the wait for them.
+func answered(l auditLine) bool {
+	return l.Kind != "" && !l.Yes && (l.Result == string(engine.Confirmed) || l.Result == string(engine.Refused))
+}
+
+// stepTook is what runs show adds to a step's line for the time it took: nothing
+// under a second, or when the line already says how long it waited.
+func stepTook(l auditLine, d time.Duration) string {
+	switch {
+	case d < time.Second || l.Waited != "":
+		return ""
+	case answered(l):
+		return " (" + tookText(d) + " to answer)"
+	case l.ConfirmedBy != "":
+		return " (took " + tookText(d) + ", the wait for " + l.ConfirmedBy + " included)"
+	}
+	return " (took " + tookText(d) + ")"
+}
+
+// attempts reads the invocations of a run: how many it had, and how long they
+// took, each from its start to its last line. ordered is false when the clock
+// stepped back anywhere in the run's own lines, which then don't say how long it
+// took. A line another command added, to abandon or refuse, is no part of one.
+func attempts(lines []auditLine) (n int, busy time.Duration, ordered bool) {
+	var start, prev time.Time
+	ordered = true
+	for _, l := range lines {
+		own := stepLine(l) || l.Run == "start" || l.Run == "end" && l.Result != "abandoned"
+		if !own {
+			continue
+		}
+		if l.Time.Before(prev) {
+			ordered = false
+		}
+		if l.Run == "start" {
+			n++
+			start = l.Time
+		} else if !start.IsZero() {
+			busy += max(l.Time.Sub(prev), 0)
+		}
+		prev = l.Time
+	}
+	return n, busy, ordered
+}
+
+// tookWords says how long a run took in all, for runs show, the change record and
+// runs watch: "" for a run that never started or whose lines can't tell. running
+// says the run holds its lock now. The first number is elapsed_seconds.
+func (r *runInfo) tookWords(running bool) string {
+	n, busy, ordered := attempts(r.Lines)
+	if !r.hasStart || !ordered {
+		return ""
+	}
+	total := tookText(r.Ended.Sub(r.Started))
+	unfinished := r.Result == "unfinished"
+	switch {
+	case n > 1 && r.Ended.Sub(r.Started) >= time.Second: // under it, two times under 1s say nothing
+		to := "end"
+		if unfinished {
+			to = "its last line"
+		}
+		text := fmt.Sprintf("%s from first start to %s, %s of it in its %d attempts", total, to, tookText(busy), n)
+		if unfinished && running {
+			text += "; still running"
+		}
+		return text
+	case unfinished && running:
+		return total + " up to the last line written; still running"
+	case unfinished && r.Ended.Sub(r.Started) < time.Second:
+		return "under 1s: no end was recorded" // "at least under 1s" says nothing
+	case unfinished:
+		return "at least " + total + ": no end was recorded"
+	}
+	var asked time.Duration
+	for i, d := range lineTimes(r.Lines) {
+		if answered(r.Lines[i]) {
+			asked += max(d, 0)
+		}
+	}
+	if asked >= time.Second {
+		total += ", " + tookText(asked) + " of it on gates and manual steps"
+	}
+	return total
 }
 
 // cappedStore is a Store whose logs are read backward for no more than n lines.

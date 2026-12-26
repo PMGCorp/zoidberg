@@ -54,6 +54,7 @@ func TestRecordSuccess(t *testing.T) {
 		"| Started | 2026-03-01 10:00:00 UTC by `ops` |\n" +
 		"| Reason | CHG-1234 rotate the keys |\n" +
 		"| Ended | 2026-03-01 10:00:50 UTC |\n" +
+		"| Took | 50s, 10s of it on gates and manual steps |\n" +
 		"| Result | `ok` |\n" +
 		"| Run | `abcdef12-0000` |\n" +
 		"| Process | `0123456789abcdef` |\n\n" +
@@ -61,7 +62,7 @@ func TestRecordSuccess(t *testing.T) {
 		"| `host` | `db.prod` |\n| `n` | `2` |\n\n" +
 		"## Steps\n\n| Time | Step | Result | Took | By |\n|---|---|---|---|---|\n" +
 		"| 10:00:10 | `create-dir` | done | 10s |  |\n" +
-		"| 10:00:20 | `write-page` | already done | 10s |  |\n" +
+		"| 10:00:20 | `write-page` | already done |  |  |\n" +
 		"| 10:00:30 | `approve` (gate) | confirmed | 10s | `lead` |\n" +
 		"| 10:00:40 | `tell-readers` (manual step) | confirmed | 10s | `ops` (--yes) |\n" +
 		"| 10:00:50 | | ended: ok | | |\n\n"
@@ -87,13 +88,13 @@ func TestRecordFailedAndResumed(t *testing.T) {
 		`"run":"end","result":"ok",`+processLine)
 	got := record(t, dir)
 	for _, want := range []string{
-		"| Result | `ok` |",
+		"| Took | 1m20s from first start to end, 1m10s of it in its 2 attempts |\n| Result | `ok` |",
 		"## Attempt 1\n\n2026-03-01 10:00:00 UTC by `ops`: first try\n",
-		"| 10:00:20 | `upload` | retrying (attempt 1) | 10s |  |",
-		"| 10:00:30 | `upload` | failed (attempt 2) | 10s |  |",
+		"| 10:00:20 | `upload` | retrying (attempt 1) |  |  |",
+		"| 10:00:30 | `upload` | failed (attempt 2) | 20s |  |",
 		"| 10:00:40 | | ended: failed | | |",
 		"## Attempt 2, resumed\n\n2026-03-01 10:00:50 UTC by `lead`: host is back\n",
-		"| 10:01:00 | `build` | done in an earlier attempt | 10s |  |",
+		"| 10:01:00 | `build` | done in an earlier attempt |  |  |",
 		"| 10:01:10 | `upload` | done, after waiting (30s, 3 checks) | 10s |  |",
 		"## Errors\n\n- 10:00:20, `upload` (attempt 1): `timeout`\n- 10:00:30, `upload` (attempt 2): `host is down`\n",
 	} {
