@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/printable"
 )
 
 // undoTool is an action where some steps have an undo and some don't, with a
@@ -160,5 +162,54 @@ func TestRevertSaysNothingOfMissingUndos(t *testing.T) {
 		if out := c.mustRun(args...); strings.Contains(out, "would leave") || strings.Contains(out, "declares an undo") || strings.Contains(out, "can't tell") {
 			t.Errorf("%v:\n%s", args, out)
 		}
+	}
+}
+
+// reader is a step whose check reads an output that an earlier step's apply
+// would set. It says done with the error, so only the error can name it.
+type reader struct{ fakeStep }
+
+func (r *reader) Check(_ context.Context, env *engine.Env) (bool, error) {
+	_, err := env.Output("make", "id")
+	return true, err
+}
+
+// The steps the sentence names beyond the plain ones: one whose check fails for
+// want of an output, one that is there only with the plan's own value, and one
+// whose name holds a control character. A polling step is not named.
+func TestStepsWithoutUndoEdges(t *testing.T) {
+	systems := []System{{Name: "notes", Resources: []Resource{{Name: "site", Actions: []Action{{
+		Name:   "publish",
+		Params: []Param{{Name: "page"}},
+		Build: func(v Values) ([]engine.Step, error) {
+			return []engine.Step{
+				&engine.Gate{StepName: "sign off", Plan: true},
+				engine.Undo(&fakeStep{name: "make"}, &fakeStep{name: "unmake"}),
+				&reader{fakeStep{name: "read"}},
+				&fakeStep{name: "page " + v["page"]},
+				&fakeStep{name: "bell\a"},
+				engine.Limit(&fakeStep{name: "ready"}, engine.Limits{Poll: time.Second, Within: time.Minute}),
+			}, nil
+		},
+	}}}}}}
+	sentence := "no undo is declared for read, page home, " + printable.Line("bell\a") + ": --revert would leave what they change\n"
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	state, file := t.TempDir(), filepath.Join(t.TempDir(), "change.plan")
+	run := func(in string, args ...string) (string, string) {
+		t.Helper()
+		out, errOut, _ := execute(t.Context(), state, systems, strings.NewReader(in), args...)
+		return out, errOut
+	}
+	publish := []string{"notes", "site", "publish", "--page", "home"}
+
+	if _, errOut := run("", append(publish, "--dry-run")...); !strings.Contains(errOut, "note: "+sentence) {
+		t.Errorf("dry run:\n%q", errOut)
+	}
+	run("", append(publish, "--plan", file)...)
+	if out, errOut := run("", "plan", "show", file); !strings.HasSuffix(out, "\n"+sentence) {
+		t.Errorf("plan show:\n%q\n%s", out, errOut)
+	}
+	if _, errOut := run("no\n", publish...); !strings.Contains(errOut, "    "+sentence) {
+		t.Errorf("gate:\n%q", errOut)
 	}
 }
