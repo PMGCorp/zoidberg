@@ -17,11 +17,15 @@ import (
 // the found half, and two empty values say nothing. A [Manual] step's or a
 // [Gate]'s words are not shown.
 //
-// The words are yours and the found value is the system's. It is shown in the
-// output and stored for good in the run history, where anyone who can read
-// the history can read it, so never pass a secret. Only credentials made for
-// the run are taken out: a password read from an env: or keychain: reference
-// is not. Each value is printed on one line and cut when long.
+// A Check that calls another step's Check with the same env gets that one's
+// words too: call Expected after it, with two empty values to say nothing.
+//
+// The expected value is yours and the found value is the system's. Both are
+// shown in the output and stored for good in the run history, where anyone
+// who can read the history can read them, so never pass a secret. Only
+// credentials made for the run are taken out: a password read from an env: or
+// keychain: reference is not. Each value is printed on one line, without the
+// white space around it, and cut when long.
 //
 // Call it from Check's goroutine. On a nil Env it does nothing.
 func (e *Env) Expected(expected, found string) {
@@ -59,12 +63,9 @@ func (e *Env) check(ctx context.Context, s Step) (bool, expectation, error) {
 	return done, expectation{e.shown(said.expected), e.shown(said.found)}, nil
 }
 
-// shown is v as every place shows it: without the run's credentials, on one
-// line and cut. The credentials go first: they are found only while whole.
+// shown is v as every place shows it: without the run's credentials and the
+// white space around it, on one line and cut. The credentials go first, while
+// the value is as the check gave it: a cut one would not be found.
 func (e *Env) shown(v string) string {
-	v = e.redacted(v)
-	if strings.TrimSpace(v) == "" {
-		return ""
-	}
-	return cutText(printable.Line(v))
+	return cutText(printable.Line(strings.TrimSpace(e.redacted(v))))
 }
