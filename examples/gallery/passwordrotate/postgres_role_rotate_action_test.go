@@ -325,18 +325,12 @@ func TestRotateRunsEveryStepInOrder(t *testing.T) {
 
 // A finished rotation is not done again: nothing is set, stored, restarted or
 // disabled, and only the gate asks.
-func TestRotateARerunAfterAFinishedRotationChangesNothing(t *testing.T) {
+func TestRotateIsSafeToRepeat(t *testing.T) {
 	w := newWorld()
-	tool := rotation(t, w)
-	tool.Run(values).AssertOK()
-	before := len(w.log)
-	res := tool.Run(values)
-	res.AssertOK()
-	res.AssertSteps("check-roles skipped", "confirm-rotation confirmed", "set-new-password skipped", "update-secret skipped",
-		"restart-app skipped", "wait-old-sessions-gone skipped", "retire-old-role skipped")
-	if len(w.log) != before {
-		t.Errorf("a second run did %v", w.log[before:])
-	}
+	rotation(t, w).
+		AlreadyDone("check-roles", "wait-old-sessions-gone"). // nothing to wait for
+		Snapshot(func() string { return fmt.Sprint(w.log) }).
+		AssertSafeToRepeat(values)
 }
 
 // A failure at any change is finished by --resume or by a rerun, and nothing

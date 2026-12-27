@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -232,6 +233,15 @@ func TestFailoverARerunAfterAFinishedFailoverChangesNothing(t *testing.T) {
 	if len(p.execs) != 0 {
 		t.Errorf("a second run did %v", p.execs)
 	}
+}
+
+// A finished promotion, repoint and restart are not done again.
+func TestFailoverIsSafeToRepeat(t *testing.T) {
+	p := newPG()
+	failover(t, p).
+		AlreadyDone("check-candidate"). // it only looks
+		Snapshot(func() string { return fmt.Sprint(p.execs) }).
+		AssertSafeToRepeat(values)
 }
 
 // The old primary is fenced before the promotion, and a person who doesn't

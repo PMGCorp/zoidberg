@@ -188,18 +188,12 @@ func TestCutoverRunsEveryStepInOrder(t *testing.T) {
 
 // A finished cutover is not done again: its TTL isn't lowered, nothing waits
 // and nothing changes. The gates ask again, as they always do.
-func TestCutoverARerunAfterAFinishedCutoverChangesNothing(t *testing.T) {
+func TestCutoverIsSafeToRepeat(t *testing.T) {
 	w := newWorld()
-	tool := cutover(t, w)
-	tool.Run(values).AssertOK()
-	before := len(w.patches)
-	res := tool.Run(values)
-	res.AssertOK()
-	res.AssertSteps("check-record skipped", "confirm-cutover confirmed", "lower-ttl skipped", "wait-old-ttl skipped", "confirm-switch confirmed", "change-record skipped",
-		"verify-1.1.1.1 skipped", "verify-9.9.9.9 skipped", "raise-ttl skipped")
-	if len(w.patches) != before {
-		t.Errorf("a second run changed %v", w.patches[before:])
-	}
+	cutover(t, w).
+		AlreadyDone("check-record", "verify-1.1.1.1", "verify-9.9.9.9"). // they only look
+		Snapshot(func() string { return fmt.Sprint(w.patches) }).
+		AssertSafeToRepeat(values)
 }
 
 // A failure after the TTL was lowered or after the change is finished by
