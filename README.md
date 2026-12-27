@@ -163,7 +163,7 @@ dry run, a failure, a resume) and reads the history.
 zoidberg is before 1.0 and young: few people use it yet. Every change is tested on Linux in CI,
 including a check that follows these documents as a newcomer would; on macOS the maintainers run the
 tests by hand. It keeps a promise even before 1.0: the Go packages a tool imports, the files it writes and
-a run an older release started keep working across releases, and a break is announced a release before.
+a run an older release started keep working across releases, and a break is announced at least four weeks before.
 [What zoidberg promises not to break](https://github.com/PMGCorp/zoidberg/blob/main/docs/stability.md)
 says what that covers and what is still experimental, and
 [Upgrading](https://github.com/PMGCorp/zoidberg/blob/main/docs/upgrading.md) says what each release

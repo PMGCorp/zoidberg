@@ -150,5 +150,5 @@ runbook](guides/from-a-runbook.md).
 - It has no web interface, no scheduler and no central server. Something else starts a run.
 - It runs on Linux and macOS, not Windows, and a tool is a Go program.
 - It is not 1.0 yet. A patch release breaks nothing and a minor release breaks only what is
-  experimental or was deprecated a release before, with the few exceptions that
+  experimental or was deprecated at least four weeks before, with the few exceptions that
   [Stability](stability.md) lists; [Upgrading](upgrading.md) says what each release needs.
