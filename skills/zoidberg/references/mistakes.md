@@ -65,7 +65,8 @@ needs your own reading for them.
   only targets that exist.
 - **A script that ignores `check`.** A `script.Step` runs `<script> check` and `<script> apply`; a script
   that does the work for any argument changes things in its check, on every run and in a dry run.
-  [script steps](../../../docs/guides/script-steps.md)
+  With `UndoStep` it is asked `check-undone` and `undo` too: use `case`, and end it with a `*)`
+  that exits 2 or more. [script steps](../../../docs/guides/script-steps.md)
 - **A fake in the action's code.** A `sshexec.Fake`, `sqlexec.Fake` or `httpexec.Fake` (or a `Func`)
   answers every check "done" or "not done" as it was told and sends nothing: the tool lints clean, its
   tests pass, a dry run passes, and it does nothing on the real host. The action is built with the real
