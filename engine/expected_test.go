@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -76,19 +77,22 @@ func saidResults(events []Event) []string {
 
 func TestExpectedValuesAsTheyAreShown(t *testing.T) {
 	scrub := &scrubber{}
-	scrub.add([]string{"hunter2-long-secret"})
+	scrub.add([]string{"hunter2-long-secret", "ends-in-newline-secret\n"})
 	env := &Env{scrub: scrub}
 	for name, c := range map[string]struct{ expected, found, want string }{
-		"both":                      {"3 ready", "2", "expected 3 ready, found 2"},
-		"nothing found":             {"3 ready", "", "expected 3 ready, found nothing"},
-		"only spaces found":         {"3 ready", " \n\t", "expected 3 ready, found nothing"},
-		"no expected":               {"", "2", "found 2"},
-		"neither":                   {"  ", "", ""},
-		"lines and control":         {"a\nb", "x\x1b[2Jy\u202e", `expected a\nb, found x\x1b[2Jy\u202e`},
-		"a credential":              {"x", "pw=hunter2-long-secret.", "expected x, found pw=[redacted]."},
-		"a credential in expected":  {"hunter2-long-secret", "x", "expected [redacted], found x"},
-		"long":                      {"", strings.Repeat("a", 500), "found " + strings.Repeat("a", maxChangeLine) + " [...]"},
-		"a credential over the cut": {"", strings.Repeat("a", maxChangeLine-5) + "hunter2-long-secret", "found " + strings.Repeat("a", maxChangeLine-5) + "[reda [...]"},
+		"both":                                {"3 ready", "2", "expected 3 ready, found 2"},
+		"nothing found":                       {"3 ready", "", "expected 3 ready, found nothing"},
+		"only spaces found":                   {"3 ready", " \n\t", "expected 3 ready, found nothing"},
+		"no expected":                         {"", "2", "found 2"},
+		"neither":                             {"  ", "", ""},
+		"lines and control":                   {"a\nb", "x\x1b[2Jy\u202e", `expected a\nb, found x\x1b[2Jy\u202e`},
+		"a credential":                        {"x", "pw=hunter2-long-secret.", "expected x, found pw=[redacted]."},
+		"a credential in expected":            {"hunter2-long-secret", "x", "expected [redacted], found x"},
+		"long":                                {"", strings.Repeat("a", 500), "found " + strings.Repeat("a", maxChangeLine) + " [...]"},
+		"a credential over the cut":           {"", strings.Repeat("a", maxChangeLine-5) + "hunter2-long-secret", "found " + strings.Repeat("a", maxChangeLine-5) + "[reda [...]"},
+		"a trailing newline":                  {"Running\n", "Pending\r\n", "expected Running, found Pending"},
+		"spaces around":                       {" 3 ready ", "\t 2 of  3  ", "expected 3 ready, found 2 of  3"},
+		"a credential that ends in a newline": {"x", "pw=ends-in-newline-secret\n", "expected x, found pw=[redacted]"},
 	} {
 		s := &sayStep{name: "s", check: func(_ context.Context, env *Env, _ int) (bool, error) {
 			env.Expected(c.expected, c.found)
@@ -221,6 +225,49 @@ func TestARetryAndTheNextStepStartEmpty(t *testing.T) {
 	want := []string{"flaky retrying", "flaky applied", "next failed"}
 	if got := saidResults(events); !slices.Equal(got, want) || strings.Contains(err.Error(), "found") {
 		t.Errorf("%q, %v", got, err)
+	}
+}
+
+// Words of an earlier attempt never stand beside the last one's result, and a
+// step that stays not done keeps the last check's words.
+func TestARetriedVerifySaysTheLastChecksWords(t *testing.T) {
+	boom := errors.New("boom")
+	const stayed = "applied, but its check still says not done: expected 3 ready, found 4"
+	for name, c := range map[string]struct {
+		last           error
+		message, found string
+	}{
+		"never done":  {nil, stayed, "4"},
+		"check error": {boom, "applied, but checking it again failed: boom", ""},
+	} {
+		// The checks are: before the apply, after it, and one for each
+		// of the two later attempts.
+		step := &sayStep{name: "s", check: func(_ context.Context, env *Env, n int) (bool, error) {
+			env.Expected("3 ready", strconv.Itoa(n))
+			if n == 4 {
+				return false, c.last
+			}
+			return false, nil
+		}}
+		r := runner(t, Limit(step, Limits{Attempts: 3}))
+		events, _, err := sayRun(t, r, &Env{})
+		want := "expected 3 ready, found 4"
+		if c.found == "" {
+			want = ""
+		}
+		var failed Event
+		for _, e := range events {
+			if e.Result == Failed {
+				failed = e
+			}
+		}
+		if failed.Found != c.found || failed.Error != c.message || (expectation{failed.Expected, failed.Found}).String() != want {
+			t.Errorf("%s: %+v, %v", name, failed, err)
+		}
+		recs := readAudit(t, r.AuditPath)
+		if last := recs[len(recs)-1]; last.Found != c.found || last.Error != c.message {
+			t.Errorf("%s: history %+v", name, last)
+		}
 	}
 }
 
@@ -399,6 +446,8 @@ func TestAGatesPlanSaysWordsAndKeepsThemToItsSteps(t *testing.T) {
 		gate,
 		never("plain", "2"),
 		Limit(never("waits", "1"), Limits{Poll: time.Second, Within: time.Minute}),
+		// What Describe says wins over the words.
+		describedSay{never("described", "2"), "+ replicas", nil},
 		&sayStep{name: "quiet", check: func(context.Context, *Env, int) (bool, error) { return false, nil }},
 	}
 	r := runner(t, steps...)
@@ -411,7 +460,7 @@ func TestAGatesPlanSaysWordsAndKeepsThemToItsSteps(t *testing.T) {
 	for _, want := range []string{
 		"would-apply plain\n        " + words + "\n",
 		"would-wait  waits (expected 3 ready, found 1; would check every 1s for up to 1m)\n",
-		"would-apply quiet\nProceed?",
+		"would-apply described\n        + replicas\n    would-apply quiet\nProceed?",
 	} {
 		if !strings.Contains(prompt.String(), want) {
 			t.Errorf("plan lacks %q:\n%s", want, prompt.String())
