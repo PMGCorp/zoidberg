@@ -24,6 +24,9 @@
 // Validate), a target's settings are applied, and the result has the exit
 // code a script would see.
 //
+// AssertSafeToRepeat is one call that checks the action is safe to run again:
+// that a run does the work, the undos take it back and a second run skips it.
+//
 // The action runs as one action of a tool, so the messages that name it say
 // "test process <action>", as in "test process ship needs --host". The tool
 // reads no file of the developer's: runs use a temporary targets file.
@@ -59,6 +62,10 @@ type Tool struct {
 	answers        map[string]bool
 	nonInteractive bool
 	fastWaits      *fastwait.Skew
+	unanswered     bool // a step asked and had no answer
+	// What AssertSafeToRepeat is told.
+	alreadyDone, runsAgain, staysDone []string
+	snapshot                          func() string
 }
 
 // New returns a Tool for action, with a state directory the test removes.
@@ -282,6 +289,7 @@ func (a *asker) Read(p []byte) (int, error) {
 		yes, ok := a.tool.answers[a.step]
 		switch {
 		case !ok:
+			a.tool.unanswered = true
 			a.tool.t.Errorf("step %q asked and the test gave no answer: use Answer(%q, true or false), or NonInteractive to test a run nobody answers", a.step, a.step)
 			a.left = "no\n"
 		case yes:
