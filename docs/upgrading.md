@@ -19,6 +19,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**New:** a script step can [undo itself](guides/script-steps.md#undoing-a-script-step): `engine.Undo(s, s.UndoStep())` runs the same script with the words `check-undone` and `undo`. `check` and `apply` are as before, and nothing changes for a tool that doesn't call `UndoStep`.
+
 **New:** a check that says not done can [say what it expected and found](guides/writing-actions.md#say-what-the-check-expected-and-found), with `env.Expected`: "expected 3 replicas ready, found 2" where a run said only "not done after 10m". Events, history lines and `check --output json` gain `expected` and `found`, and `engine.NotDoneError` gains `Expected` and `Found`. A step that doesn't call it prints what it printed before; no change is needed. An older build reads a history that has the fields and doesn't show them; a failed step's words are also part of its error text, so it does show those.
 
 **New:** `processtest` has `AssertSafeToRepeat`, one call that checks [an action is safe to run again](guides/testing.md#testing-a-whole-action): two dry runs, a run, its revert and a run again. It is an addition; no test needs a change.
