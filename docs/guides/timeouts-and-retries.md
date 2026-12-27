@@ -144,7 +144,9 @@ func exportSteps(name string, exec httpexec.Executor) ([]engine.Step, error) {
   The audit log and `runs show` record the checks and how long the step waited; with
   `--output json`, the `waiting` event has `wait` and `within`, and `waited` has `checks` and
   `waited`.
-- When `Within` passes, the step fails with `not done after 30m (181 checks)`. `--resume`
+- When `Within` passes, the step fails with `not done after 30m (181 checks)`, followed by
+  [what the last check expected and found](writing-actions.md#say-what-the-check-expected-and-found)
+  when it says so. `--resume`
   doesn't start the export again, and waits again; so does a new run, whose check finds it.
 - A step of your own that only waits needs no `Apply`: `engine.WaitUntilDone(name, checks, check, limits)` takes the name,
   a few words on what it waits for (the docs show it as the step's check, and "apply: none, the run waits for it"), the
