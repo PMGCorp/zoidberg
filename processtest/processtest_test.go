@@ -19,6 +19,11 @@ import (
 type recorder struct {
 	testing.TB
 	msgs []string
+	logs []string
+}
+
+func (r *recorder) Logf(format string, args ...any) {
+	r.logs = append(r.logs, fmt.Sprintf(format, args...))
 }
 
 func (r *recorder) Errorf(format string, args ...any) {

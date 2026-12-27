@@ -26,7 +26,8 @@ func (x *Tool) RunsAgain(steps ...string) *Tool {
 
 // StaysDone names the steps whose check still says done after their undo,
 // because the undo makes up for the work instead of removing it, as a refund
-// does for a charge.
+// does for a charge, or because a person does the undo, so the test's yes
+// doesn't change the fake.
 func (x *Tool) StaysDone(steps ...string) *Tool {
 	x.staysDone = append(x.staysDone, steps...)
 	return x
@@ -47,6 +48,8 @@ func (x *Tool) Snapshot(read func() string) *Tool {
 //   - --revert of that run succeeds, a second --revert applies nothing, and
 //     the next run does the undone steps again;
 //   - a last run skips every step that doesn't ask.
+//
+// It needs at least one step that applies: a person's steps do no work here.
 //
 // It never calls Apply on a step whose check says done. It needs every question
 // answered with Answer. A step with no undo is left out of the undo and named in
@@ -184,13 +187,13 @@ func (x *Tool) firstRun(values cli.Values) *Result {
 		applied = applied || res == engine.Applied
 		switch {
 		case res == engine.Skipped && !named:
-			problems = append(problems, fmt.Sprintf("step %q: the first run found it done when it reached it, so its apply was never tried. Look at the fake first (a shell, ssh or http fake with no Func says done), then at the check (rule 2). If it is meant to be done, say AlreadyDone(%q).", name, name))
+			problems = append(problems, fmt.Sprintf("step %q: the first run found it done when it reached it, so the run did nothing for it. Look at the fake first (a shell, ssh or http fake with no Func says done), then at the check (rule 2). A wait that is ready at once does this too. If that is meant, say AlreadyDone(%q).", name, name))
 		case res != engine.Skipped && named:
 			problems = append(problems, fmt.Sprintf("step %q is named AlreadyDone, but the run did not skip it (%s)", name, res))
 		}
 	}
 	if len(problems) == 0 && !applied {
-		problems = []string{"no step was applied, so this proves nothing"}
+		problems = []string{nothingApplied(r)}
 	}
 	if !x.holds(r, problems...) {
 		return nil
@@ -198,13 +201,35 @@ func (x *Tool) firstRun(values cli.Values) *Result {
 	return r
 }
 
+// nothingApplied says why a run with no applied step is no test.
+func nothingApplied(r *Result) string {
+	var confirmed []string
+	for _, name := range r.stepNames() {
+		switch r.Result(name) {
+		case engine.Confirmed:
+			confirmed = append(confirmed, name)
+		case engine.Skipped:
+		default:
+			return "no step was applied, so this proves nothing"
+		}
+	}
+	if len(confirmed) == 0 {
+		return "no step was applied, so this proves nothing"
+	}
+	return fmt.Sprintf("only a person's steps ran (%s), and the test's yes does no work, so there is nothing to check. Test this process with Run and Answer.", strings.Join(confirmed, ", "))
+}
+
+func didNothing(undo string) string {
+	return fmt.Sprintf("%q did nothing, because its check said \"undone\" right after the step was applied. Look at the fake first (a shell, ssh or http fake with no Func says done), then at the undo's check.", undo)
+}
+
 // undoAndRunAgain reverts the first run, twice, and runs the action again to
 // see that what was undone is done again.
 func (x *Tool) undoAndRunAgain(values cli.Values, run string) bool {
 	x.t.Helper()
 	rev := x.Revert(values, run)
-	var undone, noUndo, problems []string
-	skipped := map[string]bool{} // the undo found nothing to undo
+	var undone, noUndo, idle, problems []string // idle: the undo found nothing to undo
+	byHand := map[string]bool{}                 // the undo asked a person
 	for _, undo := range rev.stepNames() {
 		name := strings.TrimPrefix(undo, engine.RevertPrefix)
 		switch rev.Result(undo) {
@@ -215,7 +240,10 @@ func (x *Tool) undoAndRunAgain(values cli.Values, run string) bool {
 		case engine.Refused:
 			problems = append(problems, fmt.Sprintf("%q was answered no: AssertSafeToRepeat needs every question answered yes", undo))
 		case engine.Skipped:
-			skipped[name] = true
+			idle = append(idle, name)
+			undone = append(undone, name)
+		case engine.Confirmed:
+			byHand[name] = true
 			undone = append(undone, name)
 		default:
 			undone = append(undone, name)
@@ -232,8 +260,20 @@ func (x *Tool) undoAndRunAgain(values cli.Values, run string) bool {
 			problems = append(problems, fmt.Sprintf("step %q is named StaysDone, but the revert had nothing to undo for it: it has no undo, or the first run did not change it", name))
 		}
 	}
+	// The run after the undo can't catch such an undo for these: their step may
+	// say done, or apply again, either way.
+	for _, name := range idle {
+		for method, steps := range map[string][]string{"StaysDone": x.staysDone, "RunsAgain": x.runsAgain} {
+			if slices.Contains(steps, name) {
+				problems = append(problems, fmt.Sprintf("step %q is named %s, but %s", name, method, didNothing(engine.RevertPrefix+name)))
+			}
+		}
+	}
 	if !x.holds(rev, problems...) {
 		return false
+	}
+	if len(idle) > 0 {
+		x.t.Logf("the undo found nothing to undo, so it was never tried: %s", strings.Join(idle, ", "))
 	}
 	if len(noUndo) > 0 {
 		x.t.Logf("no undo, so no undo was tried: %s", strings.Join(noUndo, ", "))
@@ -250,6 +290,8 @@ func (x *Tool) undoAndRunAgain(values cli.Values, run string) bool {
 		case engine.Skipped, engine.Confirmed:
 		case engine.Failed:
 			problems = append(problems, fmt.Sprintf("%q failed on a second --revert: %s", undo, twice.StepError(undo)))
+		case engine.Waited:
+			problems = append(problems, fmt.Sprintf("%q waited again on a second --revert: its check doesn't say at once that the change is undone. Look at the fake first, then at the undo's check.", undo))
 		case "": // the revert was refused, or stopped before this step
 			problems = append(problems, fmt.Sprintf("a second --revert never got to %q: %v", undo, twice.Err))
 		default:
@@ -260,7 +302,7 @@ func (x *Tool) undoAndRunAgain(values cli.Values, run string) bool {
 		problems = []string{fmt.Sprintf("a second --revert of the first run failed: %v", err)}
 	}
 	if after := x.state(); len(problems) == 0 && after != before {
-		problems = []string{fmt.Sprintf("a second undo changed the snapshot: before %q, after %q", before, after)}
+		problems = []string{fmt.Sprintf("a second undo changed the snapshot, so a check writes (rule 1): before %q, after %q", before, after)}
 	}
 	if !x.holds(twice, problems...) {
 		return false
@@ -282,8 +324,11 @@ func (x *Tool) undoAndRunAgain(values cli.Values, run string) bool {
 		switch {
 		case done && !stays:
 			problem := fmt.Sprintf("step %q still says done after %q. Either the undo leaves what the check looks at, or the check looks at something else. If it is meant to stay done, say StaysDone(%q).", name, undo, name)
-			if skipped[name] {
-				problem += " The undo's own check said \"undone\" right after the step was applied: look at the undo's check first."
+			switch {
+			case slices.Contains(idle, name):
+				problem = fmt.Sprintf("step %q still says done: %s", name, didNothing(undo))
+			case byHand[name]:
+				problem = fmt.Sprintf("step %q still says done after %q. A person does this undo, so the test's yes didn't change the fake: say StaysDone(%q).", name, undo, name)
 			}
 			problems = append(problems, problem)
 		case !done && stays:
@@ -307,6 +352,8 @@ func (x *Tool) secondRun(values cli.Values) {
 				problems = append(problems, fmt.Sprintf("step %q is named RunsAgain, but the second run skipped it", name))
 			}
 		case res == engine.Skipped, res == engine.Confirmed && slices.Contains(asked, name):
+		case res == engine.Waited:
+			problems = append(problems, fmt.Sprintf("step %q waited again on a second run: its check doesn't find what it waited for. Look at the fake first, then at the check. If it is meant to wait on every run, say RunsAgain(%q).", name, name))
 		default:
 			why := string(res)
 			if res == engine.Failed {
@@ -319,7 +366,7 @@ func (x *Tool) secondRun(values cli.Values) {
 		problems = []string{fmt.Sprintf("the second run failed: %v", r.Err)}
 	}
 	if after := x.state(); len(problems) == 0 && len(x.runsAgain) == 0 && after != before {
-		problems = []string{fmt.Sprintf("a second run changed the snapshot: before %q, after %q", before, after)}
+		problems = []string{fmt.Sprintf("a second run changed the snapshot, so a check writes (rule 1): before %q, after %q", before, after)}
 	}
 	x.holds(r, problems...)
 }
