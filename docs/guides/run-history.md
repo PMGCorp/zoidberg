@@ -63,7 +63,7 @@ continue it with: guide site release deploy --notice=5 --version=1.4.0 --resume
   `after 30s`), was marked done, or had its clock step back.
   A step's time is [counted from the step before it](#how-long-a-step-took-last-time), so a local answer's includes the checks
   that made the question's plan, and a step that was running when the process was killed has none. When the clock stepped
-  back during a run, the run shows no total. The change record and an opened `runs watch` run show the same numbers.
+  back during a run, the run shows no total. The change record shows the same numbers. A run opened in `runs watch` has one row for each step, with the time of all its attempts together.
 - **`runs show RUN --output markdown`** (or `md`) writes the run as a Markdown change record
   for a ticket, a wiki or a postmortem. It has the action and target, who started the run and
   why (`--reason`), when it started and ended (in UTC), its result, the run's ID and the
