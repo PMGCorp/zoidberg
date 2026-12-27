@@ -63,7 +63,8 @@ import (
 // Step is one idempotent unit of a process.
 type Step interface {
 	Name() string
-	// Check reports whether the step's effect is already in place.
+	// Check reports whether the step's effect is already in place. When it
+	// is not, [Env.Expected] says what it expected and found.
 	Check(ctx context.Context, env *Env) (done bool, err error)
 	// Apply makes the step's effect happen.
 	Apply(ctx context.Context, env *Env) error

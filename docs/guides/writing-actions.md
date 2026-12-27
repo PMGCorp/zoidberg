@@ -21,7 +21,8 @@ A process is an ordered list of steps. Each step has a name and two methods:
 ```go
 type Step interface {
 	Name() string
-	// Check reports whether the step's effect is already in place.
+	// Check reports whether the step's effect is already in place. When it
+	// is not, [Env.Expected] says what it expected and found.
 	Check(ctx context.Context, env *Env) (done bool, err error)
 	// Apply makes the step's effect happen.
 	Apply(ctx context.Context, env *Env) error
@@ -81,6 +82,8 @@ approved plan did not say would change. With `--output json` and in the history 
 - Call it before returning, done or not. It counts only when that check returns `false` with no
   error; the next check starts empty, so an old value never stands beside a new result. An error
   still means "can't tell" (rule 4) and has no words, and neither has a check that a `Timeout` ended.
+- A check that calls another step's check with the same `env` gets that one's words too: call
+  `env.Expected` after it, with two empty values to say nothing.
 - An empty `found` reads "found nothing". An empty `expected` leaves only "found 2".
 - Both values are printed on one line and cut when long. A wait says the words of its first check on
   its `waiting` line and of its last one where it ends; a change in between gets no line.
