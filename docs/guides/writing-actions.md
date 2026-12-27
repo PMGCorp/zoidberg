@@ -52,6 +52,9 @@ if every step keeps this contract:
    the names are part of the process's fingerprint (see [Passing data between
    steps](parameters-and-data.md#passing-data-between-steps)).
 
+In a test, [`AssertSafeToRepeat`](testing.md#testing-a-whole-action) runs a whole action against fakes and
+fails when a step doesn't behave as these rules say, as far as fakes can show.
+
 ### A check is the proof
 
 After an apply returns nil, the run calls `Check` again. If it says done, the step is
