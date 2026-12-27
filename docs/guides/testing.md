@@ -163,6 +163,45 @@ func TestRetriesAFlakyStep(t *testing.T) {
 }
 ```
 
+**Safe to run again.** `AssertSafeToRepeat(values)` checks in one call what
+[the step contract](writing-actions.md#writing-actions) asks of a whole action. Give it a fake system in which
+nothing is done yet, and answer every question. From the
+[offboarding example](../../examples/gallery/offboard), where `offboarding` is `processtest.New` on the action
+with its `Answer` calls and `w` is the fake services:
+
+```go
+func TestOffboardIsSafeToRepeat(t *testing.T) {
+	w := newWorld()
+	offboarding(t, w).
+		AlreadyDone("find-employee"). // it only looks
+		Snapshot(func() string { return fmt.Sprint(w.log) }).
+		AssertSafeToRepeat(values)
+}
+```
+
+It runs the action several times and fails the test at the first of these that doesn't hold, naming the step:
+
+- two dry runs answer the same for each step (a dry run that fails is not a failure here);
+- a run succeeds and applies every step that doesn't ask;
+- `--revert` of that run succeeds, a second `--revert` applies nothing, and the next run does the undone steps
+  again;
+- a last run skips every step that doesn't ask.
+
+A step with no undo is left out of the undo and named in the test's log. An action with a step that parks the
+run isn't supported. Say where a step is meant to differ; a name that no longer fits fails the test:
+
+- `AlreadyDone(steps...)`: steps the first run finds done when it reaches them: a step that only looks, or work
+  the test set up.
+- `RunsAgain(steps...)`: steps that are meant to apply on every run, such as one with no check. The snapshot is
+  then not compared over the second run.
+- `StaysDone(steps...)`: steps whose check still says done after their undo, because the undo makes up for the
+  work instead of removing it, as a refund does for a charge.
+
+`Snapshot` is optional: give it what can change in the fake system, as text, and a dry run, a second run and a
+second undo must leave it as it was. The call can't break your system, so it can't see whether a check that
+can't tell returns an error rather than "not done". It sees a check that writes only if the check then answers
+differently, or the snapshot changes.
+
 **A step that waits.** A step with `Poll` and `Within`, or with `Attempts` and `Wait` (a `WaitUntilDone`, a retried API
 call), waits its real pauses in a test as it does in a run, so a test of its failure path can take minutes. Put
 `.FastWaits()` on the tool (`processtest.New(t, act).FastWaits()`) and the runs don't sleep: each check or

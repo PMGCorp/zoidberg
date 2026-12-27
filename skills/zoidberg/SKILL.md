@@ -110,7 +110,8 @@ read one before writing your own.
    has no `Done`), make a step fail and `Resume`; a failure that happens between two steps of a
    change is a case to test. A step's retry `Wait` runs for real in a test: take it from a field that
    the test sets to zero. Each check both ways, with the executors' fakes or a temporary
-   folder ([testing](../../docs/guides/testing.md)). Never run against anything real in a test. The action makes its executor through a package-level variable in its
+   folder ([testing](../../docs/guides/testing.md)). `AssertSafeToRepeat(values)` checks two dry runs, a run, its
+   revert and a run again in one call. Never run against anything real in a test. The action makes its executor through a package-level variable in its
     own file (`var sshHost = func(host string) sshexec.Executor { return &sshexec.Client{...} }`,
     the real client by default; `zoidberg new` calls actions with no arguments, so don't change
     their signature). `Build` calls it, and a test sets it to a fake and restores it with

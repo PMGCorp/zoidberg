@@ -19,6 +19,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**New:** `processtest` has `AssertSafeToRepeat`, one call that checks [an action is safe to run again](guides/testing.md#testing-a-whole-action): two dry runs, a run, its revert and a run again. It is an addition; no test needs a change.
+
 **New:** `runs show` says [how long a run took](guides/run-history.md), in all and on each step's line, and so do the change record and `runs watch`. `elapsed_seconds` in `runs`, `runs show` and `runs export` is now there for every run that started, not only for one with a recovery time (except one whose clock stepped back and that had none). A run with a recovery time no longer counts another person's later answer, or a later abandon.
 
 **Changed:** the `Took` column of a change record is now the step's time. A retried or handed-off step's whole time is on the line that ended it, and lines that are waiting, retrying, skipped or done in an earlier attempt have none.
