@@ -123,10 +123,6 @@ run as `<script> check` (exit 0: done, 1: not done, anything else: an error) and
 makes its check change things on every run, dry runs included. A team's existing script usually needs a
 small wrapper that answers `check` and `apply`. [script steps](../../../docs/guides/script-steps.md)
 
-To undo it, give it `engine.Undo(upload, upload.UndoStep())` and two more branches: `check-undone`
-(exit 0 with `yes` written to `$ZOIDBERG_UNDONE_FILE`: undone; exit 1: not undone) and `undo`. The
-undo has no outputs of the run it undoes. [undoing a script step](../../../docs/guides/script-steps.md#undoing-a-script-step)
-
 ```sh
 #!/bin/sh
 # Uploads the release the build step made. A real script would send it with
@@ -152,6 +148,10 @@ apply)
 	;;
 esac
 ```
+
+To undo it, give it `engine.Undo(upload, upload.UndoStep())` and two more branches: `check-undone`
+(exit 0 with `yes` written to `$ZOIDBERG_UNDONE_FILE`: undone; exit 1: not undone) and `undo`. The
+undo has no outputs of the run it undoes. [undoing a script step](../../../docs/guides/script-steps.md#undoing-a-script-step)
 
 ```go
 engine.Purpose(&script.Step{

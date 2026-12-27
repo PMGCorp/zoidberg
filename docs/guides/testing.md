@@ -41,8 +41,9 @@ the address is the old one until the PUT:
 - The runner checks a step again after its apply ([a check is the proof](writing-actions.md#a-check-is-the-proof)), so a test sees one more check per applied step. `sqlstep.Fake` (and `sqlexec.Fake`) with no `Func` answers that check "done", and marks it: `Call.Rechecking` is true, and a `Func` can read it too, or `engine.Rechecking(ctx)` in any fake of your own. The shell, ssh and http fakes with no `Func` already say a check is done, so the apply never runs; give them a `Func` that changes its answer after the apply, as above. A step that fails with "applied, but its check still says not done" in a test is telling you its fake never shows the change.
 - When you test with secrets, use values of realistic length: a one-letter secret is redacted
   wherever that letter appears.
-- `shell.Fake` answers commands, `sqlstep.Fake` queries (`sqlexec.Fake` is the same type), `httpexec.Fake` requests and
-  `sshexec.Fake` remote commands. A script step takes a `shell.Fake` in its `Exec`.
+- `shell.Fake` answers commands, `sqlstep.Fake` queries (`sqlexec.Fake` is the same type), `httpexec.Fake` requests
+  and `sshexec.Fake` remote commands. A script step takes a `shell.Fake` in its `Exec`. To answer `check-undone`,
+  the fake writes `yes` to the file named by `ZOIDBERG_UNDONE_FILE` in its environment (`EnvFunc`).
 - Test checks both ways: one test where the work is already done (expect no apply), and one
   where it isn't. Test a `Done` function on its own, with each response it can get, as
   `TestDNSStepDone` in [`examples/guide/executors_test.go`](../../examples/guide/executors_test.go) does.
