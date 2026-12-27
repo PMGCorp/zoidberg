@@ -17,7 +17,9 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.29.0
+
+**Changed:** releases now come about every two to four days, not at most one minor every four weeks. You can stay on a version and skip the ones between. A stable part is still removed only when you have had four weeks' notice: see [Releases](stability.md#releases).
 
 **New:** a script step can [undo itself](guides/script-steps.md#undoing-a-script-step): `engine.Undo(s, s.UndoStep())` runs the same script with the words `check-undone` and `undo`. `check` and `apply` are as before, and nothing changes for a tool that doesn't call `UndoStep`.
 
@@ -43,7 +45,7 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **New:** `runs watch` shows the runs on a full screen that reads them again, and one run's steps, with vim keys and arrows: see [Watching runs](guides/run-history.md#watching-runs). It changes nothing. A tool that uses it needs no change.
 
-**New:** the tool says which steps a revert would leave as changed, before anything changes: see [Rollback](guides/rollback.md). For an action with an undo on some steps only, a dry run adds a `note:` line on stderr, a gate that shows the plan adds a last line (in `--output json`, in the `ask` event's `text`), and `plan show` adds a line after the steps. For an action with no undo at all, `plan show` says so. A run with `--undo-on-failure` says at its start what the flag would leave. A script that compares these outputs whole will see the new lines.
+**New:** the tool says which steps a revert would leave as changed, before anything changes: see [Rollback](guides/rollback.md). For an action with an undo on some steps only, a dry run adds a `note:` line on stderr, a gate that shows the plan adds a last line (in `--output json`, in the `ask` event's `text`), and `plan show` adds a line after the steps. For an action with no undo at all, `plan show` says so, and for a plan whose steps are no longer your tool's, that it can't tell which steps have no undo. A run with `--undo-on-failure` says at its start what the flag would leave. A script that compares these outputs whole will see the new lines.
 
 ## v0.28.3
 
