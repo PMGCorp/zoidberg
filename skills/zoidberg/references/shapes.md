@@ -268,3 +268,7 @@ the same expiry as the one on disk. A rerun then does only what is left. The sam
 Implement `engine.Step` (`Name`, `Check`, `Apply`), give it a `Doc`, and take its executor as a field. `buildStep` in
 [`examples/guide`](../../../examples/guide) is the model: its check treats only a missing file as not
 done, and its apply builds elsewhere and renames last.
+
+A check that reads a value says why it is not done: `env.Expected("3 replicas ready", strconv.Itoa(n))` before it
+returns, done or not. The words show only with `false, nil`. They are stored in the history for good: never pass a
+secret, or a whole response or row.

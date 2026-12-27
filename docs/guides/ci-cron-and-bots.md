@@ -158,7 +158,8 @@ no lock and exits 0 or 5. The error is listed with the action and the others are
 because the report is incomplete.
 `--action "site release"` checks only that system, resource or action, and `--output json`
 writes one object per action, with `status` `in-place`, `would-change`, `could-not-check` or
-`not-checked`, and for the steps that would change or ask, `steps`. A check keeps no record:
+`not-checked`, and for the steps that would change or ask, `steps`, each with `expected` and `found` when
+[its check says them](writing-actions.md#say-what-the-check-expected-and-found). A check keeps no record:
 no state, no audit log, so `runs` doesn't list it, and its checks hold no lock, so it doesn't
 wait for a deploy. To see whether a run holds an action's lock it takes a shared lock for an
 instant, which another check doesn't conflict with; a run that starts then waits a few
