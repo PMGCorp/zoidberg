@@ -138,23 +138,25 @@ retries](timeouts-and-retries.md)):
 // This reads the counts, and the engine waits and polls.
 engine.WaitUntilDone("rollout",
 	"the Deployment's controller has seen its latest spec, and all its replicas are updated and available",
-	func(ctx context.Context, _ *engine.Env) (bool, error) {
+	func(ctx context.Context, env *engine.Env) (bool, error) {
 		// --ignore-not-found: before the first apply (a dry run reads this
 		// too) there is no Deployment to read, and that is "not yet".
 		out, err := k.out(ctx, "get", "deployment", name, "--ignore-not-found", "-o",
 			`jsonpath={.metadata.generation}{" "}{.status.observedGeneration}{" "}{.spec.replicas}{" "}{.status.updatedReplicas}{" "}{.status.availableReplicas}{" "}{.status.replicas}`)
 		if err != nil || out == "" {
+			env.Expected("Deployment "+name, "")
 			return false, err
 		}
-		return rolledOut(out)
+		return rolledOut(env, out)
 	}, engine.Limits{Poll: rolloutPoll, Within: rolloutWithin}),
 ```
 
 `kubectl rollout status` does the same in one blocking command, and that is why it isn't used:
 its exit code doesn't say whether it timed out or the rollout failed, and the run can't show its
 progress or stop it. A rollout that is stuck (an image that can't be pulled, a pod that crashes)
-fails the step with "not done after 5m" and no reason: `kubectl describe deployment NAME` and
-`kubectl get pods` say why.
+fails the step with "not done after 5m (30 checks): expected 3 replicas updated and available, found
+3 updated, 2 available" (the check [says what it found](writing-actions.md#say-what-the-check-expected-and-found)):
+how far it got, not why. `kubectl describe deployment NAME` and `kubectl get pods` say why.
 
 ## aws: the versioning of a bucket
 

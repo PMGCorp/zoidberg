@@ -246,10 +246,17 @@ func retryWait(err error) (time.Duration, bool) {
 type NotDoneError struct {
 	After  time.Duration
 	Checks int
+	// Expected and Found are what the last check said with [Env.Expected],
+	// as it is shown; empty when it said nothing.
+	Expected, Found string
 }
 
 func (e *NotDoneError) Error() string {
-	return fmt.Sprintf("not done after %s (%d checks)", short(e.After), e.Checks)
+	msg := fmt.Sprintf("not done after %s (%d checks)", short(e.After), e.Checks)
+	if w := (expectation{e.Expected, e.Found}).String(); w != "" {
+		msg += ": " + w
+	}
+	return msg
 }
 
 // TimeoutError is the error of a step's Check or Apply that ran out of the

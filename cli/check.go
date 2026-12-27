@@ -90,8 +90,11 @@ type checkStep struct {
 	Step    string        `json:"step"`
 	Result  engine.Result `json:"result"`
 	Changes string        `json:"changes,omitempty"`
-	Text    string        `json:"text,omitempty"`
-	Error   string        `json:"error,omitempty"`
+	// Expected and Found are what a not done check said.
+	Expected string `json:"expected,omitempty"`
+	Found    string `json:"found,omitempty"`
+	Text     string `json:"text,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // checkResult is what check says about one action, and one line of its
@@ -366,7 +369,7 @@ func checkOne(ctx context.Context, g *globals, st store.Store, tgt *target, it c
 		}
 		switch e.Result {
 		case engine.WouldApply, engine.Unknown, engine.WouldAsk, engine.WouldWait, engine.Failed:
-			res.Steps = append(res.Steps, checkStep{Step: e.Step, Result: e.Result, Changes: e.Changes, Text: e.Text, Error: e.Error})
+			res.Steps = append(res.Steps, checkStep{Step: e.Step, Result: e.Result, Changes: e.Changes, Expected: e.Expected, Found: e.Found, Text: e.Text, Error: e.Error})
 		}
 	}
 	// The Dir is for the history of a credential the check makes (a step that

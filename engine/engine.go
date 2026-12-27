@@ -139,7 +139,8 @@ type Env struct {
 	scope     string
 	runParams map[string]string
 
-	scrub *scrubber // the run's, while it goes on: see redacted
+	scrub *scrubber   // the run's, while it goes on: see redacted
+	said  expectation // what the running Check said with Expected
 }
 
 var (
@@ -424,13 +425,17 @@ type state struct {
 
 // auditRecord is one line of the audit log.
 type auditRecord struct {
-	Time   time.Time         `json:"time"`
-	RunID  string            `json:"run_id"`
-	Step   string            `json:"step,omitempty"`
-	Result Result            `json:"result,omitempty"`
-	Error  string            `json:"error,omitempty"`
-	Params map[string]string `json:"params,omitempty"`
-	Target string            `json:"target,omitempty"`
+	Time   time.Time `json:"time"`
+	RunID  string    `json:"run_id"`
+	Step   string    `json:"step,omitempty"`
+	Result Result    `json:"result,omitempty"`
+	Error  string    `json:"error,omitempty"`
+	// Expected and Found are what a not done Check said with [Env.Expected],
+	// on a failed or parked step's line.
+	Expected string            `json:"expected,omitempty"`
+	Found    string            `json:"found,omitempty"`
+	Params   map[string]string `json:"params,omitempty"`
+	Target   string            `json:"target,omitempty"`
 	// Run is "start" or "end" on the line each invocation of a run writes
 	// first and last, which has no Step. An end line's Result is "ok" or
 	// failed. A run that was killed has no end line.
@@ -774,7 +779,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	// write reports a step's result and appends it to the audit log; rec
 	// brings the step, the result and who answered, if anyone did.
 	write := func(rec auditRecord, stepErr error) error {
-		e := Event{Event: "step", Step: rec.Step, Result: rec.Result, Attempt: rec.Attempt, Checks: rec.Checks, Waited: rec.Waited, MarkedBy: rec.MarkedBy, Reason: rec.Reason}
+		e := Event{Event: "step", Step: rec.Step, Result: rec.Result, Attempt: rec.Attempt, Checks: rec.Checks, Waited: rec.Waited, MarkedBy: rec.MarkedBy, Reason: rec.Reason, Expected: rec.Expected, Found: rec.Found}
 		if hist != nil && !env.DryRun && FinalResult(rec.Result) {
 			// A step's time is from the line that ended the step before it, to
 			// its own: the line is stamped here, so the number is the same one
@@ -990,6 +995,9 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			// the attempts that follow only check, they don't apply again.
 			verifyOnly bool
 			started    = r.clock()
+			// words is what this attempt's Check said; why is the words
+			// of a failure that comes from a check saying not done.
+			words, why expectation
 		)
 		// A step that parked the run counts its limit from the first time it
 		// waited, and a step that waits for a time is done when that time has
@@ -1017,10 +1025,11 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				attempt = try
 			}
 			phase, result = "check", ""
+			words, why = expectation{}, expectation{}
 			if waits != nil {
 				done, err = !r.clock().Before(waits.dueAt(started)), nil
 			} else {
-				done, err = s.Check(ctx, env)
+				done, words, err = env.check(ctx, s)
 				if err != nil && verifyOnly {
 					// An attempt after a failed verify: its check is still the
 					// read-back of a change that was made.
@@ -1031,7 +1040,8 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				checks++
 			}
 			if err == nil && !done && !env.DryRun && slices.Contains(r.NoChange, name) {
-				err = ErrNotApproved
+				why = words
+				err = why.after(ErrNotApproved)
 				break
 			}
 			if err == nil && !done && !env.DryRun && !asks && parks {
@@ -1043,12 +1053,13 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				} else {
 					left := started.Add(limits.Within).Sub(r.clock())
 					if left <= 0 {
-						phase, err = "wait", &NotDoneError{After: limits.Within, Checks: checks}
+						why = words
+						phase, err = "wait", &NotDoneError{After: limits.Within, Checks: checks, Expected: why.expected, Found: why.found}
 						break
 					}
 					due = r.clock().Add(min(limits.Poll, left))
 				}
-				return r.park(ctx, lease, &st, name, started, due, checks, keepsState, emit, appendAudit)
+				return r.park(ctx, lease, &st, name, started, due, checks, words, keepsState, emit, appendAudit)
 			}
 			if err == nil && !done && !env.DryRun && !asks && limits.Poll > 0 {
 				// A waiting step: check again until done, or until
@@ -1056,12 +1067,13 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				left := started.Add(limits.Within).Sub(r.clock())
 				if left <= 0 {
 					// Not an attempt that failed: the loop ends here.
-					phase, err = "wait", &NotDoneError{After: limits.Within, Checks: checks}
+					why = words
+					phase, err = "wait", &NotDoneError{After: limits.Within, Checks: checks, Expected: why.expected, Found: why.found}
 					break
 				}
 				if !waited {
 					waited = true
-					emit(Event{Event: "step", Step: name, Result: Waiting, Wait: short(limits.Poll), Within: short(limits.Within)})
+					emit(Event{Event: "step", Step: name, Result: Waiting, Wait: short(limits.Poll), Within: short(limits.Within), Expected: words.expected, Found: words.found})
 				}
 				if err := pause(min(limits.Poll, left), fmt.Sprintf("check %d", checks+1)); err != nil {
 					return err
@@ -1072,7 +1084,8 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			}
 			if err == nil && !done && !env.DryRun && !asks {
 				if verifyOnly {
-					phase, err = "verify", errNotDoneAfterApply
+					why = words
+					phase, err = "verify", why.after(errNotDoneAfterApply)
 				} else {
 					phase = "apply"
 					if err = s.Apply(ctx, env); err == nil {
@@ -1081,8 +1094,10 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 							// The check is the proof: read the effect back.
 							phase = "verify"
 							var again bool
-							if again, err = s.Check(context.WithValue(ctx, recheckKey{}, true), env); err == nil && !again {
-								err = errNotDoneAfterApply
+							var said expectation
+							if again, said, err = env.check(context.WithValue(ctx, recheckKey{}, true), s); err == nil && !again {
+								why = said
+								err = why.after(errNotDoneAfterApply)
 							}
 							if err != nil && !errors.Is(err, errNotDoneAfterApply) {
 								err = fmt.Errorf("applied, but checking it again failed: %w", err)
@@ -1127,7 +1142,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		if err != nil {
 			err = lockLost(ctx, err)
 			stepErr := &StepError{Step: name, Phase: phase, Err: scrub.err(err)}
-			return errors.Join(stepErr, write(auditRecord{Step: name, Result: Failed, Attempt: attempt, Checks: checks}, err))
+			return errors.Join(stepErr, write(auditRecord{Step: name, Result: Failed, Attempt: attempt, Checks: checks, Expected: why.expected, Found: why.found}, err))
 		}
 		switch {
 		case env.DryRun && done:
@@ -1138,10 +1153,10 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			if waits != nil {
 				due = waits.dueAt(started)
 			}
-			emit(Event{Event: "step", Step: name, Result: WouldPark, Due: due.UTC()})
+			emit(Event{Event: "step", Step: name, Result: WouldPark, Due: due.UTC(), Expected: words.expected, Found: words.found})
 		case env.DryRun && limits.Poll > 0:
 			// It would wait, which changes nothing.
-			emit(Event{Event: "step", Step: name, Result: WouldWait, Wait: short(limits.Poll), Within: short(limits.Within)})
+			emit(Event{Event: "step", Step: name, Result: WouldWait, Wait: short(limits.Poll), Within: short(limits.Within), Expected: words.expected, Found: words.found})
 		case env.DryRun && asks:
 			text, _ := q.question()
 			text, err := asked(ctx, env, q, text)
@@ -1159,7 +1174,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				left = append(left, name)
 			}
 			env.WouldChange++
-			emit(Event{Event: "step", Step: name, Result: WouldApply, Changes: describe(ctx, env, s)})
+			emit(Event{Event: "step", Step: name, Result: WouldApply, Changes: describe(ctx, env, s), Expected: words.expected, Found: words.found})
 		case done:
 			// After a failed Apply, Check finding the step done means that
 			// Apply made the change.
@@ -1243,7 +1258,7 @@ func (r *Runner) endPark(ctx context.Context, pe *parkEndLease, st state, ended 
 // *ParkedError: the state says what is due, the lock and the credentials of
 // the run are let go as the process ends, and --resume goes on once it is
 // due.
-func (r *Runner) park(ctx context.Context, lease store.Lease, st *state, step string, started, due time.Time, checks int, keepsState bool, emit func(Event), appendAudit func(auditRecord) error) error {
+func (r *Runner) park(ctx context.Context, lease store.Lease, st *state, step string, started, due time.Time, checks int, words expectation, keepsState bool, emit func(Event), appendAudit func(auditRecord) error) error {
 	if !keepsState {
 		return fmt.Errorf("step %q parks the run, which needs a state to resume from (a Dir or a StatePath)", step)
 	}
@@ -1252,8 +1267,8 @@ func (r *Runner) park(ctx context.Context, lease store.Lease, st *state, step st
 	if err := saveState(ctx, lease, *st); err != nil {
 		return err
 	}
-	emit(Event{Event: "step", Step: step, Result: Parked, Due: due, Checks: checks})
-	if err := appendAudit(auditRecord{Step: step, Result: Parked, Due: due, Checks: checks}); err != nil {
+	emit(Event{Event: "step", Step: step, Result: Parked, Due: due, Checks: checks, Expected: words.expected, Found: words.found})
+	if err := appendAudit(auditRecord{Step: step, Result: Parked, Due: due, Checks: checks, Expected: words.expected, Found: words.found}); err != nil {
 		return err
 	}
 	return &ParkedError{Step: step, Due: due, RunID: st.RunID}

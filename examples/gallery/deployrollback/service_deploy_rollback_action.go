@@ -139,6 +139,8 @@ func serviceDeployRollback() cli.Action {
 							seen = reading
 							say(env, reading)
 						}
+						env.Expected(fmt.Sprintf("%s on %s with under %s%% failing", service, good, strconv.FormatFloat(maxPct, 'f', -1, 64)),
+							fmt.Sprintf("%s with %s failing", s.Version, percent(h)))
 						return s.Version == good && *h.ErrorRate*100 < maxPct, nil
 					},
 				}, "the rollback worked only if the failures stopped"), engine.Limits{Poll: pollEvery, Within: within}),

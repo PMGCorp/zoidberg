@@ -396,13 +396,13 @@ func TestAnswers(t *testing.T) {
 		{";; connection timed out; no servers could be reached\n", false},
 		{"192.0.2.200\n", false},
 	} {
-		got, err := answers(t.Context(), &shell.Fake{Func: func([]string) ([]byte, []byte, error) { return []byte(c.out), nil, nil }}, "1.1.1.1", "www.example.invalid", "192.0.2.20")
+		got, _, err := answers(t.Context(), &shell.Fake{Func: func([]string) ([]byte, []byte, error) { return []byte(c.out), nil, nil }}, "1.1.1.1", "www.example.invalid", "192.0.2.20")
 		if err != nil || got != c.want {
 			t.Errorf("answers(%q) = %v, %v; want %v", c.out, got, err, c.want)
 		}
 	}
 	// A dig that fails is an error, never "the resolver hasn't answered yet".
-	if _, err := answers(t.Context(), &shell.Fake{Func: func([]string) ([]byte, []byte, error) { return nil, []byte("no dig"), errors.New("exit status 9") }}, "1.1.1.1", "www.example.invalid", "192.0.2.20"); err == nil {
+	if _, _, err := answers(t.Context(), &shell.Fake{Func: func([]string) ([]byte, []byte, error) { return nil, []byte("no dig"), errors.New("exit status 9") }}, "1.1.1.1", "www.example.invalid", "192.0.2.20"); err == nil {
 		t.Error("a failing dig was not an error")
 	}
 }

@@ -74,15 +74,16 @@ func kubeDeploymentRoll() cli.Action {
 				// This reads the counts, and the engine waits and polls.
 				engine.WaitUntilDone("rollout",
 					"the Deployment's controller has seen its latest spec, and all its replicas are updated and available",
-					func(ctx context.Context, _ *engine.Env) (bool, error) {
+					func(ctx context.Context, env *engine.Env) (bool, error) {
 						// --ignore-not-found: before the first apply (a dry run reads this
 						// too) there is no Deployment to read, and that is "not yet".
 						out, err := k.out(ctx, "get", "deployment", name, "--ignore-not-found", "-o",
 							`jsonpath={.metadata.generation}{" "}{.status.observedGeneration}{" "}{.spec.replicas}{" "}{.status.updatedReplicas}{" "}{.status.availableReplicas}{" "}{.status.replicas}`)
 						if err != nil || out == "" {
+							env.Expected("Deployment "+name, "")
 							return false, err
 						}
-						return rolledOut(out)
+						return rolledOut(env, out)
 					}, engine.Limits{Poll: rolloutPoll, Within: rolloutWithin}),
 			}, nil
 		},
@@ -94,7 +95,7 @@ func kubeDeploymentRoll() cli.Action {
 // rollout is done when the controller has seen the latest spec, every wanted
 // replica is updated and available, and the old replicas have been told to
 // stop: a pod that is shutting down is not counted, so it may still be running.
-func rolledOut(line string) (bool, error) {
+func rolledOut(env *engine.Env, line string) (bool, error) {
 	f := strings.Split(line, " ")
 	if len(f) != 6 {
 		return false, fmt.Errorf("unexpected rollout counts %q", line)
@@ -110,6 +111,15 @@ func rolledOut(line string) (bool, error) {
 		}
 	}
 	generation, observed, want, updated, available, total := n[0], n[1], n[2], n[3], n[4], n[5]
+	// What it says when the answer is no: the first thing that is not there yet.
+	switch {
+	case observed < generation:
+		env.Expected(fmt.Sprintf("the controller to have seen generation %d", generation), fmt.Sprintf("generation %d", observed))
+	case updated != want || available != want:
+		env.Expected(fmt.Sprintf("%d replicas updated and available", want), fmt.Sprintf("%d updated, %d available", updated, available))
+	default:
+		env.Expected(fmt.Sprintf("%d replicas in all", want), strconv.Itoa(total))
+	}
 	return observed >= generation && updated == want && available == want && total == want, nil
 }
 

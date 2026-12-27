@@ -249,12 +249,12 @@ func TestRolledOut(t *testing.T) {
 		"2 2 1 1 1 2": false,
 		"1 1 0   ":    true, // scaled to zero: the counts kubectl leaves out are 0
 	} {
-		got, err := rolledOut(line)
+		got, err := rolledOut(nil, line)
 		if err != nil || got != want {
 			t.Errorf("rolledOut(%q) = %v, %v; want %v", line, got, err, want)
 		}
 	}
-	if _, err := rolledOut("garbage"); err == nil {
+	if _, err := rolledOut(nil, "garbage"); err == nil {
 		t.Error("garbage should be an error")
 	}
 }
