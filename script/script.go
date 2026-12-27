@@ -7,6 +7,9 @@
 //	<script> check   exit 0: done; exit 1: not done; anything else is an error
 //	<script> apply   exit 0: success; anything else is an error
 //
+// The step UndoStep returns runs the same script with the words check-undone
+// and undo.
+//
 // The script gets the tool's environment, without any ZOIDBERG_ variables
 // it inherited (from a shell, or from an outer run), plus these:
 //
@@ -21,7 +24,8 @@
 // same variable are an error.
 //
 // To set outputs, the script writes lines KEY=VALUE to the file named by
-// ZOIDBERG_OUTPUT_FILE, in check (when it exits 0 or 1) or apply. A value
+// ZOIDBERG_OUTPUT_FILE, in check or check-undone (when it exits 0 or 1),
+// apply or undo. A value
 // runs to the end of its line, so it can't hold a newline. Outputs are for
 // IDs, names and paths: a value that holds one of the step's secrets, or a
 // password, secret, token or key, of 8 characters or more, of a credential
@@ -88,11 +92,14 @@ func (s *Step) Name() string { return s.StepName }
 
 // Doc returns the command lines for check and apply and the secrets the
 // script gets, as references, for docs.
-func (s *Step) Doc() string {
+func (s *Step) Doc() string { return s.doc("check", "apply") }
+
+// doc is Doc for the words the script is run with as check and apply.
+func (s *Step) doc(check, apply string) string {
 	argv := func(word string) string {
 		return shellquote.Join(slices.Concat([]string{s.Path}, s.Args, []string{word})...)
 	}
-	lines := []string{"check: " + argv("check"), "apply: " + argv("apply")}
+	lines := []string{"check: " + argv(check), "apply: " + argv(apply)}
 	for _, name := range slices.Sorted(maps.Keys(s.Secrets)) {
 		lines = append(lines, "secret: "+name+" from "+s.Secrets[name])
 	}
@@ -112,6 +119,43 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env) error {
 	return err
 }
 
+// UndoStep returns the step that undoes s, by the same script, for
+// [engine.Undo]: engine.Undo(s, s.UndoStep()). It runs Path, then Args, then:
+//
+//	<script> check-undone   exit 0 with "yes" written to the file that
+//	                        ZOIDBERG_UNDONE_FILE names: undone; exit 1: not
+//	                        undone; anything else is an error
+//	<script> undo           exit 0: success; anything else is an error
+//
+// check-undone must say undone when apply never ran or changed nothing, and
+// not undone while any part of the change is left. The file is required so
+// that a script that does nothing for a word it doesn't know, and exits 0,
+// fails the step instead of passing as undone.
+//
+// The script gets the parameters and s's secrets, and no output of the run
+// being undone, its own step's included: only what the undoing itself has set.
+// The undo has none of s's limits: give it its own with [engine.Limit].
+func (s *Step) UndoStep() engine.Step { return undoStep{s} }
+
+type undoStep struct{ s *Step }
+
+func (u undoStep) Name() string { return u.s.StepName }
+
+func (u undoStep) Doc() string { return u.s.doc("check-undone", "undo") }
+
+func (u undoStep) Check(ctx context.Context, env *engine.Env) (bool, error) {
+	code, err := u.s.run(ctx, env, "check-undone")
+	if err != nil {
+		return false, err
+	}
+	return code == 0, nil
+}
+
+func (u undoStep) Apply(ctx context.Context, env *engine.Env) error {
+	_, err := u.s.run(ctx, env, "undo")
+	return err
+}
+
 // maxOutputFile is the most of the output file that is read.
 const maxOutputFile = 1 << 20
 
@@ -122,7 +166,7 @@ const maxValue = 64 << 10
 const maxErrorText = 4096
 
 // run runs the script for phase and returns its exit code: 0, or 1 for a
-// check that says not done. Any other outcome is an error.
+// check that says not done (or not undone). Any other outcome is an error.
 func (s *Step) run(ctx context.Context, env *engine.Env, phase string) (int, error) {
 	if s.Path == "" {
 		return 0, errors.New("no script path")
@@ -131,13 +175,20 @@ func (s *Step) run(ctx context.Context, env *engine.Env, phase string) (int, err
 	if err != nil {
 		return 0, err
 	}
-	f, err := os.CreateTemp("", "zoidberg-output-*")
+	output, err := tempFile("zoidberg-output-*")
 	if err != nil {
 		return 0, err
 	}
-	f.Close()
-	defer os.Remove(f.Name())
-	vars = append(vars, "ZOIDBERG_OUTPUT_FILE="+f.Name())
+	defer os.Remove(output)
+	vars = append(vars, "ZOIDBERG_OUTPUT_FILE="+output)
+	undone := ""
+	if phase == "check-undone" {
+		if undone, err = tempFile("zoidberg-undone-*"); err != nil {
+			return 0, err
+		}
+		defer os.Remove(undone)
+		vars = append(vars, "ZOIDBERG_UNDONE_FILE="+undone)
+	}
 
 	stdout, stderr, err := s.executor().RunEnv(ctx, vars, s.Path, append(slices.Clone(s.Args), phase)...)
 	// An output may hold neither the step's secrets nor another step's.
@@ -168,7 +219,7 @@ func (s *Step) run(ctx context.Context, env *engine.Env, phase string) (int, err
 		}
 	}
 	switch {
-	case code == 1 && phase == "check":
+	case code == 1 && (phase == "check" || phase == "check-undone"):
 	case code != 0:
 		msg := fmt.Sprintf("%s %s: %s", s.Path, phase, how)
 		if e := strings.TrimSpace(shownErr); e != "" {
@@ -185,15 +236,41 @@ func (s *Step) run(ctx context.Context, env *engine.Env, phase string) (int, err
 		// cancelled. Errors from RunEnv hold the argv, which has no secrets.
 		return 0, err
 	}
-	if err := s.readOutputs(f.Name(), env, refused); err != nil {
+	if phase == "check-undone" && code == 0 && !saidYes(undone) {
+		// Never tried again: a script that doesn't know the word may have done
+		// its work, and would do it once more.
+		return 0, engine.NoRetry(fmt.Errorf("%s %s: exit status 0, but it didn't write \"yes\" to $ZOIDBERG_UNDONE_FILE: does it answer %s?", s.Path, phase, phase))
+	}
+	if err := s.readOutputs(output, env, refused); err != nil {
 		err = fmt.Errorf("%s %s: %w", s.Path, phase, err)
-		if phase == "apply" {
+		if phase == "apply" || phase == "undo" {
 			// The change was made: another attempt would make it again.
 			err = engine.NoRetry(err)
 		}
 		return 0, err
 	}
 	return code, nil
+}
+
+// tempFile makes an empty file for the script to write to.
+func tempFile(pattern string) (string, error) {
+	f, err := os.CreateTemp("", pattern)
+	if err != nil {
+		return "", err
+	}
+	return f.Name(), f.Close()
+}
+
+// saidYes reports whether the file holds yes, white space around it aside.
+func saidYes(path string) bool {
+	const most = 64 // bytes: a longer file says something else
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, most+1))
+	return err == nil && len(data) <= most && strings.TrimSpace(string(data)) == "yes"
 }
 
 // shown is what may be shown of a script's stdout or stderr: redacted, and
