@@ -649,7 +649,9 @@ func planFlow(t *testing.T) string {
 	state, file := t.TempDir(), filepath.Join(t.TempDir(), "change.plan")
 	steps := func() []System {
 		return []System{{Name: "notes", Resources: []Resource{{Name: "site", Actions: []Action{{Name: "publish", Steps: []engine.Step{
-			&fakeStep{name: "create-dir", done: true}, &fakeStep{name: "write-page"}, &fakeStep{name: "publish"},
+			engine.Undo(&fakeStep{name: "create-dir", done: true}, &fakeStep{name: "remove-dir"}),
+			engine.Undo(&fakeStep{name: "write-page"}, &fakeStep{name: "remove-page"}),
+			engine.Undo(&fakeStep{name: "publish"}, &fakeStep{name: "unpublish"}),
 		}}}}}}}
 	}
 	var b strings.Builder

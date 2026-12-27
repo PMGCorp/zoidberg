@@ -88,7 +88,6 @@ process a5d3e85416315390
 would-skip  create-dir
 would-apply write-page
 would-apply publish
-no step of notes site publish declares an undo
 $ tool plan approve change.plan
 approved plan 27fe2babec41 as bob; apply it with: tool apply change.plan
 $ tool apply change.plan
