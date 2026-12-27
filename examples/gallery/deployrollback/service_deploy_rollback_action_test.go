@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -258,6 +259,15 @@ func TestRollbackRerunChangesNothing(t *testing.T) {
 	if !strings.Contains(res.Stderr, "checkout runs v41 (the version to go back to)") {
 		t.Errorf("the rerun did not say what it found:\n%s", res.Stderr)
 	}
+}
+
+// The revert puts the bad version back, and the next run rolls it back again.
+func TestRollbackIsSafeToRepeat(t *testing.T) {
+	w := newWorld()
+	rollback(t, w).
+		AlreadyDone("diagnose", "wait-for-recovery"). // the service recovers at once
+		Snapshot(func() string { return fmt.Sprint(w.log) }).
+		AssertSafeToRepeat(values)
 }
 
 // A dry run reads and changes nothing, and asks nothing.

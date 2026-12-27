@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -379,6 +380,15 @@ func TestOffboardARerunAfterAFinishedOffboardingChangesNothing(t *testing.T) {
 	if out := res.Stderr; !strings.Contains(out, "status     suspended") {
 		t.Errorf("the rerun doesn't say the account is suspended:\n%s", out)
 	}
+}
+
+// The revert gives the accounts back, and the next run takes them again.
+func TestOffboardIsSafeToRepeat(t *testing.T) {
+	w := newWorld()
+	offboarding(t, w).
+		AlreadyDone("find-employee"). // it only looks
+		Snapshot(func() string { return fmt.Sprint(w.log) }).
+		AssertSafeToRepeat(values)
 }
 
 // A dry run reads everything and changes nothing, and asks nothing.

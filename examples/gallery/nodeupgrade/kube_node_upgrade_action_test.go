@@ -191,7 +191,7 @@ var values = cli.Values{
 	"context": "prod", "api-server": "https://k8s.example.invalid:6443",
 }
 
-func TestUpgradeRunsEveryStepInOrderAndASecondRunChangesNothing(t *testing.T) {
+func TestUpgradeRunsEveryStepInOrder(t *testing.T) {
 	c := newCluster()
 	tool := upgrade(t, c)
 
@@ -205,17 +205,15 @@ func TestUpgradeRunsEveryStepInOrderAndASecondRunChangesNothing(t *testing.T) {
 	if c.kubelet != "v1.30.2" || c.unschedulable || !slices.Equal(c.pods, []string{"DaemonSet", "Node"}) {
 		t.Errorf("node after the run: %+v", c)
 	}
+}
 
-	// The gate asks again; nothing is done twice, and a finished upgrade is not
-	// cordoned and uncordoned again.
-	c.log = nil
-	res = tool.Run(values)
-	res.AssertOK()
-	res.AssertSteps("check-cluster skipped", "confirm-upgrade confirmed", "mark-node skipped", "cordon skipped", "drain skipped",
-		"upgrade-kubelet skipped", "restart-kubelet skipped", "wait-ready skipped", "uncordon skipped", "unmark-node skipped")
-	if len(c.log) != 0 {
-		t.Errorf("a second run changed %v", c.log)
-	}
+// A finished upgrade is not cordoned and uncordoned again.
+func TestUpgradeIsSafeToRepeat(t *testing.T) {
+	c := newCluster()
+	upgrade(t, c).
+		AlreadyDone("check-cluster"). // it only looks
+		Snapshot(func() string { return fmt.Sprint(c.log) }).
+		AssertSafeToRepeat(values)
 }
 
 // A failure leaves a node cordoned, and a resume, or a rerun, finishes what is

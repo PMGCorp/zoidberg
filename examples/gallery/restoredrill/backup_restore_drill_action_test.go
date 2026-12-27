@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -307,18 +308,12 @@ func TestDrillRunsEveryStepInOrder(t *testing.T) {
 
 // A drill that is finished is not done again: the scratch database is gone, and
 // that doesn't make anything restore twice.
-func TestDrillARerunAfterAFinishedDrillChangesNothing(t *testing.T) {
+func TestDrillIsSafeToRepeat(t *testing.T) {
 	w := newWorld()
-	tool := drilling(t, w)
-	tool.Run(values).AssertOK()
-	before := len(w.log)
-	res := tool.Run(values)
-	res.AssertOK()
-	res.AssertSteps("check-target skipped", "check-backup skipped", "confirm-drill confirmed", "create-scratch-db skipped", "restore-backup skipped",
-		"verify-restore skipped", "record-result skipped", "drop-scratch-db skipped")
-	if len(w.log) != before {
-		t.Errorf("a second run did %v", w.log[before:])
-	}
+	drilling(t, w).
+		AlreadyDone("check-target", "check-backup", "verify-restore"). // they only look
+		Snapshot(func() string { return fmt.Sprint(w.log) }).
+		AssertSafeToRepeat(values)
 }
 
 // It never touches what isn't the scratch server: the production host, a server

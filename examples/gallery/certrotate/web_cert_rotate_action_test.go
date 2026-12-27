@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -72,7 +73,7 @@ func rotation(t *testing.T, s *server) (*processtest.Tool, *sshexec.Fake) {
 
 var values = cli.Values{"host": "web-1.example.invalid", "site": "www.example.invalid", "cert-name": "www.example.invalid"}
 
-func TestRotateRunsEveryStepAndASecondRunChangesNothing(t *testing.T) {
+func TestRotateRunsEveryStep(t *testing.T) {
 	s := &server{}
 	tool, _ := rotation(t, s)
 
@@ -85,14 +86,15 @@ func TestRotateRunsEveryStepAndASecondRunChangesNothing(t *testing.T) {
 	if got := s.hosts[0]; got != "web-1.example.invalid" || s.users[0] != "deploy" {
 		t.Errorf("connected to %s as %s", got, s.users[0])
 	}
+}
 
-	// The gate asks again, and nothing is done twice.
-	res = tool.Run(values)
-	res.AssertOK()
-	res.AssertSteps("confirm-rotation confirmed", "renew-cert skipped", "reload-nginx skipped")
-	if s.renewals != 1 || s.reloads != 1 {
-		t.Errorf("a second run renewed %d times and reloaded %d times", s.renewals, s.reloads)
-	}
+// A finished rotation is not done again: the gate asks, and nothing else.
+func TestRotateIsSafeToRepeat(t *testing.T) {
+	s := &server{}
+	tool, _ := rotation(t, s)
+	tool.
+		Snapshot(func() string { return fmt.Sprint(s.renewals, s.reloads, s.disk, s.served) }).
+		AssertSafeToRepeat(values)
 }
 
 // If the reload fails after the renewal, the renewal isn't repeated and the

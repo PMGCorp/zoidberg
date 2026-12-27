@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -290,6 +291,15 @@ func TestOnboardARerunAfterAFinishedOnboardingChangesNothing(t *testing.T) {
 	if len(w.log) != before {
 		t.Errorf("a second run did %v", w.log[before:])
 	}
+}
+
+// The steps keep the step contract against the fake world.
+func TestOnboardIsSafeToRepeat(t *testing.T) {
+	w := newWorld()
+	onboarding(t, w).
+		AlreadyDone("check-names"). // it only looks
+		Snapshot(func() string { return fmt.Sprint(w.log) }).
+		AssertSafeToRepeat(values)
 }
 
 // A name that something else holds is refused before the question, and nothing
