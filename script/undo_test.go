@@ -3,6 +3,7 @@ package script
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -331,10 +332,11 @@ esac
 
 // A shell.Fake says "undone" by writing the file, as a script does.
 func TestUndoWithAFake(t *testing.T) {
-	said := false
+	said, file := false, ""
 	fake := &shell.Fake{EnvFunc: func(_, env []string) ([]byte, []byte, error) {
 		for _, kv := range env {
 			if path, ok := strings.CutPrefix(kv, "ZOIDBERG_UNDONE_FILE="); ok && said {
+				file = path
 				return nil, nil, os.WriteFile(path, []byte("yes"), 0o600)
 			}
 		}
@@ -350,6 +352,12 @@ func TestUndoWithAFake(t *testing.T) {
 	done, err := u.Check(t.Context(), &engine.Env{})
 	if err != nil || !done {
 		t.Errorf("done = %v, %v", done, err)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the undone file is still there: %v", err)
+	}
+	if !slices.Contains(fake.Envs()[0], "TOKEN=tok-123") {
+		t.Error("check-undone didn't get the step's secret")
 	}
 	if err := u.Apply(t.Context(), &engine.Env{}); err != nil {
 		t.Fatal(err)
