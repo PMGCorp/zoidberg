@@ -74,9 +74,9 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   not undone. The steps are named `undo <step>`. `--revert RUN --dry-run` shows what would be undone and changes
   nothing. The revert replaces the state a failed run left, so that run can't be resumed after it is reverted;
   the revert says so.
-- **A revert has none of the run's outputs.** An undo gets the same parameters as the run, and
-  only the outputs that the revert's own steps set, with `--undo-on-failure` too. An undo that
-  needs an ID the run was given must find it again, by name or tag. A script step can
+- **A revert has none of the run's outputs.** An undo gets the same parameters as the run, and only the outputs that
+  the revert's own steps set, with `--undo-on-failure` too. In an action that another one uses, an undo gets none of
+  those either. An undo that needs an ID the run was given must find it again, by name or tag. A script step can
   [answer for its own undo](script-steps.md#undoing-a-script-step).
 - **A step with no undo** is reported, as `not-undone`, and the revert goes on with the others. It ends with
   exit code 1 and says which steps it couldn't undo, since a revert that left changes behind is not a

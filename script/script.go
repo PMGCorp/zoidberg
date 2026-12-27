@@ -25,11 +25,10 @@
 //
 // To set outputs, the script writes lines KEY=VALUE to the file named by
 // ZOIDBERG_OUTPUT_FILE, in check or check-undone (when it exits 0 or 1),
-// apply or undo. A value
-// runs to the end of its line, so it can't hold a newline. Outputs are for
-// IDs, names and paths: a value that holds one of the step's secrets, or a
-// password, secret, token or key, of 8 characters or more, of a credential
-// made for the run, is refused.
+// apply or undo. A value runs to the end of its line, so it can't hold a
+// newline. Outputs are for IDs, names and paths: a value that holds one of
+// the step's secrets, or a password, secret, token or key, of 8 characters or
+// more, of a credential made for the run, is refused.
 //
 // Cancelling works as for shell commands: a Ctrl-C typed in the terminal
 // reaches the script and what it runs; a SIGINT or SIGTERM sent only to the
@@ -134,6 +133,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env) error {
 //
 // The script gets the parameters and s's secrets, and no output of the run
 // being undone, its own step's included: only what the undoing itself has set.
+// In an action that another one uses, it gets none of those either.
 // The undo has none of s's limits: give it its own with [engine.Limit].
 func (s *Step) UndoStep() engine.Step { return undoStep{s} }
 

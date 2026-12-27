@@ -66,11 +66,11 @@ Names are upper-cased, with every character other than ASCII letters, digits and
 `ZOIDBERG_PARAM_VERSION`. Two names that end up the same are an error.
 
 **Outputs.** Write `KEY=VALUE` lines to `$ZOIDBERG_OUTPUT_FILE`, in `apply` or `undo`, or in a
-`check` or `check-undone` that exits 0 or 1; the script above writes `url` in both, as a check that says done should. A value
-runs to the end of its line. An output is refused when it holds one of the step's secrets, or a
-password, secret, token or key, of 8 characters or more, of a credential made for the run for any
-step, as it is or written another way, such as without the newline it ends in, URL-escaped or in
-upper case.
+`check` or `check-undone` that exits 0 or 1; the script above writes `url` in `check` and `apply`,
+as a check that says done should. A value runs to the end of its line. An output is refused when it
+holds one of the step's secrets, or a password, secret, token or key, of 8 characters or more, of a
+credential made for the run for any step, as it is or written another way, such as without the
+newline it ends in, URL-escaped or in upper case.
 It is also refused when it has a NUL byte or more than 64 KiB: later scripts get each output as
 an environment variable, and Linux limits one to 128 KiB. Every earlier output goes to every later script step, so keep them
 few and small.
@@ -162,10 +162,11 @@ esac
   `undo`. A script written as `if [ "$1" = check ]; then ...; else ...; fi` does its `apply`
   when asked `check-undone`, in a dry run too. The missing `yes` fails the step, but only after
   that: rewrite such a script with `case` before you give it an undo.
-- **The undo has no outputs of the run it undoes,** not even its own step's: it gets the
-  parameters, the step's secrets and what the revert's own steps set. An `apply` that gets an ID
-  it can't work out again must be found by name or tag. For a variable the answer depends on,
-  write `: "${NAME:?}"`, so that an empty one isn't read as "nothing there".
+- **The undo has no outputs of the run it undoes,** not even its own step's: it gets the parameters,
+  the step's secrets and what the revert's own steps set. In an action that another one uses, it
+  gets none of what the revert's steps set either. An `apply` that gets an ID it can't work out
+  again must be found by name or tag. For a variable the answer depends on, write `: "${NAME:?}"`,
+  so that an empty one isn't read as "nothing there".
 - **No limits carry over.** Give the undo its own with `engine.Limit(upload.UndoStep(), ...)`.
 - An undo that needs other credentials, or another script, is a step of its own in
   `engine.Undo`, as for any step.
