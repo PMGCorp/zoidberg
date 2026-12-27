@@ -76,9 +76,9 @@ Drawn from the steps as built for the command below.
 ```mermaid
 flowchart TD
     p(["parameters: --name"])
-    s1["1. write-greeting"]
+    s1["1. write-greeting<br/>undo: write-greeting"]
     p --> s1
-    s2["2. upload"]
+    s2["2. upload<br/>undo: upload"]
     s1 --> s2
 ```
 
@@ -99,10 +99,25 @@ Steps, as built for the command above:
    apply: examples/script/steps/write-greeting.sh apply
    ```
 
+   Undone, when a run is reverted, by `write-greeting`:
+
+   ```
+   check: examples/script/steps/write-greeting.sh check-undone
+   apply: examples/script/steps/write-greeting.sh undo
+   ```
+
 2. `upload`
 
    ```
    check: examples/script/steps/upload.sh check
    apply: examples/script/steps/upload.sh apply
+   secret: API_TOKEN from env:GREET_TOKEN
+   ```
+
+   Undone, when a run is reverted, by `upload`:
+
+   ```
+   check: examples/script/steps/upload.sh check-undone
+   apply: examples/script/steps/upload.sh undo
    secret: API_TOKEN from env:GREET_TOKEN
    ```

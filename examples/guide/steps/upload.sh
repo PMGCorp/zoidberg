@@ -16,4 +16,8 @@ apply)
 	echo "uploaded $ZOIDBERG_PARAM_VERSION"
 	echo "url=file://$dest" >>"$ZOIDBERG_OUTPUT_FILE"
 	;;
+*)
+	echo "upload.sh: unknown word: $1" >&2
+	exit 2
+	;;
 esac

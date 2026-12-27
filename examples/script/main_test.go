@@ -56,6 +56,47 @@ func TestSend(t *testing.T) {
 	}
 }
 
+// TestRevert has the real scripts undo a run: the dry run says what it would
+// do, and a second revert finds everything undone.
+func TestRevert(t *testing.T) {
+	useSteps(t, "steps")
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("GREET_TOKEN", "tok-123")
+	state := t.TempDir()
+	send := []string{"files", "greeting", "send", "--name", "ada"}
+
+	out, err := greet(t, state, append(send, "--output", "json")...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	_, rest, ok := strings.Cut(out, `"run_id":"`)
+	id, _, _ := strings.Cut(rest, `"`)
+	if !ok || id == "" {
+		t.Fatalf("no run ID:\n%s", out)
+	}
+	revert := append(send, "--revert", id)
+	file := tmp + "/zoidberg-script-demo/ada.txt"
+
+	out, err = greet(t, state, append(revert, "--dry-run")...)
+	if err != nil || !strings.Contains(out, "would-apply undo upload\nwould-apply undo write-greeting\n") {
+		t.Fatalf("dry run: %v\n%s", err, out)
+	}
+	out, err = greet(t, state, revert...)
+	if err != nil || !strings.Contains(out, "applied     undo upload") || !strings.Contains(out, "applied     undo write-greeting") {
+		t.Fatalf("revert: %v\n%s", err, out)
+	}
+	for _, name := range []string{file, file + ".uploaded"} {
+		if _, err := os.Stat(name); err == nil {
+			t.Errorf("%s is still there", name)
+		}
+	}
+	out, err = greet(t, state, revert...)
+	if err != nil || !strings.Contains(out, "skipped     undo upload\nskipped     undo write-greeting\n") {
+		t.Errorf("second revert: %v\n%s", err, out)
+	}
+}
+
 // TestInventory runs the action on the targets an inventory script lists
 // (people.sh, named in targets.json), each with the file's defaults: a reason is
 // needed, which the script can't waive.

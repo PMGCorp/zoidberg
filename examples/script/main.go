@@ -1,7 +1,8 @@
 // Command greet shows script steps: each step is a shell script that answers
 // check and apply. `greet files greeting send --name ada` writes a greeting
 // with one script and uploads it with another, which gets the first one's
-// output and an API token from a secret reference. Run it from the
+// output and an API token from a secret reference. Each script also undoes
+// its own change, so `--revert RUN` takes a run back. Run it from the
 // repository root:
 //
 //	export GREET_TOKEN=tok-123
@@ -38,13 +39,15 @@ func newTool() *cobra.Command {
 				Short:  "Write a greeting and upload it",
 				Params: []cli.Param{{Name: "name", Usage: "who to greet", Required: true}},
 				Build: func(cli.Values) ([]engine.Step, error) {
+					write := &script.Step{StepName: "write-greeting", Path: filepath.Join(stepsDir, "write-greeting.sh")}
+					upload := &script.Step{
+						StepName: "upload",
+						Path:     filepath.Join(stepsDir, "upload.sh"),
+						Secrets:  map[string]string{"API_TOKEN": "env:GREET_TOKEN"},
+					}
 					return []engine.Step{
-						&script.Step{StepName: "write-greeting", Path: filepath.Join(stepsDir, "write-greeting.sh")},
-						&script.Step{
-							StepName: "upload",
-							Path:     filepath.Join(stepsDir, "upload.sh"),
-							Secrets:  map[string]string{"API_TOKEN": "env:GREET_TOKEN"},
-						},
+						engine.Undo(write, write.UndoStep()),
+						engine.Undo(upload, upload.UndoStep()),
 					}, nil
 				},
 			}},
