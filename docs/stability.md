@@ -1,15 +1,15 @@
 # What zoidberg promises not to break
 
 zoidberg is before 1.0, and it still keeps a promise: a tool that works today should keep working when you
-upgrade, and when something has to break, you hear about it at least four weeks before, in words you can act on.
+upgrade, and when something has to break, an earlier release says so first, in words you can act on.
 This page says what the promise covers, what it does not, and how a break is announced. It is for
 someone deciding whether to build on zoidberg, and for someone who contributes to it.
 
 In short:
 
 - A **patch** release (`v0.29.1`) never breaks anything. It fixes bugs, and may close a security hole.
-- A **minor** release (`v0.29.0`) breaks only a part marked experimental, or something that a minor
-  release at least four weeks earlier marked `Deprecated:` and that [Upgrading](upgrading.md) lists. Two exceptions, both
+- A **minor** release (`v0.29.0`) breaks only a part marked experimental, or something that an
+  earlier release marked `Deprecated:` and that [Upgrading](upgrading.md) lists. Two exceptions, both
   said in [Upgrading](upgrading.md): a floor can rise (rule 4 below), and the maintainer can decide a
   break that skips the deprecation (rule 5).
 - Files zoidberg writes and reads keep what they have, and only gain.
@@ -75,12 +75,12 @@ event, flag, exit code or variable may appear, so a reader or script must ignore
 
 Behaviour is covered too, not only names. A change that could make a tool that worked fail, such as a
 check that is now stricter, comes with a way out where one can be made (an opt-out, or a lint finding
-four weeks before) and an entry in [Upgrading](upgrading.md) that says what to do.
+in an earlier release) and an entry in [Upgrading](upgrading.md) that says what to do.
 
 ## The rules
 
 1. **A patch never breaks.** One exception: a fix for a security problem may refuse more than before, with an entry in [Upgrading](upgrading.md).
-2. **A minor may break an experimental part.** It may break a stable part only if a minor release at least four weeks earlier marked it `Deprecated:` in its doc comment, naming what to use instead, and [Upgrading](upgrading.md) lists the removal.
+2. **A minor may break an experimental part.** It may break a stable part only if an earlier release marked it `Deprecated:` in its doc comment, naming what to use instead, and [Upgrading](upgrading.md) lists the removal.
 3. **A format gains and never loses.** Fields and events may be added; none is removed, renamed or re-meant under the same version.
 4. **A floor can rise in a minor release.** The oldest Go that zoidberg supports ([Go versions](install.md#go-versions)), or a database or server version a driver needs, may be raised in a minor release, said in [Upgrading](upgrading.md), and never in a patch.
 5. **A break without the deprecation is the maintainer's decision.** It is allowed only with a line in the Unreleased section of [Upgrading](upgrading.md) that starts `**Breaking, no deprecation:**`, names the symbol and says why.
@@ -90,7 +90,7 @@ After 1.0 the Go rule applies: a stable part breaks only in a new major version.
 
 ## How a break is announced
 
-A part is **deprecated** in one release and removed in a later one, at least four weeks after. In the first release, its doc comment
+A part is **deprecated** in one release and removed in a later one. In the first release, its doc comment
 starts a paragraph with `Deprecated:` and names the replacement, and [Upgrading](upgrading.md) says what
 to change. In the later release, the removal is in the Unreleased section of [Upgrading](upgrading.md)
 as a line that starts `**Breaking:**` and names the symbol as `package.Name`, for example `engine.Foo`.
@@ -103,7 +103,7 @@ unless the symbol was `Deprecated:` in that release and the removal has its `**B
 maintainer has written a `**Breaking, no deprecation:**` line for it. The failure says which symbol,
 and the ways out. Experimental packages are not checked.
 
-What it does **not** see: behaviour, the formats above, and how long ago a part was deprecated. It reads Go
+What it does **not** see: behaviour and the formats above. It reads Go
 declarations only. Those are held by review, and by two tests: one resumes a run that release v0.21.0 started, and one pins the
 JSON events of a run field by field.
 
@@ -120,8 +120,9 @@ You don't have to take each one. Pin the version in your tool's `go.mod`, stay o
 and when you move, read the sections of [Upgrading](upgrading.md) between yours and the new one. Fixes go
 into the newest release only, so a fix you need can mean moving to a newer minor.
 
-Until v0.28.3 this page said that a minor release comes at most every four weeks. That is no longer so. What
-those four weeks gave you stays: the time between hearing of a break and meeting it.
+Until v0.28.3 this page said that a minor release comes at most every four weeks. In v0.29.0 it
+said that a stable part goes at least four weeks after it was deprecated. Neither is so now: a part is deprecated in
+one release and may go in the next minor, so read [Upgrading](upgrading.md) when you move.
 
 A measurement of the exported API of each package against the release before it, from v0.6.0 to v0.21.0,
 found 8 incompatible changes in all, none since v0.10.0: so what filled [Upgrading](upgrading.md)
