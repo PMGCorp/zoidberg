@@ -3,6 +3,7 @@ package processtest_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,11 @@ func TestSafeToRepeatPasses(t *testing.T) {
 		return polls >= 3, nil
 	}, engine.Limits{Poll: time.Minute, Within: time.Hour})
 
+	// Wait for a person at both ends; a yes is all the test can give.
+	var back bool
+	swap := &engine.Manual{StepName: "swap", Instruction: "swap the disk", Undo: &engine.Manual{StepName: "unswap", Instruction: "swap it back"}}
+	hired := engine.Undo(sets("hire", &back, true), &engine.Manual{StepName: "fire", Instruction: "undo it"})
+
 	for name, got := range map[string]string{
 		"an undo": repeat(t, nil, made("a"), made("b")),
 		"no undo": repeat(t, nil, sets("a", &ran, true), made("b")),
@@ -101,7 +107,9 @@ func TestSafeToRepeatPasses(t *testing.T) {
 		"runs again": repeat(t, func(x *processtest.Tool) {
 			x.RunsAgain("notify").Snapshot(func() string { return strings.Join(log, ",") })
 		}, made("a"), notify),
-		"already": repeat(t, func(x *processtest.Tool) { x.AlreadyDone("look") }, says("look", true), made("a")),
+		"by hand both ways":     repeat(t, func(x *processtest.Tool) { x.Answer("swap", true).Answer("undo swap", true) }, made("a"), swap),
+		"a person's undo stays": repeat(t, func(x *processtest.Tool) { x.Answer("undo hire", true).StaysDone("hire") }, hired),
+		"already":               repeat(t, func(x *processtest.Tool) { x.AlreadyDone("look") }, says("look", true), made("a")),
 	} {
 		if got != "" {
 			t.Errorf("%s: %s", name, got)
@@ -164,7 +172,7 @@ func TestSafeToRepeatSaysWhatBreaks(t *testing.T) {
 		v := new(bool)
 		return engine.Undo(sets("make", v, true), undo(v))
 	}
-	var written bool
+	var written, begun bool
 	failingUndo := func(*bool) engine.Step {
 		return fnStep{"remove", func(*engine.Env) (bool, error) { return false, nil }, func(*engine.Env) error { return errors.New("locked") }}
 	}
@@ -174,11 +182,12 @@ func TestSafeToRepeatSaysWhatBreaks(t *testing.T) {
 	answers := func(step string, yes bool) func(*processtest.Tool) {
 		return func(x *processtest.Tool) { x.Answer(step, yes) }
 	}
-	manualUndo := undone(func(*bool) engine.Step {
-		return fnStep{"remove", func(*engine.Env) (bool, error) { return true, nil }, func(*engine.Env) error { return nil }}
-	})
-	var by bool
-	byHand := engine.Undo(sets("make", &by, true), &engine.Manual{StepName: "remove", Instruction: "remove it"})
+	idleUndo := func() engine.Step {
+		return undone(func(*bool) engine.Step { return says("remove", true) })
+	}
+	byHand := func() engine.Step {
+		return engine.Undo(sets("make", new(bool), true), &engine.Manual{StepName: "remove", Instruction: "remove it"})
+	}
 
 	// Its apply works once.
 	once := func() engine.Step {
@@ -229,38 +238,78 @@ func TestSafeToRepeatSaysWhatBreaks(t *testing.T) {
 		return s
 	}
 
+	// Ready at the third look of each run, so it waits every time.
+	looks := 0
+	slow := engine.WaitUntilDone("slow", "the job is finished", func(context.Context, *engine.Env) (bool, error) {
+		if !begun {
+			return false, nil
+		}
+		looks++
+		return looks%3 == 0, nil
+	}, engine.Limits{Poll: time.Minute, Within: time.Hour})
+	ready := engine.WaitUntilDone("ready", "the job is finished", func(context.Context, *engine.Env) (bool, error) { return true, nil }, engine.Limits{Poll: time.Minute, Within: time.Hour})
+	// An undo that waits for the change to go, at the second look each time.
+	waitingUndo := func(v *bool) engine.Step {
+		n := 0
+		return engine.WaitUntilDone("gone", "it is gone", func(context.Context, *engine.Env) (bool, error) {
+			if n++; n%2 != 0 {
+				return false, nil
+			}
+			*v = false
+			return true, nil
+		}, engine.Limits{Poll: time.Minute, Within: time.Hour})
+	}
+	fast := func(x *processtest.Tool) { x.FastWaits() }
+	hand := func(name string) engine.Step { return &engine.Manual{StepName: name, Instruction: "do it"} }
+	sent := noCheck{fnStep{"send", func(*engine.Env) (bool, error) { return false, nil }, func(*engine.Env) error { return nil }}}
+
+	// Ready at the fourth look: the first run waits.
+	seen := 0
+	later := engine.WaitUntilDone("job", "the job is finished", func(context.Context, *engine.Env) (bool, error) {
+		seen++
+		return seen >= 4, nil
+	}, engine.Limits{Poll: time.Minute, Within: time.Hour})
+
 	for name, c := range map[string]struct {
 		set   func(*processtest.Tool)
 		steps []engine.Step
 		want  string
 	}{
-		"dry runs differ":          {nil, []engine.Step{calls()}, `step "counts": two dry runs with nothing changed between them answered differently`},
-		"a check writes":           {logged, []engine.Step{writes()}, `a dry run changed the snapshot, so a check writes (rule 1)`},
-		"rule 3":                   {nil, []engine.Step{says("never", false)}, `step "never" failed: applied, but its check still says not done (rule 3)`},
-		"apply fails":              {nil, []engine.Step{broken}, `step "broken" failed on a first run with nothing done: no route`},
-		"done early":               {nil, []engine.Step{says("always", true)}, `step "always": the first run found it done when it reached it`},
-		"named but applied":        {func(x *processtest.Tool) { x.AlreadyDone("a") }, []engine.Step{made("a")}, `step "a" is named AlreadyDone, but the run did not skip it (applied)`},
-		"unknown AlreadyDone":      {func(x *processtest.Tool) { x.AlreadyDone("typo") }, []engine.Step{made("a")}, `AlreadyDone("typo"): the run has no step called "typo"`},
-		"unknown RunsAgain":        {func(x *processtest.Tool) { x.RunsAgain("typo") }, []engine.Step{made("a")}, `RunsAgain("typo"): the run has no step called "typo"`},
-		"unknown StaysDone":        {func(x *processtest.Tool) { x.StaysDone("typo") }, []engine.Step{made("a")}, `StaysDone("typo"): the run has no step called "typo"`},
-		"nothing applied":          {func(x *processtest.Tool) { x.AlreadyDone("look") }, []engine.Step{says("look", true)}, `no step was applied, so this proves nothing`},
-		"parks":                    {nil, []engine.Step{made("a"), engine.WaitFor("cool-down", time.Hour)}, `step "cool-down" parked the run`},
-		"a gate answered no":       {answers("go", false), []engine.Step{&engine.Gate{StepName: "go"}, made("a")}, `the first run failed`},
-		"undo fails":               {nil, []engine.Step{undone(failingUndo)}, `"undo make" failed: locked`},
-		"undo refused":             {answers("undo make", false), []engine.Step{byHand}, `"undo make" was answered no`},
-		"undo applies again":       {nil, []engine.Step{undone(forgetfulUndo), sets("kept", new(bool), true)}, `"undo make" applied again on a second --revert`},
-		"undo check says undone":   {nil, []engine.Step{manualUndo}, `The undo's own check said "undone" right after the step was applied`},
-		"undo leaves it":           {nil, []engine.Step{undone(func(*bool) engine.Step { return sets("remove", new(bool), true) })}, `step "make" still says done after "undo make"`},
-		"StaysDone done again":     {func(x *processtest.Tool) { x.StaysDone("a") }, []engine.Step{made("a")}, `step "a" is named StaysDone, but it was done again after "undo a"`},
-		"StaysDone with no undo":   {func(x *processtest.Tool) { x.StaysDone("kept") }, []engine.Step{sets("kept", new(bool), true)}, `step "kept" is named StaysDone, but the revert had nothing to undo`},
-		"not skipped":              {nil, []engine.Step{forgets()}, `step "forgets" was not skipped by a second run (applied): its check doesn't find the work done. Look at the fake first (sqlstep.Fake`},
-		"run after the undo fails": {nil, []engine.Step{once()}, `the run after the undo failed at step "create": the name is taken`},
-		"second revert fails":      {nil, []engine.Step{undone(cantTell)}, `"undo make" failed on a second --revert: no answer`},
-		"second undo writes":       {logged, []engine.Step{engine.Undo(sets("make", &written, true), writesWhenDone("remove", &written, false))}, `a second undo changed the snapshot`},
-		"second run writes":        {logged, []engine.Step{writesWhenDone("kept", new(bool), true)}, `a second run changed the snapshot`},
-		"second run fails":         {nil, []engine.Step{laterCantTell()}, `step "kept" was not skipped by a second run (failed: no answer)`},
-		"RunsAgain skipped":        {func(x *processtest.Tool) { x.RunsAgain("a") }, []engine.Step{sets("a", new(bool), true)}, `step "a" is named RunsAgain, but the second run skipped it`},
-		"scoped":                   {nil, engine.Scope("db", "database create", "1", nil, []engine.Step{says("create", true)}), `step "db/create": the first run found it done`},
+		"dry runs differ":            {nil, []engine.Step{calls()}, `step "counts": two dry runs with nothing changed between them answered differently`},
+		"a check writes":             {logged, []engine.Step{writes()}, `a dry run changed the snapshot, so a check writes (rule 1)`},
+		"rule 3":                     {nil, []engine.Step{says("never", false)}, `step "never" failed: applied, but its check still says not done (rule 3)`},
+		"apply fails":                {nil, []engine.Step{broken}, `step "broken" failed on a first run with nothing done: no route`},
+		"done early":                 {nil, []engine.Step{says("always", true)}, `step "always": the first run found it done when it reached it`},
+		"named but applied":          {func(x *processtest.Tool) { x.AlreadyDone("a") }, []engine.Step{made("a")}, `step "a" is named AlreadyDone, but the run did not skip it (applied)`},
+		"unknown AlreadyDone":        {func(x *processtest.Tool) { x.AlreadyDone("typo") }, []engine.Step{made("a")}, `AlreadyDone("typo"): the run has no step called "typo"`},
+		"unknown RunsAgain":          {func(x *processtest.Tool) { x.RunsAgain("typo") }, []engine.Step{made("a")}, `RunsAgain("typo"): the run has no step called "typo"`},
+		"unknown StaysDone":          {func(x *processtest.Tool) { x.StaysDone("typo") }, []engine.Step{made("a")}, `StaysDone("typo"): the run has no step called "typo"`},
+		"nothing applied":            {func(x *processtest.Tool) { x.AlreadyDone("look") }, []engine.Step{says("look", true)}, `no step was applied, so this proves nothing`},
+		"parks":                      {nil, []engine.Step{made("a"), engine.WaitFor("cool-down", time.Hour)}, `step "cool-down" parked the run`},
+		"a gate answered no":         {answers("go", false), []engine.Step{&engine.Gate{StepName: "go"}, made("a")}, `the first run failed`},
+		"undo fails":                 {nil, []engine.Step{undone(failingUndo)}, `"undo make" failed: locked`},
+		"undo refused":               {answers("undo make", false), []engine.Step{byHand()}, `"undo make" was answered no`},
+		"undo applies again":         {nil, []engine.Step{undone(forgetfulUndo), sets("kept", new(bool), true)}, `"undo make" applied again on a second --revert`},
+		"undo check says undone":     {nil, []engine.Step{idleUndo()}, `step "make" still says done: "undo make" did nothing, because its check said "undone" right after the step was applied. Look at the fake first (a shell`},
+		"undo leaves it":             {nil, []engine.Step{undone(func(*bool) engine.Step { return sets("remove", new(bool), true) })}, `step "make" still says done after "undo make"`},
+		"StaysDone done again":       {func(x *processtest.Tool) { x.StaysDone("a") }, []engine.Step{made("a")}, `step "a" is named StaysDone, but it was done again after "undo a"`},
+		"StaysDone with no undo":     {func(x *processtest.Tool) { x.StaysDone("kept") }, []engine.Step{sets("kept", new(bool), true)}, `step "kept" is named StaysDone, but the revert had nothing to undo`},
+		"not skipped":                {nil, []engine.Step{forgets()}, `step "forgets" was not skipped by a second run (applied): its check doesn't find the work done. Look at the fake first (sqlstep.Fake`},
+		"run after the undo fails":   {nil, []engine.Step{once()}, `the run after the undo failed at step "create": the name is taken`},
+		"second revert fails":        {nil, []engine.Step{undone(cantTell)}, `"undo make" failed on a second --revert: no answer`},
+		"second undo writes":         {logged, []engine.Step{engine.Undo(sets("make", &written, true), writesWhenDone("remove", &written, false))}, `a second undo changed the snapshot, so a check writes (rule 1)`},
+		"second run writes":          {logged, []engine.Step{writesWhenDone("kept", new(bool), true)}, `a second run changed the snapshot, so a check writes (rule 1)`},
+		"second run fails":           {nil, []engine.Step{laterCantTell()}, `step "kept" was not skipped by a second run (failed: no answer)`},
+		"RunsAgain skipped":          {func(x *processtest.Tool) { x.RunsAgain("a") }, []engine.Step{sets("a", new(bool), true)}, `step "a" is named RunsAgain, but the second run skipped it`},
+		"scoped":                     {nil, engine.Scope("db", "database create", "1", nil, []engine.Step{says("create", true)}), `step "db/create": the first run found it done`},
+		"only a person's steps":      {func(x *processtest.Tool) { x.Answer("key", true).Answer("badge", true) }, []engine.Step{hand("key"), hand("badge")}, `only a person's steps ran (key, badge), and the test's yes does no work`},
+		"a person's step and a wait": {func(x *processtest.Tool) { x.Answer("key", true).FastWaits() }, []engine.Step{hand("key"), later}, `no step was applied, so this proves nothing`},
+		"StaysDone, undo idle":       {func(x *processtest.Tool) { x.StaysDone("make") }, []engine.Step{idleUndo()}, `step "make" is named StaysDone, but "undo make" did nothing`},
+		"RunsAgain, undo idle":       {func(x *processtest.Tool) { x.RunsAgain("send") }, []engine.Step{engine.Undo(sent, says("unsend", true)), made("a")}, `step "send" is named RunsAgain, but "undo send" did nothing`},
+		"a person's undo":            {answers("undo make", true), []engine.Step{byHand()}, `step "make" still says done after "undo make". A person does this undo, so the test's yes didn't change the fake: say StaysDone("make")`},
+		"a wait ready at once":       {nil, []engine.Step{ready, made("a")}, `A wait that is ready at once does this too. If that is meant, say AlreadyDone("ready")`},
+		"a wait waits again":         {fast, []engine.Step{sets("start", &begun, true), slow}, `step "slow" waited again on a second run`},
+		"an undo waits again":        {fast, []engine.Step{undone(waitingUndo)}, `"undo make" waited again on a second --revert`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			log = nil
@@ -353,5 +402,24 @@ func TestSafeToRepeatWithNoAnswer(t *testing.T) {
 	got := repeat(t, nil, &engine.Gate{StepName: "go"}, made("a"))
 	if !strings.Contains(got, `step "go" asked and the test gave no answer`) || strings.Contains(got, "\n---\n") {
 		t.Error(got)
+	}
+}
+
+// What no undo was tried for is logged, not failed.
+func TestSafeToRepeatLogsUndosNeverTried(t *testing.T) {
+	var shipped bool
+	rack := &engine.Manual{StepName: "rack", Instruction: "rack it", Undo: says("unrack", true)}
+	rec := &recorder{TB: t}
+	processtest.New(rec, action(rack, sets("ship", &shipped, true))).Answer("rack", true).AssertSafeToRepeat(nil)
+	if len(rec.msgs) != 0 {
+		t.Fatal(rec.msgs)
+	}
+	for _, want := range []string{
+		"the undo found nothing to undo, so it was never tried: rack",
+		"no undo, so no undo was tried: ship",
+	} {
+		if !slices.Contains(rec.logs, want) {
+			t.Errorf("no log line %q in %q", want, rec.logs)
+		}
 	}
 }

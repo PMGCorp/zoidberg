@@ -187,15 +187,17 @@ It runs the action several times and fails the test at the first of these that d
   again;
 - a last run skips every step that doesn't ask.
 
-A step with no undo is left out of the undo and named in the test's log. An action with a step that parks the
-run isn't supported. Say where a step is meant to differ; a name that no longer fits fails the test:
+A step with no undo is left out of the undo and named in the test's log, and so is one whose undo found nothing
+to undo. It needs at least one step that applies: a person's steps do no work here. An action with a step that
+parks the run isn't supported. Say where a step is meant to differ; a name that no longer fits fails the test:
 
 - `AlreadyDone(steps...)`: steps the first run finds done when it reaches them: a step that only looks, or work
   the test set up.
 - `RunsAgain(steps...)`: steps that are meant to apply on every run, such as one with no check. The snapshot is
   then not compared over the second run.
 - `StaysDone(steps...)`: steps whose check still says done after their undo, because the undo makes up for the
-  work instead of removing it, as a refund does for a charge.
+  work instead of removing it, as a refund does for a charge, or because a person does the undo, so the test's
+  yes doesn't change the fake.
 
 `Snapshot` is optional: give it what can change in the fake system, as text, and a dry run, a second run and a
 second undo must leave it as it was. The call can't break your system, so it can't see whether a check that
