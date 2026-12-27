@@ -32,6 +32,8 @@ of the same shape: see [JSON events](json-events.md).
 | `step` | The step's name, on a step line. The `start` and `end` lines have none. |
 | `result` | A step's [result](json-events.md#step-results); on the `end` line, `ok` or `failed`, or `dry-run` for a dry run that made a credential. |
 | `error` | Why the step failed, with secrets redacted. |
+| `expected` | What a check that said not done expected, when it said so with [`Env.Expected`](../guides/writing-actions.md#say-what-the-check-expected-and-found): on the line of a step that failed for it, and on a `parked` line. |
+| `found` | What that check found instead. |
 | `params` | The action's parameter values, on a `start` line. A target's secrets show as their references. |
 | `target` | The target the run was against. |
 | `run` | `start` or `end`, on the line each invocation of a run writes first and last. |

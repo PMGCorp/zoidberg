@@ -69,6 +69,8 @@ targets interleave, and every one carries `target`.
 | `text` | The instruction of a manual step or the summary of a gate, on `ask`, followed by the gate's measured text when it has one and the run can ask; for a gate with neither, the plan of the steps up to the next gate, when the run can ask. On `step`, the question of a dry run's `would-ask`. |
 | `error` | Why a step failed, or why an attempt that will be repeated failed, on `step`; why a step is `unknown`, that is, what output its check is waiting for. |
 | `changes` | What a dry run's `would-apply` would change, one change a line, when the step can say. |
+| `expected` | What a check that said not done expected, when it said so with [`Env.Expected`](../guides/writing-actions.md#say-what-the-check-expected-and-found), on a `failed`, `waiting`, `would-wait`, `would-apply`, `parked` or `would-park` result. |
+| `found` | What that check found instead. |
 | `attempt` | The number of the attempt, from 1, on a step whose [retries](../guides/timeouts-and-retries.md#timeouts-and-retries) allow more than one. Each attempt that failed but the last has a `retrying` result with `error` and `wait`. |
 | `wait` | How long the runner waits before the next attempt, on `retrying`; how often it checks, on `waiting` and `would-wait`. |
 | `within` | How long a step that [waits for a job](../guides/timeouts-and-retries.md#waiting-for-a-job-to-finish) waits at most, on `waiting` and `would-wait`. |

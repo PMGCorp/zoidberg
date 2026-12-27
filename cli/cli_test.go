@@ -19,11 +19,15 @@ type fakeStep struct {
 	checks, applies int
 	onApply         func() // called at the start of Apply
 	noEffect        bool   // Apply succeeds and changes nothing the check reads
+	found           string // what Check says it found, expecting "ready"
 }
 
 func (f *fakeStep) Name() string { return f.name }
-func (f *fakeStep) Check(context.Context, *engine.Env) (bool, error) {
+func (f *fakeStep) Check(_ context.Context, env *engine.Env) (bool, error) {
 	f.checks++
+	if f.found != "" {
+		env.Expected("ready", f.found)
+	}
 	return f.done, nil
 }
 func (f *fakeStep) Apply(context.Context, *engine.Env) error {

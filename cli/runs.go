@@ -25,6 +25,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/expected"
 	"github.com/PMGCorp/zoidberg/internal/printable"
 	"github.com/PMGCorp/zoidberg/store"
 )
@@ -32,16 +33,20 @@ import (
 // auditLine is one line of an action's audit log (see engine): a step's
 // result, or the start or end of one invocation of a run.
 type auditLine struct {
-	Time   time.Time         `json:"time"`
-	RunID  string            `json:"run_id"`
-	Step   string            `json:"step,omitempty"`
-	Result string            `json:"result,omitempty"`
-	Error  string            `json:"error,omitempty"`
-	Params map[string]string `json:"params,omitempty"`
-	Target string            `json:"target,omitempty"`
-	Run    string            `json:"run,omitempty"`
-	Resume bool              `json:"resume,omitzero"`
-	Reason string            `json:"reason,omitempty"`
+	Time   time.Time `json:"time"`
+	RunID  string    `json:"run_id"`
+	Step   string    `json:"step,omitempty"`
+	Result string    `json:"result,omitempty"`
+	Error  string    `json:"error,omitempty"`
+	// Expected and Found are what a not done check said, on a failed or parked
+	// step's line.
+	Expected string            `json:"expected,omitempty"`
+	Found    string            `json:"found,omitempty"`
+	Params   map[string]string `json:"params,omitempty"`
+	Target   string            `json:"target,omitempty"`
+	Run      string            `json:"run,omitempty"`
+	Resume   bool              `json:"resume,omitzero"`
+	Reason   string            `json:"reason,omitempty"`
 	// Change is the change ticket the invocation was made under, on a start line.
 	Change string `json:"change,omitempty"`
 	// Standard is on the start line of an invocation made as a standard change, without a plan.
@@ -1057,6 +1062,8 @@ func runShowCmd(g *globals) *cobra.Command {
 					line += stepTook(l, times[i])
 					if l.Error != "" {
 						line += ": " + l.Error
+					} else if w := expected.Words(l.Expected, l.Found); w != "" {
+						line += ": " + w // a parked step; a failure's error has them
 					}
 					fmt.Fprintln(out, printable.Line(line))
 				}

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -265,7 +266,7 @@ func plan(ctx context.Context, env *Env, rest []Step, undoable bool) string {
 			}
 		}
 		env.enter(s)
-		done, err := s.Check(ctx, env)
+		done, words, err := env.check(ctx, s)
 		if (err != nil || !done) && stepkind.Leaves(s) {
 			left = append(left, s.Name())
 		}
@@ -278,10 +279,10 @@ func plan(ctx context.Context, env *Env, rest []Step, undoable bool) string {
 			fmt.Fprintf(&out, "%-11s %s\n", WouldAsk, s.Name())
 		case LimitsOf(s).Poll > 0:
 			l := LimitsOf(s)
-			fmt.Fprintf(&out, "%-11s %s (not done; would check every %s for up to %s)\n", WouldWait, s.Name(), short(l.Poll), short(l.Within))
+			fmt.Fprintf(&out, "%-11s %s (%s; would check every %s for up to %s)\n", WouldWait, s.Name(), cmp.Or(words.String(), "not done"), short(l.Poll), short(l.Within))
 		default:
 			fmt.Fprintf(&out, "%-11s %s\n", WouldApply, s.Name())
-			if changes := describe(ctx, env, s); changes != "" {
+			if changes := cmp.Or(describe(ctx, env, s), words.String()); changes != "" {
 				fmt.Fprintf(&out, "    %s\n", strings.ReplaceAll(changes, "\n", "\n    "))
 			}
 		}

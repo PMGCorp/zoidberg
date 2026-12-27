@@ -145,8 +145,10 @@ func dnsRecordCutover() cli.Action {
 					name: "verify-" + resolver,
 					doc: "check: dig @" + resolver + " +short " + v["name"] + "." + v["zone"] + " A answers " + want + " (a CNAME line is not an address)\n" +
 						"apply: none, the run waits for the resolver to answer it, up to two low TTLs",
-					check: func(ctx context.Context) (bool, error) {
-						return answers(ctx, digCommand(), resolver, v["name"]+"."+v["zone"], want)
+					check: func(ctx context.Context, env *engine.Env) (bool, error) {
+						ok, found, err := answers(ctx, digCommand(), resolver, v["name"]+"."+v["zone"], want)
+						env.Expected(want, strings.Join(found, ", "))
+						return ok, err
 					},
 				}, "the new address is what the public sees"), engine.Limits{Poll: pollEvery, Within: 2*time.Duration(low)*time.Second + time.Minute}))
 			}
@@ -192,29 +194,35 @@ func recordDone(u string, done func(record) (bool, error)) func(int, []byte) (bo
 // answers asks one resolver for a name and says whether an address in its
 // answer is want. dig prints CNAME targets too: only lines that are addresses
 // count.
-func answers(ctx context.Context, exec shell.Executor, resolver, host, want string) (bool, error) {
+func answers(ctx context.Context, exec shell.Executor, resolver, host, want string) (bool, []string, error) {
 	out, stderr, err := exec.Run(ctx, "dig", "@"+resolver, "+short", "+time=3", "+tries=1", host, "A")
 	if err != nil {
-		return false, fmt.Errorf("dig @%s: %w: %s", resolver, err, strings.TrimSpace(string(stderr)))
+		return false, nil, fmt.Errorf("dig @%s: %w: %s", resolver, err, strings.TrimSpace(string(stderr)))
 	}
+	var found []string
 	for line := range strings.SplitSeq(string(out), "\n") {
-		if ip := net.ParseIP(strings.TrimSpace(line)); ip != nil && ip.String() == want {
-			return true, nil
+		if ip := net.ParseIP(strings.TrimSpace(line)); ip != nil {
+			if ip.String() == want {
+				return true, nil, nil
+			}
+			found = append(found, ip.String())
 		}
 	}
-	return false, nil
+	return false, found, nil
 }
 
 // funcStep is a step of a function, for a step that only waits for something
 // to be true. Its Apply is never run: the runner polls its check.
 type funcStep struct {
 	name, doc string
-	check     func(ctx context.Context) (bool, error)
+	check     func(ctx context.Context, env *engine.Env) (bool, error)
 }
 
 func (s *funcStep) Name() string { return s.name }
 
-func (s *funcStep) Check(ctx context.Context, _ *engine.Env) (bool, error) { return s.check(ctx) }
+func (s *funcStep) Check(ctx context.Context, env *engine.Env) (bool, error) {
+	return s.check(ctx, env)
+}
 
 func (s *funcStep) Apply(context.Context, *engine.Env) error {
 	return errors.New(s.name + " only waits") // not reached: the runner polls the check

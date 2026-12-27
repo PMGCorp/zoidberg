@@ -261,11 +261,13 @@ func (s *scrubber) err(err error) error {
 
 func (s *scrubber) event(e Event) Event {
 	e.Text, e.Error, e.Changes = s.text(e.Text), s.text(e.Error), s.text(e.Changes)
+	e.Expected, e.Found = s.text(e.Expected), s.text(e.Found)
 	return e
 }
 
 func (s *scrubber) audit(rec auditRecord) auditRecord {
 	rec.Error = s.text(rec.Error)
+	rec.Expected, rec.Found = s.text(rec.Expected), s.text(rec.Found)
 	return rec
 }
 

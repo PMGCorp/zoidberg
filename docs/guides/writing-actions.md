@@ -55,11 +55,46 @@ if every step keeps this contract:
 In a test, [`AssertSafeToRepeat`](testing.md#testing-a-whole-action) runs a whole action against fakes and
 fails when a step doesn't behave as these rules say, as far as fakes can show.
 
+### Say what the check expected and found
+
+A step that is not done can say why, with `env.Expected` just before its check returns:
+
+```go
+// What it says when the answer is no: the first thing that is not there yet.
+switch {
+case observed < generation:
+	env.Expected(fmt.Sprintf("the controller to have seen generation %d", generation), fmt.Sprintf("generation %d", observed))
+case updated != want || available != want:
+	env.Expected(fmt.Sprintf("%d replicas updated and available", want), fmt.Sprintf("%d updated, %d available", updated, available))
+default:
+	env.Expected(fmt.Sprintf("%d replicas in all", want), strconv.Itoa(total))
+}
+```
+
+The run then says `expected 3 replicas updated and available, found 3 updated, 2 available` where it
+would only say "not done": on the `waiting`, `would-wait`, `parked` and `would-park` lines, under a
+dry run's `would-apply` when the step's `Describe` says nothing, and after the error of a step that
+[failed because it stayed not done](#a-check-is-the-proof), of a wait that ran out and of a step an
+approved plan did not say would change. With `--output json` and in the history they are the fields
+`expected` and `found`.
+
+- Call it before returning, done or not. It counts only when that check returns `false` with no
+  error; the next check starts empty, so an old value never stands beside a new result. An error
+  still means "can't tell" (rule 4) and has no words, and neither has a check that a `Timeout` ended.
+- An empty `found` reads "found nothing". An empty `expected` leaves only "found 2".
+- Both values are printed on one line and cut when long. A wait says the words of its first check on
+  its `waiting` line and of its last one where it ends; a change in between gets no line.
+- A manual step's and a gate's words are not shown.
+- The expected words are yours, the found value is the system's. It is stored for good, and anyone who
+  can read the history can read it. Only [credentials made for the run](secrets.md#credentials-made-for-a-run)
+  are taken out: a password read from an `env:` or `keychain:` reference is not. Never pass a secret,
+  or a whole response or row.
+
 ### A check is the proof
 
 After an apply returns nil, the run calls `Check` again. If it says done, the step is
 `applied`, as before. If it still says not done, the step fails with `applied, but its check
-still says not done` (`phase` `verify` in a `StepError`), and `--resume` runs it again from its
+still says not done`, with [what the check said](#say-what-the-check-expected-and-found) after it (`phase` `verify` in a `StepError`), and `--resume` runs it again from its
 check. If the check returns an error, the step fails with `applied, but checking it again failed` and that error, so the log says the change was sent. So "applied" means that
 the check sees the change, for every step, whatever its apply says: a provider that answers OK
 and does nothing no longer gets a green line.

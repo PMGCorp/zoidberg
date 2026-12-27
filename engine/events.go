@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io"
 	"strings"
@@ -100,6 +101,11 @@ type Event struct {
 	// Changes says what a dry run's would-apply step would change, one
 	// change a line, from its Describe.
 	Changes string `json:"changes,omitempty"`
+	// Expected and Found are what a not done Check said with [Env.Expected],
+	// on a failed, waiting, would-wait, would-apply, parked or would-park
+	// step result.
+	Expected string `json:"expected,omitempty"`
+	Found    string `json:"found,omitempty"`
 	// Attempt numbers the attempts of a step that its Limits let be tried
 	// more than once, from 1.
 	Attempt int `json:"attempt,omitzero"`
@@ -208,6 +214,12 @@ func writeTimingSource(out io.Writer, e Event) {
 func writeStepText(out io.Writer, e Event) {
 	// A step's name can be made from data, such as a list a server sent.
 	step := printable.Line(e.Step)
+	words := expectation{printable.Line(e.Expected), printable.Line(e.Found)}.String()
+	// before is the words ahead of what a parked step's line says.
+	before := ""
+	if words != "" {
+		before = words + "; "
+	}
 	switch e.Result {
 	case Unknown:
 		fmt.Fprintf(out, "%-11s %s (%s)\n", e.Result, step, printable.Line(e.Error))
@@ -216,15 +228,15 @@ func writeStepText(out io.Writer, e Event) {
 		indent(out, e.Text)
 	case WouldApply:
 		fmt.Fprintf(out, "%-11s %s\n", e.Result, step)
-		indent(out, e.Changes)
+		indent(out, cmp.Or(e.Changes, words))
 	case Waiting:
-		fmt.Fprintf(out, "%-11s %s (not done; checking every %s for up to %s)\n", e.Result, step, e.Wait, e.Within)
+		fmt.Fprintf(out, "%-11s %s (%s; checking every %s for up to %s)\n", e.Result, step, cmp.Or(words, "not done"), e.Wait, e.Within)
 	case WouldWait:
-		fmt.Fprintf(out, "%-11s %s (not done; would check every %s for up to %s)\n", e.Result, step, e.Wait, e.Within)
+		fmt.Fprintf(out, "%-11s %s (%s; would check every %s for up to %s)\n", e.Result, step, cmp.Or(words, "not done"), e.Wait, e.Within)
 	case Parked:
-		fmt.Fprintf(out, "%-11s %s (until %s)\n", e.Result, step, e.Due.UTC().Format("Mon 2006-01-02 15:04 UTC"))
+		fmt.Fprintf(out, "%-11s %s (%suntil %s)\n", e.Result, step, before, e.Due.UTC().Format("Mon 2006-01-02 15:04 UTC"))
 	case WouldPark:
-		fmt.Fprintf(out, "%-11s %s (would park until %s)\n", e.Result, step, e.Due.UTC().Format("Mon 2006-01-02 15:04 UTC"))
+		fmt.Fprintf(out, "%-11s %s (%swould park until %s)\n", e.Result, step, before, e.Due.UTC().Format("Mon 2006-01-02 15:04 UTC"))
 	case NotUndone:
 		fmt.Fprintf(out, "%-11s %s (it has no undo)\n", e.Result, step)
 	case MarkedDone:
