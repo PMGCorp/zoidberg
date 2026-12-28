@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -299,4 +300,36 @@ func TestChangesOfLaterRuns(t *testing.T) {
 func changesOf(t *testing.T, path, runID string) (*RunChanges, error) {
 	t.Helper()
 	return ChangesOf(t.Context(), store.Files("", path).Audit(), runID)
+}
+
+// A failed line counts when the step may be half done: it has no not_applied,
+// or an invocation was killed, which logs nothing about it.
+func TestChangesOfAStepThatNeverApplied(t *testing.T) {
+	const start, end = `{"run_id":"r","run":"start"}`, `{"run_id":"r","run":"end","result":"failed"}`
+	const notApplied = `{"run_id":"r","step":"a","result":"failed","not_applied":true}`
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  []string
+	}{
+		{"never applied", []string{start, notApplied, end}, nil},
+		{"applied", []string{start, `{"run_id":"r","step":"a","result":"failed"}`, end}, []string{"a"}},
+		{"after a kill", []string{start, start, notApplied, end}, []string{"a"}},
+		{"after a resume", []string{start, notApplied, end, start, notApplied, end}, nil},
+		{"applied, then not on resume", []string{start, `{"run_id":"r","step":"a","result":"failed"}`, end, start, notApplied, end}, []string{"a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "audit.log")
+			if err := os.WriteFile(path, []byte(strings.Join(tc.lines, "\n")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ch, err := changesOf(t, path, "r")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(ch.Failed, tc.want) {
+				t.Errorf("failed = %v, want %v", ch.Failed, tc.want)
+			}
+		})
+	}
 }

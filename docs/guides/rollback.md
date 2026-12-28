@@ -67,9 +67,10 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
 - **What is undone.** `--revert RUN` takes the ID of a run (or the start of it) from `runs`, with the
   target and the values the run had, since each has its own history. It undoes only the steps that run
   *changed*: the ones it applied, and the manual steps a person did in it. A step the run found already done
-  wasn't its change, and is left alone (`create-dir` above). A step whose apply failed isn't undone either: nobody
-  can know what it did, so the revert says so (`note: ... failed in that run and may have changed
-  something`), and you check it by hand. The undos run in the reverse of the order the run changed the steps in, as its audit log
+  wasn't its change, and is left alone (`create-dir` above). A step that failed isn't undone either: where it may have
+  changed something, nobody can know what it did, so the revert says so (`note: ... failed in that run and may have changed
+  something`), and you check it by hand. When it is the only step that did anything, the revert says there is no
+  finished step to undo, and gives the same note. The undos run in the reverse of the order the run changed the steps in, as its audit log
   records it, even if the process has been reordered since; a step the process no longer has is reported as
   not undone. The steps are named `undo <step>`. `--revert RUN --dry-run` shows what would be undone and changes
   nothing. The revert replaces the state a failed run left, so that run can't be resumed after it is reverted;
@@ -105,7 +106,8 @@ nothing is checked yet, or `note: no step of <action> has an undo, so --undo-on-
 It is off by default, since a half-done change is often better fixed forward: fix the cause and `--resume`, which
 continues the run and doesn't redo what it did. Use the flag when a half-done state is worse than none, such as a
 rollout that must not be left on half the servers, and the steps have undos. A run that was undone can't be
-resumed (the revert replaced its state): run the action again. A refused manual step or gate, a run that
+resumed (the revert replaced its state): run the action again. The step that failed halfway isn't undone,
+and the run says to check it by hand, as a revert does. A refused manual step or gate, a run that
 couldn't ask, a stop by a signal, and a failure before any step changed something don't undo anything. If an undo
 fails, the error says so, and `--revert RUN --resume` continues it. The undo is a run of its own: the target's
 webhook gets the failed run's end, and then the undo's start and end (with `reverts`). An approved plan whose

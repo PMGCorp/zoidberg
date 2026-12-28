@@ -105,6 +105,85 @@ func (c *revCtx) undo(run string, extra ...string) (string, string, error) {
 	return c.run(append([]string{"--target", "prod", "s", "r", "ship", "--revert", run, "--reason", "CHG-2 undo"}, extra...)...)
 }
 
+// A step that failed halfway isn't undone, and the revert says so, also when
+// it is the only step that did anything. One whose Apply never ran isn't named.
+func TestRevertNamesAHalfMadeStep(t *testing.T) {
+	const half = "may have changed something"
+	const none = "changed nothing, so there is nothing to undo"
+	const unfinished = "has no finished step to undo"
+	for _, tc := range []struct {
+		name  string
+		setup func(rt *revTool)
+		want  []string
+		not   []string
+	}{
+		{"its apply failed", func(rt *revTool) { rt.a.applyErr = errors.New("boom") },
+			[]string{unfinished, "note: a failed", half}, []string{none}},
+		{"its verify failed", func(rt *revTool) { rt.a.noEffect = true },
+			[]string{unfinished, "note: a failed", half}, []string{none}},
+		{"its check failed", func(rt *revTool) { rt.a.checkErr = errors.New("boom") },
+			[]string{none}, []string{unfinished, half}},
+		{"a later step's check failed", func(rt *revTool) { rt.c.checkErr = errors.New("boom") },
+			[]string{"undoing run "}, []string{half}},
+	} {
+		for _, extra := range [][]string{nil, {"--dry-run"}} {
+			t.Run(tc.name+strings.Join(extra, ""), func(t *testing.T) {
+				c := newRevCtx(t)
+				tc.setup(c.tool)
+				id := c.ship()
+				out, errOut, err := c.undo(id, extra...)
+				if err != nil {
+					t.Fatalf("revert: %v\n%s\n%s", err, out, errOut)
+				}
+				for _, w := range tc.want {
+					if !strings.Contains(out+errOut, w) {
+						t.Errorf("no %q in:\n%s\n%s", w, out, errOut)
+					}
+				}
+				for _, w := range tc.not {
+					if strings.Contains(out+errOut, w) {
+						t.Errorf("%q in:\n%s\n%s", w, out, errOut)
+					}
+				}
+			})
+		}
+	}
+}
+
+// A manual step that couldn't ask showed nobody what to do, so nothing of it
+// is half done.
+func TestRevertDoesNotNameAStepThatCouldNotAsk(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.askBeforeC = true
+	out, _, err := c.run("--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship", "--non-interactive", "--output", "json")
+	wantCode(t, err, ExitNeedsPerson, "")
+	out, errOut, err := c.undo(runIDOf(t, out))
+	if err != nil || strings.Contains(errOut, "may have changed") {
+		t.Errorf("revert: %v\n%s\n%s", err, out, errOut)
+	}
+}
+
+func TestUndoOnFailureNamesTheHalfMadeStep(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(rt *revTool)
+		want  string
+	}{
+		{"after finished steps", func(rt *revTool) { rt.c.applyErr = errors.New("boom") }, "note: c failed in that run and may have changed something"},
+		{"with none finished", func(rt *revTool) { rt.a.applyErr = errors.New("boom") }, "note: a failed in that run and may have changed something"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newRevCtx(t)
+			tc.setup(c.tool)
+			_, errOut, err := c.run("--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship", "--undo-on-failure")
+			wantCode(t, err, ExitFailed, "boom")
+			if !strings.Contains(errOut, tc.want) {
+				t.Errorf("no %q in:\n%s", tc.want, errOut)
+			}
+		})
+	}
+}
+
 // runIDOf is the run ID in the start event of --output json.
 func runIDOf(t *testing.T, out string) string {
 	t.Helper()
@@ -636,7 +715,7 @@ func TestUndoOnFailureIsOptIn(t *testing.T) {
 func TestUndoOnFailureCases(t *testing.T) {
 	// Nothing was changed: nothing to undo, and no revert run.
 	c := newRevCtx(t)
-	c.tool.a.applyErr = errors.New("boom")
+	c.tool.a.checkErr = errors.New("boom")
 	out, errOut, err := c.run("--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship", "--undo-on-failure")
 	wantCode(t, err, ExitFailed, "boom")
 	if strings.Contains(out+errOut, "undo") {

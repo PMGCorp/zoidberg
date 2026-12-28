@@ -786,7 +786,12 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		}
 		reverting.noteMarked(env.Prompt)
 		if len(reverting.steps) == 0 {
-			fmt.Fprintf(env.Out, "run %s changed nothing, so there is nothing to undo\n", reverting.id)
+			if len(reverting.failed) > 0 {
+				fmt.Fprintf(env.Out, "run %s has no finished step to undo\n", reverting.id)
+				reverting.noteFailed(env.Prompt)
+			} else {
+				fmt.Fprintf(env.Out, "run %s changed nothing, so there is nothing to undo\n", reverting.id)
+			}
 			if parkedRunID(cmd.Context(), dir) == reverting.id {
 				fmt.Fprintf(env.Out, "it is parked, and stays parked: --abandon ends it\n")
 			}
@@ -797,9 +802,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			fmt.Fprintf(env.Prompt, "note: run %s didn't finish, and this revert replaces its state, so it can't be resumed afterwards\n", short(reverting.id))
 		}
 		steps = reverting.steps
-		if len(reverting.failed) > 0 {
-			fmt.Fprintf(env.Prompt, "note: %s failed in that run and may have changed something; a revert doesn't undo a step whose apply failed: check it by hand\n", strings.Join(reverting.failed, ", "))
-		}
+		reverting.noteFailed(env.Prompt)
 	}
 	var targetName string
 	if tgt != nil {

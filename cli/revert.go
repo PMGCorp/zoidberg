@@ -86,6 +86,13 @@ func (rv *revert) noteMarked(w io.Writer) {
 	}
 }
 
+// noteFailed says which steps of the run a revert undoes may be half done: it doesn't undo them.
+func (rv *revert) noteFailed(w io.Writer) {
+	if len(rv.failed) > 0 {
+		fmt.Fprintf(w, "note: %s failed in that run and may have changed something; a revert doesn't undo a step that failed: check it by hand\n", strings.Join(rv.failed, ", "))
+	}
+}
+
 // notUndone lists the revert steps a run found to have no undo, from the
 // events of the run.
 func notUndone(events []engine.Event) []string {
@@ -109,10 +116,15 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", err))
 	}
 	if len(rv.steps) == 0 {
-		return false, failure // it changed nothing
+		if len(rv.failed) > 0 {
+			fmt.Fprintf(env.Prompt, "run %s failed, with no finished step to undo\n", id)
+			rv.noteFailed(env.Prompt)
+		}
+		return false, failure
 	}
 	fmt.Fprintf(env.Prompt, "run %s failed; undoing the steps it changed\n", id)
 	rv.noteMarked(env.Prompt)
+	rv.noteFailed(env.Prompt)
 	o.Resume, o.AllowChanged, o.Reverts, o.MarkDone = false, false, id, ""
 	o.Plan, o.NoChange, o.Started = nil, nil, nil
 	before := env.NotUndone

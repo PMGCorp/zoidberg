@@ -34,6 +34,7 @@ of the same shape: see [JSON events](json-events.md).
 | `error` | Why the step failed, with secrets redacted. |
 | `expected` | What a check that said not done expected, when it said so with [`Env.Expected`](../guides/writing-actions.md#say-what-the-check-expected-and-found): on the line of a step that failed for it, and on a `parked` line. |
 | `found` | What that check found instead. |
+| `not_applied` | `true` on a failed step's line when this invocation called no `Apply` for it, and its check isn't its change ([`check-is-apply`](../guides/linting.md#check-is-apply)): its check or its gate failed, or a manual step couldn't ask, so nothing was half done. A [revert](../guides/rollback.md) goes by it. A line without it may be of a step that changed something; lines written before there was the field have none. |
 | `params` | The action's parameter values, on a `start` line. A target's secrets show as their references. |
 | `target` | The target the run was against. |
 | `run` | `start` or `end`, on the line each invocation of a run writes first and last. |

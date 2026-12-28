@@ -434,10 +434,14 @@ type auditRecord struct {
 	Error  string    `json:"error,omitempty"`
 	// Expected and Found are what a not done Check said with [Env.Expected],
 	// on a failed or parked step's line.
-	Expected string            `json:"expected,omitempty"`
-	Found    string            `json:"found,omitempty"`
-	Params   map[string]string `json:"params,omitempty"`
-	Target   string            `json:"target,omitempty"`
+	Expected string `json:"expected,omitempty"`
+	Found    string `json:"found,omitempty"`
+	// NotApplied is on a failed step's line when this invocation called no
+	// Apply for it, and its Check isn't its change, so it says nothing was half
+	// done.
+	NotApplied bool              `json:"not_applied,omitzero"`
+	Params     map[string]string `json:"params,omitempty"`
+	Target     string            `json:"target,omitempty"`
 	// Run is "start" or "end" on the line each invocation of a run writes
 	// first and last, which has no Step. An end line's Result is "ok" or
 	// failed. A run that was killed has no end line.
@@ -1032,7 +1036,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				// failed, and --resume tries it again.
 				err := fmt.Errorf("stopped before %s: %w", next, context.Cause(ctx))
 				stepErr := &StepError{Step: name, Phase: "wait", Err: scrub.err(err)}
-				return errors.Join(stepErr, write(auditRecord{Step: name, Result: Failed, Attempt: attempt, Checks: checks}, err))
+				return errors.Join(stepErr, write(auditRecord{Step: name, Result: Failed, NotApplied: !applied && !checkIsApply(s), Attempt: attempt, Checks: checks}, err))
 			case <-r.after(ctx, d):
 				return nil
 			}
@@ -1159,7 +1163,8 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		if err != nil {
 			err = lockLost(ctx, err)
 			stepErr := &StepError{Step: name, Phase: phase, Err: scrub.err(err)}
-			return errors.Join(stepErr, write(auditRecord{Step: name, Result: Failed, Attempt: attempt, Checks: checks, Expected: why.expected, Found: why.found}, err))
+			notApplied := !applied && phase != "apply" && phase != "verify" && !checkIsApply(s)
+			return errors.Join(stepErr, write(auditRecord{Step: name, Result: Failed, NotApplied: notApplied, Attempt: attempt, Checks: checks, Expected: why.expected, Found: why.found}, err))
 		}
 		switch {
 		case env.DryRun && done:
@@ -1220,6 +1225,10 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			if askErr != nil {
 				askErr = lockLost(ctx, askErr)
 				stepErr := &StepError{Step: name, Phase: "ask", Err: scrub.err(askErr)}
+				// A gate applies nothing, and a manual step that couldn't ask
+				// gave nobody the go-ahead.
+				_, noInput := errors.AsType[errNoInput](askErr)
+				rec.NotApplied = rec.Result == Failed && (rec.Kind == "gate" || noInput)
 				return errors.Join(stepErr, write(rec, askErr))
 			}
 			if _, gate := q.question(); gate {
