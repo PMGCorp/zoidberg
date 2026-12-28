@@ -271,11 +271,15 @@ func TestFleetMaxFailuresLetsRunningTargetsFinish(t *testing.T) {
 			return nil
 		case "b":
 			<-aStarted
-			defer close(release) // a ends after b failed
 			return errors.New("boom")
 		}
 		return nil
 	}
+	// a ends after b's failure is recorded, not only after b's step failed: b is
+	// the first target to record, since a waits here.
+	oldAfter := fleetAfterRecord
+	fleetAfterRecord = sync.OnceFunc(func() { close(release) })
+	t.Cleanup(func() { fleetAfterRecord = oldAfter })
 	out, _, err := fleetRun(t, ft, cfg, t.TempDir(), nil, "--targets", "*", "--concurrency", "2", "--max-failures", "0")
 	if ExitCode(err) != ExitFailed || ft.total() != 2 {
 		t.Fatalf("exit %d (%v), ran %v\n%s", ExitCode(err), err, ft.applied, out)
