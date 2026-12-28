@@ -976,7 +976,11 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		}
 
 		// A look after a fleet's canary counts what a run reads back after an
-		// apply, and no more.
+		// apply, and a person's step's Done. It has nothing to read in a step a
+		// run asks every time.
+		if readback.From(ctx) != nil && asksAlways(s) {
+			continue
+		}
 		if unread := readback.From(ctx); unread != nil && (waiterOf(s) != nil || !verifies(s, LimitsOf(s))) {
 			unread(name)
 			// A check that is only told not to verify still runs: later steps may

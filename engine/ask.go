@@ -94,6 +94,18 @@ type question interface {
 	question() (text string, gate bool)
 }
 
+// asksAlways says s is a gate, or a manual step without a Done: nothing tells
+// whether it was done, so a run asks it every time.
+func asksAlways(s Step) bool {
+	switch q := s.(type) {
+	case *Gate:
+		return true
+	case *Manual:
+		return q.Done == nil
+	}
+	return false
+}
+
 // discarder is an Env.In that can drop input typed before a question.
 type discarder interface{ Discard() error }
 
