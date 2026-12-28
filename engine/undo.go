@@ -165,7 +165,8 @@ type RunChanges struct {
 	// and neither is one that failed, since a failed Apply may have changed
 	// nothing or part of something: the engine can't tell.
 	Changed []string
-	// Failed are the steps that failed, which may have changed something.
+	// Failed are the steps that failed and may have changed something: not
+	// those the log says no Apply was called for.
 	Failed []string
 	// MarkedDone are the steps an operator marked done by hand. The run didn't
 	// change them, so a revert has nothing to undo there.
@@ -180,6 +181,10 @@ type RunChanges struct {
 	// run's. A revert of this run doesn't count, nor does a run that only
 	// found the step done.
 	Later []LaterRun
+
+	// What note has seen: an invocation with no end line yet, and one that was
+	// killed.
+	open, killed bool
 }
 
 // A LaterRun is a run after another that changed some of the steps the other
@@ -249,12 +254,20 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 
 func (c *RunChanges) note(rec auditRecord) {
 	switch {
+	case rec.Run == "start" && c.open:
+		// The invocation before this one was killed: what it did to a step
+		// isn't in the log.
+		c.killed = true
+		c.Result = ""
 	case rec.Run == "start" && rec.Reverts != "":
+		c.open = true
 		c.Reverts = rec.Reverts
 		c.Result = ""
 	case rec.Run == "start":
+		c.open = true
 		c.Result = ""
 	case rec.Run == "end":
+		c.open = false
 		c.Result = string(rec.Result)
 	case rec.Step == "":
 	case rec.Result == Applied, rec.Result == Confirmed && rec.Kind == "manual":
@@ -267,7 +280,7 @@ func (c *RunChanges) note(rec auditRecord) {
 			c.MarkedDone = append(c.MarkedDone, rec.Step)
 		}
 		c.Failed = slices.DeleteFunc(c.Failed, func(s string) bool { return s == rec.Step })
-	case rec.Result == Failed:
+	case rec.Result == Failed && (!rec.NotApplied || c.killed):
 		if !slices.Contains(c.Failed, rec.Step) && !slices.Contains(c.Changed, rec.Step) {
 			c.Failed = append(c.Failed, rec.Step)
 		}

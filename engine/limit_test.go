@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -313,5 +314,59 @@ func TestNoRetry(t *testing.T) {
 	}
 	if got := NoRetry(inner).Error(); got != inner.Error() {
 		t.Errorf("message %q", got)
+	}
+}
+
+// madeByCheck is a step whose Check is its change.
+type madeByCheck struct{ *flaky }
+
+func (madeByCheck) Lint() []Finding { return []Finding{{Rule: RuleCheckIsApply}} }
+
+// A failed line has not_applied only when this invocation changed nothing for
+// the step: no Apply was called, and its Check isn't its change. A revert reads
+// it from then on, so every place that writes the line is here.
+func TestNotAppliedOnAFailedLine(t *testing.T) {
+	applyFails := func() *flaky { return &flaky{name: "a", checks: []checkAnswer{{}}, applies: []error{errBlip}} }
+	checkFails := func() *flaky { return &flaky{name: "a", checks: []checkAnswer{{err: errBlip}}} }
+	applyThenCheckFails := &flaky{name: "a", checks: []checkAnswer{{}, {err: errBlip}}, applies: []error{errBlip}}
+	twice := Limits{Attempts: 2, Wait: time.Millisecond}
+	long := Limits{Attempts: 2, Wait: time.Hour}
+	for _, tt := range []struct {
+		name string
+		step Step
+		in   io.Reader
+		stop bool // the run is stopped in the wait before the next attempt
+		want bool
+	}{
+		{"check fails", checkFails(), nil, false, true},
+		{"apply fails", applyFails(), nil, false, false},
+		{"apply fails, then the check", Limit(applyThenCheckFails, twice), nil, false, false},
+		{"stopped waiting after a failed check", Limit(checkFails(), long), nil, true, true},
+		{"stopped waiting after a failed apply", Limit(applyFails(), long), nil, true, false},
+		{"its check is its apply", madeByCheck{checkFails()}, nil, false, false},
+		{"its check is its apply, stopped waiting", Limit(madeByCheck{checkFails()}, long), nil, true, false},
+		{"gate that can't ask", &Gate{StepName: "a"}, nil, false, true},
+		{"gate stopped while it asks", &Gate{StepName: "a"}, strings.NewReader(""), false, true},
+		{"manual step that can't ask", &Manual{StepName: "a", Instruction: "do it"}, nil, false, true},
+		{"manual step stopped while it asks", &Manual{StepName: "a", Instruction: "do it"}, strings.NewReader(""), false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			env := &Env{In: tt.in}
+			env.Observe = func(e Event) {
+				if tt.stop && e.Result == Retrying {
+					cancel()
+				}
+			}
+			r := runner(t, tt.step)
+			if err := r.Run(ctx, env); err == nil {
+				t.Fatal("the run succeeded")
+			}
+			recs := readAudit(t, r.AuditPath)
+			if last := recs[len(recs)-1]; last.Result != Failed || last.NotApplied != tt.want {
+				t.Errorf("the line is %s, not_applied %v; want failed and %v", last.Result, last.NotApplied, tt.want)
+			}
+		})
 	}
 }

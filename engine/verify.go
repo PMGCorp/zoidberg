@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 )
 
 // errNotDoneAfterApply is what a step fails with when its Check, run again
@@ -18,12 +19,14 @@ func verifies(s Step, l Limits) bool {
 	if l.NoVerify {
 		return false
 	}
-	for _, f := range LintOf(s) {
-		if f.Rule == RuleNoCheck || f.Rule == RuleCheckIsApply {
-			return false
-		}
-	}
-	return true
+	return !lintSays(s, RuleNoCheck) && !checkIsApply(s)
+}
+
+// checkIsApply says s's Check is its change, so it may have made part of it.
+func checkIsApply(s Step) bool { return lintSays(s, RuleCheckIsApply) }
+
+func lintSays(s Step, rule string) bool {
+	return slices.ContainsFunc(LintOf(s), func(f Finding) bool { return f.Rule == rule })
 }
 
 type recheckKey struct{}

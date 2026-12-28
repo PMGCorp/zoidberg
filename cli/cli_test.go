@@ -16,6 +16,7 @@ type fakeStep struct {
 	name            string
 	done            bool
 	applyErr        error
+	checkErr        error
 	checks, applies int
 	onApply         func() // called at the start of Apply
 	noEffect        bool   // Apply succeeds and changes nothing the check reads
@@ -28,7 +29,7 @@ func (f *fakeStep) Check(_ context.Context, env *engine.Env) (bool, error) {
 	if f.found != "" {
 		env.Expected("ready", f.found)
 	}
-	return f.done, nil
+	return f.done, f.checkErr
 }
 func (f *fakeStep) Apply(context.Context, *engine.Env) error {
 	f.applies++
