@@ -269,6 +269,9 @@ step's apply would set (`unknown` in a dry run) doesn't stop the fleet.
 backup from the last 5 minutes" after `--canary-wait 10m`. Make the wait shorter than what the check allows,
 or, once you have looked at the canary yourself, resume the fleet without `--canary-wait`, which starts the
 rest.
+An action that doesn't skip every step when run again right away, such as one that drains a server and then
+undrains it, stops the fleet at the look too: the drain's check says not done.
+[`AssertSafeToRepeat`](testing.md) finds such an action.
 
 The look holds no lock, sends no webhook and adds no history, with one exception: a check that
 [makes a short-lived credential](secrets.md#credentials-made-for-a-run) to look has it recorded, as in
