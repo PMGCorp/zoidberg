@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -293,4 +294,72 @@ func (g *grabOutputs) Lint() []Finding { return []Finding{{Rule: RuleNoCheck}} }
 func (g *grabOutputs) Apply(_ context.Context, env *Env) error {
 	*g.into = env.Outputs()
 	return nil
+}
+
+// undoReader reads, as an undo does, an output by name and all it may see.
+type undoReader struct {
+	name, needs string
+	got         string
+	err         error
+	all         map[string]map[string]string
+}
+
+func (u *undoReader) Name() string                              { return u.name }
+func (u *undoReader) Check(context.Context, *Env) (bool, error) { return false, nil }
+func (u *undoReader) Lint() []Finding                           { return []Finding{{Rule: RuleNoCheck}} }
+
+func (u *undoReader) Apply(_ context.Context, env *Env) error {
+	u.got, u.err = env.Output(u.needs, "id")
+	u.all = env.Outputs()
+	return nil
+}
+
+// An undo reads what an earlier undo of the same revert set by the same name
+// whether its action runs by itself or another uses it, nested too, and sees
+// no step of another process.
+func TestScopeOutputsInARevert(t *testing.T) {
+	for _, outer := range [][]string{nil, {"in"}, {"in", "out"}} {
+		t.Run(strings.Join(outer, " in "), func(t *testing.T) {
+			read := &undoReader{needs: "undo b", name: "u-a"}
+			process := []Step{
+				Undo(&fakeStep{name: "a"}, read),
+				Undo(&fakeStep{name: "b"}, &outStep{name: "u-b", id: "from-b"}),
+			}
+			prefix := ""
+			for _, as := range outer {
+				process = Scope(as, "p", "1", nil, process)
+				prefix = as + "/" + prefix
+			}
+			outside := &undoReader{needs: "undo " + prefix + "b", name: "u-before"}
+			other := Scope("other", "p", "1", nil, []Step{Undo(&fakeStep{name: "c"}, &outStep{name: "u-c", id: "from-c"})})
+			all := append([]Step{Undo(&fakeStep{name: "before"}, outside)}, append(process, other...)...)
+			changed := []string{"before", prefix + "a", prefix + "b", "other/c"}
+			if err := runner(t, Revert(all, changed)...).Run(t.Context(), &Env{}); err != nil {
+				t.Fatal(err)
+			}
+			if read.err != nil || read.got != "from-b" {
+				t.Errorf("inside: %q, %v", read.got, read.err)
+			}
+			want := []string{"undo b"}
+			if prefix == "" {
+				want = []string{"undo b", "undo other/c"}
+			}
+			if got := slices.Sorted(maps.Keys(read.all)); !slices.Equal(got, want) {
+				t.Errorf("inside sees %v, want %v", got, want)
+			}
+			if outside.err != nil || outside.got != "from-b" {
+				t.Errorf("outside: %q, %v", outside.got, outside.err)
+			}
+		})
+	}
+}
+
+// Outside a revert "undo b" is a step's name like any other: a step of a used
+// action reads the step so named beside it.
+func TestScopeForwardStepNamedUndo(t *testing.T) {
+	create := &outStep{name: "undo b", id: "x"}
+	use := &outStep{name: "use", needs: [][2]string{{"undo b", "id"}}}
+	if err := runner(t, Scope("in", "p", "1", nil, []Step{create, use})...).Run(t.Context(), &Env{}); err != nil || len(use.got) != 1 || use.got[0] != "x" {
+		t.Errorf("use got %v, %v", use.got, err)
+	}
 }

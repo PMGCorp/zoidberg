@@ -163,8 +163,7 @@ esac
   when asked `check-undone`, in a dry run too. The missing `yes` fails the step, but only after
   that: rewrite such a script with `case` before you give it an undo.
 - **The undo has no outputs of the run it undoes,** not even its own step's: it gets the parameters,
-  the step's secrets and what the revert's own steps set. In an action that another one uses, it
-  gets none of what the revert's steps set either. An `apply` that gets an ID it can't work out
+  the step's secrets and what the revert's own steps set. An `apply` that gets an ID it can't work out
   again must be found by name or tag. For a variable the answer depends on, write `: "${NAME:?}"`,
   so that an empty one isn't read as "nothing there".
 - **No limits carry over.** Give the undo its own with `engine.Limit(upload.UndoStep(), ...)`.

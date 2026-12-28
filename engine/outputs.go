@@ -70,11 +70,20 @@ func (e *Env) SetOutput(key, value string) {
 // Output returns the output key that step set earlier in this run, or in
 // the run it resumes. An output that isn't set is an error wrapping
 // ErrNoOutput that names the step and the key. A nil Env has no outputs.
+//
+// In a revert the steps are named "undo <step>", inside a scope too (see
+// Scope), so an undo reads an earlier undo's output as "undo b".
 func (e *Env) Output(step, key string) (string, error) {
 	if e == nil {
 		return "", noOutputError{step: step, key: key}
 	}
-	step = e.scope + step // inside a scope, the names the process knows
+	// Inside a scope, the names the process knows: in a revert, "undo b" is
+	// the step "undo in/b".
+	if of, undo := strings.CutPrefix(step, RevertPrefix); undo && e.reverting() {
+		step = RevertPrefix + e.scope + of
+	} else {
+		step = e.scope + step
+	}
 	v, ok := e.outputs[step][key]
 	if !ok {
 		return "", noOutputError{step, key, e.ran[step], e.marked[step]}
@@ -92,11 +101,21 @@ func (e *Env) Outputs() map[string]map[string]string {
 		return all
 	}
 	for step, kv := range e.outputs {
+		undo := ""
+		if of, ok := strings.CutPrefix(step, RevertPrefix); ok && e.reverting() {
+			undo, step = RevertPrefix, of
+		}
 		if name, ok := strings.CutPrefix(step, e.scope); ok {
-			all[name] = maps.Clone(kv)
+			all[undo+name] = maps.Clone(kv)
 		}
 	}
 	return all
+}
+
+// reverting says whether the running step is a revert's, inside a scope: its
+// name has RevertPrefix before the scope, not after it.
+func (e *Env) reverting() bool {
+	return e.scope != "" && strings.HasPrefix(e.step, RevertPrefix+e.scope)
 }
 
 // Params returns a copy of the parameter values the run was started with
