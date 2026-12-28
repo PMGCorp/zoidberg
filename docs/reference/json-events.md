@@ -31,7 +31,7 @@ decoded (`jq -r .step` prints the raw U+202E): escape it before showing it, as t
 | `ask` | A step needs the operator's answer: before the question, or when the run can't ask and the step fails. Fields: `step`, `kind` (`manual` or `gate`), `text`. |
 | `credential` | A [credential made for the run](../guides/secrets.md#credentials-made-for-a-run) was made or ended. Fields: `result` (`credential-made`, `credential-revoked`, `credential-not-revoked` with `error`, or `credential-expired`), `lease`, `path`, `expires`. Never what the credential holds. |
 | `step` | A step's result, with the same words the text output uses. Fields: `step`, `result`, and the others in [the fields](#the-fields-of-a-run-event). |
-| `fleet_wait` | A fleet run with `--canary-wait` starts to wait after its canary. See [the fleet_wait event](#the-fleet_wait-event). |
+| `fleet-wait` | A fleet run with `--canary-wait` starts to wait after its canary. See [the fleet-wait event](#the-fleet-wait-event). |
 | `fleet` | A fleet run's summary, after the targets' own events and before `end`. See [the fleet event](#the-fleet-event). |
 | `end` | The last line of a run of an action and of `apply`, unless the command line couldn't be parsed. `check`, `runs`, `runs show`, `runs report` and `plan show` write none. See [the end event](#the-end-event). |
 
@@ -143,16 +143,16 @@ The `result` of a `step` event, and of the same line in the [audit log](audit-lo
 | `error` | The error, when there is one. A `would-change` has none. |
 | `target` | The target, on the `end` event of one target's run in a fleet run. |
 
-## The fleet_wait event
+## The fleet-wait event
 
-A fleet run with `--canary-wait` writes one `fleet_wait` event when every canary target has succeeded and
+A fleet run with `--canary-wait` writes one `fleet-wait` event when every canary target has succeeded and
 others are left to start. The wait is also said on stderr. See
 [Waiting after the canary](../guides/fleets-and-inventories.md#waiting-after-the-canary).
 
 | Field | Meaning |
 |---|---|
 | `v` | The schema version. |
-| `event` | `fleet_wait`. |
+| `event` | `fleet-wait`. |
 | `fleet_id` | The fleet run's ID. |
 | `seconds` | The length of the wait as given. |
 | `until` | When it ends, in UTC. In the past when a resume has nothing left to wait. Left out in a dry run, which doesn't wait. |

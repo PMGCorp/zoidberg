@@ -478,8 +478,9 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 		w.say(&lockedWriter{mu: &mu, w: stdout}, stderr, id, canaries, waiting, until)
 		if !o.dryRun {
 			w.sleep(ctx, until)
+			anyRead := false
 			for _, i := range canary {
-				notDone, unread := w.look(ctx, targets[i])
+				notDone, unread, read := w.look(ctx, targets[i])
 				if halted() {
 					break
 				}
@@ -491,6 +492,7 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 					results[i].Note = "couldn't be checked after the wait: " + unread
 					stopWith(fmt.Sprintf("canary %s couldn't be checked after the wait: %s", names[i], unread))
 				default:
+					anyRead = anyRead || read
 					continue
 				}
 				lookStopped = true
@@ -500,11 +502,15 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 			case ctx.Err() != nil:
 				stopWith("stopped during the canary wait")
 			case !lookStopped:
-				is := "is"
+				is, has := "is", "has"
 				if len(canaries) > 1 {
-					is = "are"
+					is, has = "are", "have"
 				}
-				fmt.Fprintf(stderr, "%s %s still done: starting the other %s\n", canaryNames(canaries), is, plural(waiting, "target"))
+				found := is + " still done"
+				if !anyRead {
+					found = has + " no check to read again"
+				}
+				fmt.Fprintf(stderr, "%s %s: starting the other %s\n", canaryNames(canaries), found, plural(waiting, "target"))
 			}
 		}
 	}

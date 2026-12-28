@@ -244,7 +244,9 @@ When every canary target has succeeded, the tool says so on stderr, `canary web-
 until Mon 2026-12-28 14:32:05 UTC, before the other 39 targets`, and waits. Then it looks: for each canary
 target it runs the steps' checks as a `--dry-run` does, with the same values, and keeps the output to
 itself. If every check still says done, `canary web-1 is still done: starting the other 39 targets`, and the
-rest start. If not, they are `not-started`, the fleet exits 1, and the summary says why:
+rest start. When there was no check to read, the line says `canary web-1 has no check to read again` instead,
+and the rest start too. If a check says not done or can't be read, they are `not-started`, the fleet exits 1,
+and the summary says why:
 
 - `canary web-1 is no longer done after the wait`: a check says not done. The canary stays `ok`, since its
   run did succeed, and its note names the step, with what the check expected and found when it says
@@ -253,14 +255,15 @@ rest start. If not, they are `not-started`, the fleet exits 1, and the summary s
   that holds what it changes) is in progress on that target. The tool looks three times, five seconds apart,
   before it gives up. A check that says not done is not tried again.
 
-`--output json` writes a [`fleet_wait` event](../reference/json-events.md#the-fleet_wait-event) when the
+`--output json` writes a [`fleet-wait` event](../reference/json-events.md#the-fleet-wait-event) when the
 wait starts, and both lines still go to stderr.
 
 **What the look can't see:** it is only as good as the steps' checks. A service that is slow, leaks memory or
 answers with errors passes it unless a step's check reads that. It reads what a run reads back after an apply,
 so it leaves out a step with no check or whose check is its change (both are [lint findings](testing.md)),
-a step with `NoVerify`, a timed wait, a gate, and a person's step without `Done`. A check that needs an
-output only an earlier step's apply would set (`unknown` in a dry run) doesn't stop the fleet.
+a step with `NoVerify`, a timed wait, a gate, and a person's step without `Done`. The check of a `NoVerify`
+step still runs, for its outputs, and an error in it counts. A check that needs an output only an earlier
+step's apply would set (`unknown` in a dry run) doesn't stop the fleet.
 
 **A check that goes stale with time** says not done after a long enough wait, though nothing is wrong: "a
 backup from the last 5 minutes" after `--canary-wait 10m`. Make the wait shorter than what the check allows,
