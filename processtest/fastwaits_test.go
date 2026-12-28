@@ -115,19 +115,19 @@ func TestFastWaitsFinishAnActionWhoseLimitsAreLong(t *testing.T) {
 	}
 }
 
-// Only FastWaits makes the difference: the same action, with polls of 300ms,
-// takes its two pauses without it and next to nothing with it.
+// Only FastWaits makes the difference: without it a run waits out its polls,
+// and with it polls of a minute pass at once. The limits are far apart, so how
+// loaded the machine is doesn't decide the test.
 func TestFastWaitsAreWhatMakesTheRunShort(t *testing.T) {
-	l := engine.Limits{Poll: 300 * time.Millisecond, Within: 10 * time.Second}
 	start := time.Now()
-	processtest.New(t, action(pollsUntil(3, l))).Run(nil).AssertOK()
+	processtest.New(t, action(pollsUntil(3, engine.Limits{Poll: 300 * time.Millisecond, Within: 10 * time.Second}))).Run(nil).AssertOK()
 	if took := time.Since(start); took < 600*time.Millisecond {
 		t.Errorf("without FastWaits the run took %v: it should wait two polls of 300ms", took)
 	}
 	start = time.Now()
-	processtest.New(t, action(pollsUntil(3, l))).FastWaits().Run(nil).AssertOK()
-	if took := time.Since(start); took > 300*time.Millisecond {
-		t.Errorf("with FastWaits the run took %v: it should not wait for its polls", took)
+	processtest.New(t, action(pollsUntil(3, engine.Limits{Poll: time.Minute, Within: time.Hour}))).FastWaits().Run(nil).AssertOK()
+	if took := time.Since(start); took > 30*time.Second {
+		t.Errorf("with FastWaits the run took %v: it should not wait for its polls of 1m", took)
 	}
 }
 
