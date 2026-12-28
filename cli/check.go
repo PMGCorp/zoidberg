@@ -16,6 +16,7 @@ import (
 	"github.com/PMGCorp/zoidberg/store"
 
 	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/readback"
 )
 
 // checkItem is one action and its path, such as "site release deploy".
@@ -372,8 +373,14 @@ func checkOne(ctx context.Context, g *globals, st store.Store, tgt *target, it c
 		}
 		switch e.Result {
 		case engine.WouldApply, engine.Unknown, engine.WouldAsk, engine.WouldWait, engine.Failed:
-			res.Steps = append(res.Steps, checkStep{Step: e.Step, Result: e.Result, Changes: e.Changes, Expected: e.Expected, Found: e.Found, Text: e.Text, Error: e.Error})
+		default:
+			// check lists the results above. The look after a fleet's canary
+			// reads every one, so that it stops at any it doesn't know to be fine.
+			if readback.From(ctx) == nil {
+				return
+			}
 		}
+		res.Steps = append(res.Steps, checkStep{Step: e.Step, Result: e.Result, Changes: e.Changes, Expected: e.Expected, Found: e.Found, Text: e.Text, Error: e.Error})
 	}
 	// The Dir is for the history of a credential the check makes (a step that
 	// connects to see whether it is done): a check writes nothing else.

@@ -30,6 +30,9 @@ type waitTool struct {
 	// says, if set, answers a check of a target whose step is applied.
 	says  func(ctx context.Context, env *engine.Env) (bool, error)
 	extra []engine.Step
+	// params are the action's; applyErr, if set, is asked before an apply.
+	params   []Param
+	applyErr func(target string) error
 }
 
 func (*waitTool) Name() string { return "verify" }
@@ -43,6 +46,11 @@ func (w *waitTool) Check(ctx context.Context, env *engine.Env) (bool, error) {
 	return done, nil
 }
 func (w *waitTool) Apply(_ context.Context, env *engine.Env) error {
+	if w.applyErr != nil {
+		if err := w.applyErr(env.Target()); err != nil {
+			return err
+		}
+	}
 	w.set(env.Target(), true)
 	return nil
 }
@@ -60,9 +68,13 @@ func (w *waitTool) applied(target string) bool {
 func newWaitTool() *waitTool { return &waitTool{done: map[string]bool{}} }
 
 func (w *waitTool) systems() []System {
-	return []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{
-		{Name: "ship", Steps: append([]engine.Step{w}, w.extra...)},
-	}}}}}
+	ship := Action{Name: "ship", Steps: append([]engine.Step{w}, w.extra...)}
+	if w.params != nil {
+		steps := ship.Steps
+		ship.Steps, ship.Params = nil, w.params
+		ship.Build = func(Values) ([]engine.Step, error) { return steps, nil }
+	}
+	return []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{ship}}}}}
 }
 
 func (w *waitTool) run(t *testing.T, ctx context.Context, cfg, state string, args ...string) (string, string, error) {
@@ -167,14 +179,14 @@ func TestCanaryWaitStopsTheFleetWhenTheCanaryIsNoLongerDone(t *testing.T) {
 					t.Fatalf("%q: %v", line, err)
 				}
 				switch e["event"] {
-				case "fleet_wait":
+				case "fleet-wait":
 					waited = e
 				case "fleet":
 					fleet = e
 				}
 			}
 			if waited["seconds"] != 600.0 || waited["until"] != "2026-12-10T09:10:00Z" || waited["waiting"] != 2.0 || waited["fleet_id"] != fleet["fleet_id"] {
-				t.Errorf("fleet_wait %v", waited)
+				t.Errorf("fleet-wait %v", waited)
 			}
 			if fleet["stopped"] != "canary a is no longer done after the wait" || fleet["ok"] != 1.0 || fleet["not_started"] != 2.0 {
 				t.Errorf("fleet %v", fleet)
@@ -510,12 +522,12 @@ func TestCanaryWaitDryRun(t *testing.T) {
 	if want := "a run would wait 10m here and read the checks of canary a again, before the other 2 targets\n"; !strings.Contains(errOut, want) {
 		t.Errorf("no %q in:\n%s", want, errOut)
 	}
-	i := strings.Index(out, `"event":"fleet_wait"`)
+	i := strings.Index(out, `"event":"fleet-wait"`)
 	if i < 0 {
-		t.Fatalf("no fleet_wait in:\n%s", out)
+		t.Fatalf("no fleet-wait in:\n%s", out)
 	}
 	if line, _, _ := strings.Cut(out[i:], "\n"); strings.Contains(line, "until") {
-		t.Errorf("a dry run's fleet_wait has until: %s", line)
+		t.Errorf("a dry run's fleet-wait has until: %s", line)
 	}
 }
 
@@ -577,6 +589,176 @@ func TestCanaryWaitResumed(t *testing.T) {
 			}
 			if p.total() != tt.want || !strings.Contains(errOut, tt.says) || !w.applied("b") || !w.applied("c") {
 				t.Errorf("paused %v, want %v\n%s", p.total(), tt.want, errOut)
+			}
+		})
+	}
+}
+
+// moreStep is a second step, whose check is the test's, and that applies nothing.
+type moreStep struct {
+	check func(env *engine.Env) (bool, error)
+}
+
+func (*moreStep) Name() string                                             { return "more" }
+func (m *moreStep) Check(_ context.Context, env *engine.Env) (bool, error) { return m.check(env) }
+func (*moreStep) Apply(context.Context, *engine.Env) error                 { return nil }
+
+// Every result a dry run has: the look goes on only for those it knows to be
+// fine.
+func TestCanaryWaitByEveryResultOfTheLook(t *testing.T) {
+	limited := func(l engine.Limits) func(*moreStep) engine.Step {
+		return func(m *moreStep) engine.Step { return engine.Limit(m, l) }
+	}
+	plain := func(m *moreStep) engine.Step { return m }
+	manual := func(m *moreStep) engine.Step {
+		return &engine.Manual{StepName: "more", Instruction: "Sign it.",
+			Done: func(_ context.Context, env *engine.Env) (bool, error) { return m.check(env) }}
+	}
+	const notDone, unread = "no longer done: more", "couldn't be checked after the wait: "
+	for _, tt := range []struct {
+		result string // of the step more, at the look
+		step   func(*moreStep) engine.Step
+		done   bool
+		err    error
+		note   string // of the canary; empty when the rest start
+	}{
+		{result: "would-skip", step: plain, done: true},
+		{result: "would-apply", step: plain, note: notDone},
+		{result: "would-wait", step: limited(engine.Limits{Poll: time.Second, Within: time.Minute}), note: notDone},
+		{result: "would-park", step: limited(engine.Limits{Poll: time.Second, Within: time.Minute, Park: true}), note: notDone},
+		{result: "would-ask", step: manual, note: notDone},
+		{result: "unknown", step: plain, err: engine.ErrNoOutput},
+		{result: "failed", step: plain, err: errors.New("connection reset"), note: unread},
+	} {
+		t.Run(tt.result, func(t *testing.T) {
+			w := newWaitTool()
+			looking := false
+			w.extra = []engine.Step{tt.step(&moreStep{func(env *engine.Env) (bool, error) {
+				if looking && env.Target() == "a" {
+					return tt.done, tt.err
+				}
+				return true, nil
+			}})}
+			fakePauses(t, func(int) { looking = true })
+			out, errOut, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), canaryFlags...)
+			code := ExitOK
+			if tt.note != "" {
+				code = ExitFailed
+			}
+			if ExitCode(err) != code || w.applied("b") != (tt.note == "") {
+				t.Fatalf("exit %d: %v, b applied %v\n%s\n%s", ExitCode(err), err, w.applied("b"), out, errOut)
+			}
+			if got := summaryRows(t, out)["a"][1]; !strings.HasPrefix(got, tt.note) || (got == "") != (tt.note == "") {
+				t.Errorf("note of a: %q, want %q", got, tt.note)
+			}
+		})
+	}
+}
+
+// A timed wait is not read: the look, which has none of the run's state, would
+// start it again and park.
+func TestCanaryWaitLeavesOutATimedWait(t *testing.T) {
+	w := newWaitTool()
+	w.extra = []engine.Step{engine.WaitFor("settle", time.Hour)}
+	clock := newRecClock(t)
+	cfg, state := writeConfig(t, `{"targets": {"a": {}, "b": {}}}`), t.TempDir()
+	out, _, err := w.run(t, t.Context(), cfg, state, "--canary", "1")
+	if ExitCode(err) != ExitParked {
+		t.Fatalf("the first fleet: exit %d: %v\n%s", ExitCode(err), err, out)
+	}
+	_, id, _ := strings.Cut(out, "\nfleet ")
+	id, _, _ = strings.Cut(id, " ")
+	p := fakePauses(t, nil)
+	later := clock.at.Add(2 * time.Hour)
+	now = func() time.Time { return later.Add(p.total()) }
+	// b parks at its own wait, so the fleet's exit code is that.
+	out, errOut, err := w.run(t, t.Context(), cfg, state, "--resume", "--fleet", strings.TrimSpace(id), "--canary", "1", "--canary-wait", "10m")
+	if !strings.Contains(errOut, "canary a is still done: starting the other 1 target\n") || !w.applied("b") {
+		t.Errorf("%v\n%s\n%s", err, out, errOut)
+	}
+}
+
+// When the look had no check to read, it doesn't say the canary is still done.
+func TestCanaryWaitWithNothingToRead(t *testing.T) {
+	w := newWaitTool()
+	looking := false
+	w.says = func(context.Context, *engine.Env) (bool, error) {
+		if looking {
+			return false, engine.ErrNoOutput
+		}
+		return true, nil
+	}
+	fakePauses(t, func(int) { looking = true })
+	// The other targets run after the look, and their checks answer again.
+	w.applyErr = func(target string) error {
+		if target == "c" {
+			looking = false
+		}
+		return nil
+	}
+	out, errOut, _ := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), "--canary", "2", "--canary-wait", "10m")
+	if want := "canaries a, b have no check to read again: starting the other 1 target\n"; !strings.Contains(errOut, want) || strings.Contains(errOut, "still done") {
+		t.Errorf("no %q in:\n%s\n%s", want, errOut, out)
+	}
+}
+
+// The look uses the values the fleet was given, not the parameters' defaults.
+func TestCanaryWaitLooksWithTheFleetsValues(t *testing.T) {
+	w := newWaitTool()
+	w.params = []Param{{Name: "want", Default: "v1"}}
+	w.says = func(_ context.Context, env *engine.Env) (bool, error) { return env.Params()["want"] == "v2", nil }
+	fakePauses(t, nil)
+	out, errOut, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), append(canaryFlags, "--want", "v2")...)
+	if err != nil || !w.applied("c") {
+		t.Errorf("%v\n%s\n%s", err, out, errOut)
+	}
+}
+
+// A canary that runs on a resume starts the wait again, whole. With only
+// canaries of earlier runs, it counts from the last of them to end.
+func TestCanaryWaitResumedWithTwoCanaries(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		fails bool // b fails in the first fleet, and runs again on the resume
+		want  time.Duration
+	}{
+		{"one runs again", true, 10 * time.Minute},
+		{"both ran before", false, 6 * time.Minute},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWaitTool()
+			fails, broken := tt.fails, false
+			w.says = func(_ context.Context, env *engine.Env) (bool, error) { return !broken || env.Target() != "a", nil }
+			fakePauses(t, func(int) { broken = true })
+			start, clock := now(), now
+			var ahead time.Duration
+			now = func() time.Time { return clock().Add(ahead) }
+			// b ends 3m after a.
+			w.applyErr = func(target string) error {
+				if target != "b" {
+					return nil
+				}
+				ahead = 3 * time.Minute
+				if fails {
+					return errors.New("no")
+				}
+				return nil
+			}
+			cfg, state := writeConfig(t, threeTargets), t.TempDir()
+			flags := []string{"--canary", "2", "--canary-wait", "10m", "--concurrency", "1"}
+			out, _, err := w.run(t, t.Context(), cfg, state, flags...)
+			if ExitCode(err) != ExitFailed {
+				t.Fatalf("the first fleet: %v\n%s", err, out)
+			}
+			_, id, _ := strings.Cut(out, "\nfleet ")
+			id, _, _ = strings.Cut(id, " ")
+			fails, broken, w.applyErr = false, false, nil
+			p := fakePauses(t, nil)
+			later := start.Add(7 * time.Minute)
+			now = func() time.Time { return later.Add(p.total()) }
+			out, errOut, err := w.run(t, t.Context(), cfg, state, append(flags, "--resume", "--fleet", strings.TrimSpace(id))...)
+			if err != nil || p.total() != tt.want || !w.applied("c") {
+				t.Errorf("paused %v, want %v: %v\n%s\n%s", p.total(), tt.want, err, out, errOut)
 			}
 		})
 	}

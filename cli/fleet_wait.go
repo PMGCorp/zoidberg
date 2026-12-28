@@ -77,46 +77,50 @@ func (w canaryWait) sleep(ctx context.Context, until time.Time) {
 
 // look reads a canary's checks again. notDone says which step is no longer
 // done; unread, why they couldn't all be read, after as many tries as
-// fleetLooks. Both are empty when every check still says done, and when ctx
-// ended, which the caller reads first.
-func (w canaryWait) look(ctx context.Context, tgt *target) (notDone, unread string) {
+// fleetLooks. Both are empty when no check says not done, and when ctx ended,
+// which the caller reads first. read says a check answered done.
+func (w canaryWait) look(ctx context.Context, tgt *target) (notDone, unread string, read bool) {
 	for try := 1; ctx.Err() == nil; try++ {
-		notDone, unread = w.lookOnce(ctx, tgt)
+		notDone, unread, read = w.lookOnce(ctx, tgt)
 		if ctx.Err() != nil {
 			break
 		}
 		if notDone != "" || unread == "" || try == fleetLooks {
-			return notDone, unread
+			return notDone, unread, read
 		}
 		fleetPause(ctx, fleetLooksApart)
 	}
-	return "", ""
+	return "", "", false
 }
 
 // lookOnce is check's look at the action on tgt, with the fleet's values: it asks
 // nothing, writes no history and sends nothing.
-func (w canaryWait) lookOnce(ctx context.Context, tgt *target) (notDone, unread string) {
+func (w canaryWait) lookOnce(ctx context.Context, tgt *target) (notDone, unread string, read bool) {
 	st, err := w.g.openStore(ctx)
 	if err != nil {
-		return "", err.Error()
+		return "", err.Error(), false
 	}
 	name := strings.Join(w.path, " ")
 	// Said here to name the lock.
 	if _, run, err := actionValues(name, w.act.Params, tgt, w.o.flagValues); err == nil {
 		if err := st.Dir(actionKey(w.path, tgt, run)).Held(ctx); errors.Is(err, store.ErrLocked) {
-			return "", fmt.Sprintf("a run of %s on target %s holds its lock", name, tgt.name)
+			return "", fmt.Sprintf("a run of %s on target %s holds its lock", name, tgt.name), false
 		}
 	}
 	var skip []string
 	ctx = readback.With(ctx, func(step string) { skip = append(skip, step) })
 	res := checkOne(ctx, w.g, st, tgt, checkItem{w.path, w.act}, w.o.flagValues)
 	for _, s := range res.Steps {
-		switch s.Result {
-		case engine.WouldApply, engine.WouldWait, engine.WouldPark, engine.WouldAsk:
-		default:
+		if slices.Contains(skip, s.Step) {
 			continue
 		}
-		if slices.Contains(skip, s.Step) {
+		// Only these go on: done, a check that can't know yet, and a failed
+		// check, which is read below. Any other result is not done.
+		switch s.Result {
+		case engine.WouldSkip:
+			read = true
+			continue
+		case engine.Unknown, engine.Failed:
 			continue
 		}
 		text := s.Step
@@ -126,13 +130,13 @@ func (w canaryWait) lookOnce(ctx context.Context, tgt *target) (notDone, unread 
 		if s.Found != "" {
 			text += ", found " + s.Found
 		}
-		return printable.Line(text), ""
+		return printable.Line(text), "", read
 	}
 	if res.Status == checkCouldNot || res.Status == checkNotChecked {
 		first, _, _ := strings.Cut(res.Error, "\n")
-		return "", printable.Line(first)
+		return "", printable.Line(first), read
 	}
-	return "", ""
+	return "", "", read
 }
 
 // canaryNames is "canary web-1" or "canaries web-1, web-2".
@@ -157,6 +161,6 @@ func (w canaryWait) say(stdout, stderr io.Writer, id string, canary []string, wa
 			canaryNames(canary), shortSpan(w.d), plural(waiting, "target"))
 	}
 	if w.o.output == "json" {
-		writeJSON(stdout, fleetWaitEvent{V: engine.EventVersion, Event: "fleet_wait", FleetID: id, Seconds: w.d.Seconds(), Until: until, Canary: canary, Waiting: waiting})
+		writeJSON(stdout, fleetWaitEvent{V: engine.EventVersion, Event: "fleet-wait", FleetID: id, Seconds: w.d.Seconds(), Until: until, Canary: canary, Waiting: waiting})
 	}
 }

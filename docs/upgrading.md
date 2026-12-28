@@ -21,7 +21,7 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Needs:** `canary-wait` is a flag of every action now, so an action with a parameter of that name is refused when the tool starts: rename the parameter.
 
-**New:** a fleet can [wait after its canary](guides/fleets-and-inventories.md#waiting-after-the-canary): `--canary-wait 10m` waits, reads the canary's checks again and starts the other targets only if they still say done. `--output json` gains a `fleet_wait` event. Nothing changes without the flag.
+**New:** a fleet can [wait after its canary](guides/fleets-and-inventories.md#waiting-after-the-canary): `--canary-wait 10m` waits, reads the canary's checks again and starts the other targets only if they still say done. `--output json` gains a `fleet-wait` event. Nothing changes without the flag.
 
 ## v0.29.0
 
