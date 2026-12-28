@@ -133,7 +133,6 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env) error {
 //
 // The script gets the parameters and s's secrets, and no output of the run
 // being undone, its own step's included: only what the undoing itself has set.
-// In an action that another one uses, it gets none of those either.
 // The undo has none of s's limits: give it its own with [engine.Limit].
 func (s *Step) UndoStep() engine.Step { return undoStep{s} }
 
