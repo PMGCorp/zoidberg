@@ -56,6 +56,7 @@ import (
 
 	"github.com/PMGCorp/zoidberg/internal/fastwait"
 	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/readback"
 	"github.com/PMGCorp/zoidberg/internal/stepkind"
 	"github.com/PMGCorp/zoidberg/store"
 )
@@ -972,6 +973,17 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				return err
 			}
 			continue
+		}
+
+		// A look after a fleet's canary counts what a run reads back after an
+		// apply, and no more.
+		if unread := readback.From(ctx); unread != nil && (waiterOf(s) != nil || !verifies(s, LimitsOf(s))) {
+			unread(name)
+			// A check that is only told not to verify still runs: later steps may
+			// need its outputs. One that is its change mustn't.
+			if waiterOf(s) != nil || !verifies(s, Limits{}) {
+				continue
+			}
 		}
 
 		env.enter(s)

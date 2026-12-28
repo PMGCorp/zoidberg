@@ -1132,6 +1132,7 @@ func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 			}
 			fleet.concurrencyGiven = cmd.Flags().Changed("concurrency")
 			fleet.canaryGiven, fleet.maxFailuresGiven, fleet.fleetGiven = cmd.Flags().Changed("canary"), cmd.Flags().Changed("max-failures"), cmd.Flags().Changed("fleet")
+			fleet.canaryWaitGiven = cmd.Flags().Changed("canary-wait")
 			if cmd.Flags().Changed("targets") {
 				return runFleet(cmd, g, path, act, o, fleet)
 			}
@@ -1141,6 +1142,7 @@ func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 			}{
 				{fleet.concurrencyGiven, "--concurrency is for --targets: it says how many targets run at once"},
 				{fleet.canaryGiven, "--canary is for --targets: it names the targets that run first"},
+				{fleet.canaryWaitGiven, "--canary-wait is for --targets: it says how long the other targets wait after the canary"},
 				{fleet.maxFailuresGiven, "--max-failures is for --targets: it stops starting targets when too many failed"},
 				{fleet.fleetGiven, "--fleet is for --resume with --targets: it names the fleet run to continue"},
 			} {
@@ -1170,6 +1172,8 @@ func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 	f.BoolVar(&abandon, "abandon", false, "end the parked run of this action and target: it can't be resumed, and a new run may start; starts no run, needs --reason, and the history records who ended it")
 	f.StringVar(&fleet.targets, "targets", "", "run the action on each of these targets, one run apiece: names and patterns separated by commas, such as web-1,web-2 or 'web-*'; a summary says how each ended")
 	f.StringVar(&fleet.canary, "canary", "", "with --targets: run these targets first, and the rest only if all of them succeeded: a number (the first N in name order) or names and patterns from the selection, such as web-1,web-2")
+	spanVar(f, &fleet.canaryWait, "canary-wait", 0, "with --targets and --canary: when every canary target succeeded, wait this long and read their checks again, then start the others only if they still say done, such as 10m; Ctrl-C stops the fleet there")
+	f.Lookup("canary-wait").DefValue = "0" // so --help doesn't print "(default 0s)"
 	f.StringVar(&fleet.maxFailures, "max-failures", "", "with --targets: stop starting targets once more than this many failed (0: the first failure stops it): a number, or a percentage of the targets, such as 10% (rounded down); running targets finish")
 	f.StringVar(&fleet.fleetID, "fleet", "", "with --targets and --resume: the fleet run to continue, by ID or the start of one, from its summary or 'runs --fleet': failed and interrupted targets resume their runs, targets that didn't start start, targets that succeeded are left alone")
 	f.IntVar(&fleet.concurrency, "concurrency", 1, "with --targets: how many targets run at once (1: one after another, and a person can be asked)")
@@ -1252,7 +1256,7 @@ func examples(command string, exs []Example, indent string) string {
 
 // sharedFlags are the flags every action takes, which a parameter can't be
 // named.
-var sharedFlags = []string{"dry-run", "explain", "resume", "yes", "allow-changed", "non-interactive", "output", "exit-code", "reason", "change", "outside-window", "confirm-wait", "plan", "revert", "undo-on-failure", "unlock", "abandon", "targets", "concurrency", "canary", "max-failures", "mark-done", "fleet", "state-dir", "config", "target", "help"}
+var sharedFlags = []string{"dry-run", "explain", "resume", "yes", "allow-changed", "non-interactive", "output", "exit-code", "reason", "change", "outside-window", "confirm-wait", "plan", "revert", "undo-on-failure", "unlock", "abandon", "targets", "concurrency", "canary", "canary-wait", "max-failures", "mark-done", "fleet", "state-dir", "config", "target", "help"}
 
 // ReservedFlagNames are the names an action's parameter can't have, since they are the flags
 // every action takes: a tool that makes parameters from something else, such as the variables

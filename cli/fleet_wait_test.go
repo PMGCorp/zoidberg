@@ -1,0 +1,528 @@
+package cli
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"io/fs"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/store"
+)
+
+// waitTool is the action s r ship of one step whose check reads what its apply
+// did, so that a test can take a target's work away, or make the check fail.
+type waitTool struct {
+	mu   sync.Mutex
+	done map[string]bool
+	// says, if set, answers a check of a target whose step is applied.
+	says  func(ctx context.Context, env *engine.Env) (bool, error)
+	extra []engine.Step
+}
+
+func (*waitTool) Name() string { return "verify" }
+func (w *waitTool) Check(ctx context.Context, env *engine.Env) (bool, error) {
+	w.mu.Lock()
+	done, says := w.done[env.Target()], w.says
+	w.mu.Unlock()
+	if done && says != nil {
+		return says(ctx, env)
+	}
+	return done, nil
+}
+func (w *waitTool) Apply(_ context.Context, env *engine.Env) error {
+	w.set(env.Target(), true)
+	return nil
+}
+func (w *waitTool) set(target string, done bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.done[target] = done
+}
+func (w *waitTool) applied(target string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.done[target]
+}
+
+func newWaitTool() *waitTool { return &waitTool{done: map[string]bool{}} }
+
+func (w *waitTool) systems() []System {
+	return []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{
+		{Name: "ship", Steps: append([]engine.Step{w}, w.extra...)},
+	}}}}}
+}
+
+func (w *waitTool) run(t *testing.T, ctx context.Context, cfg, state string, args ...string) (string, string, error) {
+	t.Helper()
+	as(t, "alice")
+	return execute(ctx, state, w.systems(), strings.NewReader(""), append([]string{"--config", cfg, "s", "r", "ship", "--targets", "*"}, args...)...)
+}
+
+// pauses replaces the fleet's pause with one that only moves the clock on, and
+// calls at with the number of the pause, from 1.
+type pauses struct{ took []time.Duration }
+
+func fakePauses(t *testing.T, at func(n int)) *pauses {
+	clock := newRecClock(t)
+	p := &pauses{}
+	old := fleetPause
+	fleetPause = func(_ context.Context, d time.Duration) {
+		p.took = append(p.took, d)
+		clock.at = clock.at.Add(d)
+		if at != nil {
+			at(len(p.took))
+		}
+	}
+	t.Cleanup(func() { fleetPause = old })
+	return p
+}
+
+func (p *pauses) total() (sum time.Duration) {
+	for _, d := range p.took {
+		sum += d
+	}
+	return sum
+}
+
+const threeTargets = `{"targets": {"a": {}, "b": {}, "c": {}}}`
+
+var canaryFlags = []string{"--canary", "1", "--canary-wait", "10m"}
+
+func TestCanaryWaitThenTheRestRun(t *testing.T) {
+	w := newWaitTool()
+	p := fakePauses(t, func(int) {
+		if !w.applied("a") || w.applied("b") || w.applied("c") {
+			t.Errorf("during the wait, applied: %v", w.done)
+		}
+	})
+	cfg := writeConfig(t, threeTargets)
+	out, errOut, err := w.run(t, t.Context(), cfg, t.TempDir(), canaryFlags...)
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if p.total() != 10*time.Minute || slices.Max(p.took) > fleetWake {
+		t.Errorf("paused %v", p.took)
+	}
+	for _, want := range []string{
+		"canary a succeeded: waiting 10m, until Thu 2026-12-10 09:10:00 UTC, before the other 2 targets\n",
+		"canary a is still done: starting the other 2 targets\n",
+	} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("no %q in:\n%s", want, errOut)
+		}
+	}
+	if !w.applied("b") || !w.applied("c") || !strings.Contains(out, "3 of 3 targets succeeded") {
+		t.Errorf("applied %v\n%s", w.done, out)
+	}
+}
+
+func TestCanaryWaitStopsTheFleetWhenTheCanaryIsNoLongerDone(t *testing.T) {
+	for name, output := range map[string]string{"text": "text", "json": "json"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWaitTool()
+			broken := false
+			w.says = func(_ context.Context, env *engine.Env) (bool, error) {
+				if broken && env.Target() == "a" {
+					env.Expected("3 replicas ready", "2")
+					return false, nil
+				}
+				return true, nil
+			}
+			p := fakePauses(t, func(int) { broken = true })
+			cfg := writeConfig(t, threeTargets)
+			out, errOut, err := w.run(t, t.Context(), cfg, t.TempDir(), append(canaryFlags, "--output", output)...)
+			if ExitCode(err) != ExitFailed || err.Error() != "canary a is no longer done after the wait: 2 targets not started" {
+				t.Fatalf("exit %d: %v\n%s\n%s", ExitCode(err), err, out, errOut)
+			}
+			if w.applied("b") || w.applied("c") || p.total() != 10*time.Minute {
+				t.Errorf("applied %v, paused %v", w.done, p.total())
+			}
+			if output == "text" {
+				rows := summaryRows(t, out)
+				if rows["a"] != [2]string{"ok", "no longer done: verify: expected 3 replicas ready, found 2"} || rows["b"][0] != "not-started" {
+					t.Errorf("rows %q", rows)
+				}
+				if !strings.Contains(out, "the rest weren't started: canary a is no longer done after the wait\n") {
+					t.Errorf("out:\n%s", out)
+				}
+				return
+			}
+			var waited, fleet map[string]any
+			for line := range strings.Lines(out) {
+				var e map[string]any
+				if err := json.Unmarshal([]byte(line), &e); err != nil {
+					t.Fatalf("%q: %v", line, err)
+				}
+				switch e["event"] {
+				case "fleet_wait":
+					waited = e
+				case "fleet":
+					fleet = e
+				}
+			}
+			if waited["seconds"] != 600.0 || waited["until"] != "2026-12-10T09:10:00Z" || waited["waiting"] != 2.0 || waited["fleet_id"] != fleet["fleet_id"] {
+				t.Errorf("fleet_wait %v", waited)
+			}
+			if fleet["stopped"] != "canary a is no longer done after the wait" || fleet["ok"] != 1.0 || fleet["not_started"] != 2.0 {
+				t.Errorf("fleet %v", fleet)
+			}
+		})
+	}
+}
+
+// A step that would wait, having been done, is no longer done.
+func TestCanaryWaitReadsAStepThatWaits(t *testing.T) {
+	w := newWaitTool()
+	job := &fakeStep{name: "job", done: false}
+	w.extra = []engine.Step{engine.Limit(&healthStep{job}, engine.Limits{Poll: time.Second, Within: time.Minute})}
+	fakePauses(t, func(int) { job.done = false })
+	job.done = true
+	out, _, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), canaryFlags...)
+	if ExitCode(err) != ExitFailed || !strings.Contains(out, "no longer done: job") {
+		t.Errorf("exit %d: %v\n%s", ExitCode(err), err, out)
+	}
+}
+
+// healthStep is done when its fakeStep says so, and applies nothing.
+type healthStep struct{ *fakeStep }
+
+func (h *healthStep) Check(context.Context, *engine.Env) (bool, error) { return h.done, nil }
+
+func TestCanaryWaitLeavesOutWhatARunDoesNotReadBack(t *testing.T) {
+	w := newWaitTool()
+	var isApply, unverified int
+	w.extra = []engine.Step{
+		&lintStep{name: "no-check", rule: engine.RuleNoCheck},
+		&lintStep{name: "check-is-apply", rule: engine.RuleCheckIsApply, checks: &isApply},
+		engine.Limit(&lintStep{name: "no-verify", checks: &unverified}, engine.Limits{NoVerify: true}),
+		&engine.Gate{StepName: "sure", Summary: "sure?"},
+	}
+	var before [2]int
+	fakePauses(t, func(int) { before = [2]int{isApply, unverified} })
+	out, errOut, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), append(canaryFlags, "--yes")...)
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	// Both other targets run after the look: take their checks out.
+	if got := [2]int{isApply - 3*before[0], unverified - 3*before[1]}; got != [2]int{0, 1} {
+		t.Errorf("the look called check-is-apply %d times and no-verify %d, want 0 and 1", got[0], got[1])
+	}
+}
+
+// lintStep's check never says done, and it lints as rule says.
+type lintStep struct {
+	name, rule string
+	checks     *int
+}
+
+func (l *lintStep) Name() string { return l.name }
+func (l *lintStep) Check(context.Context, *engine.Env) (bool, error) {
+	if l.checks != nil {
+		*l.checks++
+	}
+	return l.rule == "" && l.checks != nil && *l.checks == 0, nil
+}
+func (l *lintStep) Apply(context.Context, *engine.Env) error { return nil }
+func (l *lintStep) Lint() []engine.Finding {
+	if l.rule == "" {
+		return nil
+	}
+	return []engine.Finding{{Rule: l.rule}}
+}
+
+func TestCanaryWaitLooksAgainWhenACheckFails(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		fails int // how many looks fail
+		code  int
+		apart int // pauses between looks
+	}{{"once", 1, ExitOK, 1}, {"twice", 2, ExitOK, 2}, {"every time", 99, ExitFailed, 2}} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWaitTool()
+			fails, looking := tt.fails, false
+			w.says = func(_ context.Context, env *engine.Env) (bool, error) {
+				if looking && env.Target() == "a" && fails > 0 {
+					fails--
+					return false, errors.New("connection reset")
+				}
+				return true, nil
+			}
+			p := fakePauses(t, func(int) { looking = true })
+			out, _, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), canaryFlags...)
+			if ExitCode(err) != tt.code {
+				t.Fatalf("exit %d: %v\n%s", ExitCode(err), err, out)
+			}
+			apart := 0
+			for _, d := range p.took {
+				if d == fleetLooksApart {
+					apart++
+				}
+			}
+			if apart != tt.apart {
+				t.Errorf("%d pauses between looks, want %d", apart, tt.apart)
+			}
+			if tt.code != ExitOK {
+				if !strings.Contains(out, "couldn't be checked after the wait: ") || !strings.Contains(out, "connection reset") || w.applied("b") {
+					t.Errorf("out:\n%s", out)
+				}
+			}
+		})
+	}
+}
+
+// The canary's lock is free during the wait, and someone who holds it at the end
+// stops the fleet, with the lock named.
+func TestCanaryWaitAndTheCanarysLock(t *testing.T) {
+	w := newWaitTool()
+	state := t.TempDir()
+	var held store.Lease
+	p := fakePauses(t, func(n int) {
+		if n != 1 {
+			return
+		}
+		var err error
+		if held, err = store.Local(state).Dir(actionKey([]string{"s", "r", "ship"}, &target{name: "a"}, nil)).Lock(t.Context()); err != nil {
+			t.Errorf("the canary's lock during the wait: %v", err)
+		}
+	})
+	out, _, err := w.run(t, t.Context(), writeConfig(t, threeTargets), state, canaryFlags...)
+	if held != nil {
+		held.Close()
+	}
+	const why = "canary a couldn't be checked after the wait: a run of s r ship on target a holds its lock"
+	if ExitCode(err) != ExitFailed || !strings.Contains(out, "the rest weren't started: "+why+"\n") || w.applied("b") {
+		t.Errorf("exit %d: %v\n%s", ExitCode(err), err, out)
+	}
+	if got := p.total(); got != 10*time.Minute+2*fleetLooksApart {
+		t.Errorf("paused %v", got)
+	}
+}
+
+// The look writes nothing and sends nothing: the canary's state, history and
+// webhook are as its run left them.
+func TestCanaryWaitLookLeavesNoTrace(t *testing.T) {
+	var mu sync.Mutex
+	posts := 0
+	hook := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		mu.Lock()
+		posts++
+		mu.Unlock()
+	}))
+	defer hook.Close()
+	t.Setenv("TEST_RUN_WEBHOOK", hook.URL)
+	cfg := writeConfig(t, `{"targets": {"a": {"webhook": "env:TEST_RUN_WEBHOOK"}, "b": {}}}`)
+	state := t.TempDir()
+	files := func() map[string]string {
+		got := map[string]string{}
+		err := filepath.WalkDir(state, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.Contains(path, "target-a") || strings.HasSuffix(path, "lock") {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			got[path] = string(b)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	w := newWaitTool()
+	var before map[string]string
+	var sent int
+	fakePauses(t, func(n int) {
+		if n == 1 {
+			before = files()
+			mu.Lock()
+			sent = posts
+			mu.Unlock()
+		}
+	})
+	if out, errOut, err := w.run(t, t.Context(), cfg, state, canaryFlags...); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if after := files(); len(before) < 2 || !maps.Equal(before, after) {
+		t.Errorf("the canary's files changed from %v to %v", before, after)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if sent == 0 || posts != sent {
+		t.Errorf("%d webhook posts by the end of the canary, %d at the end", sent, posts)
+	}
+}
+
+// What a check found goes into the note, the summary and the events with the
+// run's credential taken out.
+func TestCanaryWaitKeepsSecretsOut(t *testing.T) {
+	for _, tt := range []struct {
+		output, note string
+		fails        bool
+	}{
+		{output: "text", note: "no longer done: verify"},
+		{output: "json", note: "no longer done: verify"},
+		{output: "text", note: "couldn't be checked after the wait: ", fails: true},
+		{output: "json", note: "couldn't be checked after the wait: ", fails: true},
+	} {
+		svc := &credService{}
+		svc.install(t)
+		w := newWaitTool()
+		looking := false
+		w.says = func(ctx context.Context, env *engine.Env) (bool, error) {
+			if err := (credUse{svc: svc}).use(ctx); err != nil {
+				return false, err
+			}
+			switch {
+			case !looking:
+				return true, nil
+			case tt.fails:
+				return false, errors.New("login failed for v-app-1:s3cr3t-pw")
+			}
+			env.Expected("a connection", "refused for v-app-1:s3cr3t-pw")
+			return false, nil
+		}
+		fakePauses(t, func(int) { looking = true })
+		out, errOut, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), append(canaryFlags, "--output", tt.output)...)
+		if ExitCode(err) != ExitFailed || !strings.Contains(out, tt.note) {
+			t.Fatalf("%s: exit %d: %v\n%s", tt.output, ExitCode(err), err, out)
+		}
+		if strings.Contains(out+errOut+err.Error(), "s3cr3t-pw") {
+			t.Errorf("%s: the secret is shown:\n%s\n%s", tt.output, out, errOut)
+		}
+	}
+}
+
+func TestCanaryWaitFlag(t *testing.T) {
+	cfg := writeConfig(t, threeTargets)
+	for _, args := range [][]string{
+		{"--targets", "*", "--canary-wait", "10m"},
+		{"--targets", "*", "--canary", "1", "--canary-wait", "0"},
+		{"--targets", "*", "--canary", "1", "--canary-wait=-5m"},
+		{"--targets", "*", "--canary", "1", "--canary-wait", "soon"},
+		{"--target", "a", "--canary-wait", "10m"},
+	} {
+		w := newWaitTool()
+		as(t, "alice")
+		_, _, err := execute(t.Context(), t.TempDir(), w.systems(), strings.NewReader(""), append([]string{"--config", cfg, "s", "r", "ship"}, args...)...)
+		if ExitCode(err) != ExitUsage || len(w.done) != 0 {
+			t.Errorf("%v: exit %d (%v)", args, ExitCode(err), err)
+		}
+	}
+}
+
+func TestCanaryWaitDoesNotWaitWithoutNeed(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		args []string
+		code int
+	}{
+		{"the canary is every target", []string{"--canary", "3"}, ExitOK},
+		{"a failed canary", []string{"--canary", "1"}, ExitFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWaitTool()
+			if tt.code != ExitOK {
+				w.says = func(context.Context, *engine.Env) (bool, error) { return false, nil }
+			}
+			p := fakePauses(t, nil)
+			out, errOut, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), append(tt.args, "--canary-wait", "10m")...)
+			if ExitCode(err) != tt.code || len(p.took) != 0 || strings.Contains(errOut, "waiting") {
+				t.Errorf("exit %d (%v), paused %v\n%s\n%s", ExitCode(err), err, p.took, out, errOut)
+			}
+		})
+	}
+}
+
+func TestCanaryWaitDryRun(t *testing.T) {
+	w := newWaitTool()
+	p := fakePauses(t, nil)
+	out, errOut, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), append(canaryFlags, "--dry-run", "--output", "json")...)
+	if err != nil || len(p.took) != 0 {
+		t.Fatalf("%v, paused %v", err, p.took)
+	}
+	if want := "a run would wait 10m here and read the checks of canary a again, before the other 2 targets\n"; !strings.Contains(errOut, want) {
+		t.Errorf("no %q in:\n%s", want, errOut)
+	}
+	i := strings.Index(out, `"event":"fleet_wait"`)
+	if i < 0 {
+		t.Fatalf("no fleet_wait in:\n%s", out)
+	}
+	if line, _, _ := strings.Cut(out[i:], "\n"); strings.Contains(line, "until") {
+		t.Errorf("a dry run's fleet_wait has until: %s", line)
+	}
+}
+
+// A window that closes during the wait refuses the rest, as it does a run.
+func TestCanaryWaitPastTheWindow(t *testing.T) {
+	w := newWaitTool()
+	fakePauses(t, nil)
+	cfg := writeConfig(t, `{"targets": {
+  "a": {"windows": [{"days": "mon-sun", "from": "08:00", "to": "09:05", "zone": "UTC"}]},
+  "b": {"windows": [{"days": "mon-sun", "from": "08:00", "to": "09:05", "zone": "UTC"}]}}}`)
+	out, _, err := w.run(t, t.Context(), cfg, t.TempDir(), canaryFlags...)
+	rows := summaryRows(t, out)
+	if ExitCode(err) != ExitOutsideWindow || rows["a"][0] != "ok" || rows["b"][0] != "outside-window" || w.applied("b") {
+		t.Errorf("exit %d (%v)\n%s", ExitCode(err), err, out)
+	}
+}
+
+// --resume --fleet waits what is left since the canary ended, and never more
+// than the whole wait.
+func TestCanaryWaitResumed(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		later time.Duration // from the canary's end to the resume
+		flag  bool
+		want  time.Duration
+		says  string
+	}{
+		{"4m later", 4 * time.Minute, true, 6 * time.Minute, "canary a succeeded: waiting 6m, until"},
+		{"20m later", 20 * time.Minute, true, 0, "canary a succeeded more than 10m ago: reading the checks again"},
+		{"by a clock behind", -time.Hour, true, 10 * time.Minute, "waiting 10m"},
+		{"without the flag", time.Minute, false, 0, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWaitTool()
+			broken := true
+			w.says = func(_ context.Context, env *engine.Env) (bool, error) { return !broken || env.Target() != "a", nil }
+			fakePauses(t, func(int) {})
+			// The first fleet waits, and stops at the look, so only a has run.
+			broken = false
+			fakePauses(t, func(int) { broken = true })
+			cfg, state := writeConfig(t, threeTargets), t.TempDir()
+			start := now()
+			out, _, err := w.run(t, t.Context(), cfg, state, canaryFlags...)
+			if ExitCode(err) != ExitFailed {
+				t.Fatalf("the first fleet: %v\n%s", err, out)
+			}
+			_, id, _ := strings.Cut(out, "\nfleet ")
+			broken = false
+			p := fakePauses(t, nil)
+			at := start.Add(tt.later)
+			now = func() time.Time { return at.Add(p.total()) }
+			args := []string{"--resume", "--fleet", strings.TrimSpace(id), "--canary", "1"}
+			if tt.flag {
+				args = append(args, "--canary-wait", "10m")
+			}
+			out, errOut, err := w.run(t, t.Context(), cfg, state, args...)
+			if err != nil {
+				t.Fatalf("%v\n%s\n%s", err, out, errOut)
+			}
+			if p.total() != tt.want || !strings.Contains(errOut, tt.says) || !w.applied("b") || !w.applied("c") {
+				t.Errorf("paused %v, want %v\n%s", p.total(), tt.want, errOut)
+			}
+		})
+	}
+}

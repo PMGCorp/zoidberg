@@ -68,6 +68,7 @@ Every action takes these, besides its own parameters. A parameter can't have one
 |---|---|
 | `--allow-changed` | With `--resume`: continue even though the action's steps changed since the run started. |
 | `--canary` | With `--targets`: run these targets first, and the rest only if all of them succeeded. A number (the first N in name order), or names and patterns from the selection. |
+| `--canary-wait` | With `--targets` and `--canary`: when every canary target succeeded, wait this long, such as `10m`, read their checks again, and start the others only if they still say done. See [waiting after the canary](../guides/fleets-and-inventories.md#waiting-after-the-canary). |
 | `--concurrency` | With `--targets`: how many targets run at once. 1 when left out: one after another, and a person can be asked. |
 | `--dry-run` | Run each step's check only and print the plan; change nothing. |
 | `--exit-code` | With `--dry-run`: exit with code 5 when a step would change something, 0 when none would. |

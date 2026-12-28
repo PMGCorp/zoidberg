@@ -177,10 +177,10 @@ event, says which ran and which didn't:
 - 10 when they ended in different ways, such as one failed and one refused;
 - 130, 143 or 129 when a signal stopped the command.
 
-A fleet that was stopped by a rule (below) never exits 0: a rule fires only after a target did not succeed.
-The targets that were not started because of it aren't counted in the code; the targets that did not succeed,
-and stopped it, are. So a canary that failed and nothing else exits 1, and a fleet stopped after two failures
-and a refusal exits 10.
+A fleet that was stopped by a rule (below) never exits 0. The targets that were not started because of it
+aren't counted in the code; the targets that did not succeed, and stopped it, are. So a canary that failed and
+nothing else exits 1, and a fleet stopped after two failures and a refusal exits 10. A fleet that the look
+after [`--canary-wait`](#waiting-after-the-canary) stopped exits 1, although every run succeeded.
 
 **Ctrl-C** (SIGINT; SIGTERM and SIGHUP the same) stops starting targets and stops the ones that
 run, as it stops a single run: their steps are cancelled, each says how it ended in its history,
@@ -231,6 +231,51 @@ request) ends as `usage`, and the targets that haven't started, which share the 
 Only a store that doesn't answer does this, not every error of opening it (a wrong setting is the same
 for all, and said once, before anything starts). Ctrl-C ends the command at once.
 
+### Waiting after the canary
+
+Some things break a few minutes after a change. `--canary-wait` puts a pause between the canary and the
+rest, and reads the canary's checks again before going on:
+
+```sh
+tool web hosts patch --targets 'web-*' --canary web-1 --canary-wait 10m
+```
+
+When every canary target has succeeded, the tool says so on stderr, `canary web-1 succeeded: waiting 10m,
+until Mon 2026-12-28 14:32:05 UTC, before the other 39 targets`, and waits. Then it looks: for each canary
+target it runs the steps' checks as a `--dry-run` does, with the same values, and keeps the output to
+itself. If every check still says done, `canary web-1 is still done: starting the other 39 targets`, and the
+rest start. If not, they are `not-started`, the fleet exits 1, and the summary says why:
+
+- `canary web-1 is no longer done after the wait`: a check says not done. The canary stays `ok`, since its
+  run did succeed, and its note names the step, with what the check expected and found when it says
+  [that](writing-actions.md#say-what-the-check-expected-and-found);
+- `canary web-1 couldn't be checked after the wait: ...`: a check failed, or a run of the action (or of one
+  that holds what it changes) is in progress on that target. The tool looks three times, five seconds apart,
+  before it gives up. A check that says not done is not tried again.
+
+`--output json` writes a [`fleet_wait` event](../reference/json-events.md#the-fleet_wait-event) when the
+wait starts, and both lines still go to stderr.
+
+**What the look can't see:** it is only as good as the steps' checks. A service that is slow, leaks memory or
+answers with errors passes it unless a step's check reads that. It reads what a run reads back after an apply,
+so it leaves out a step with no check or whose check is its change (both are [lint findings](testing.md)),
+a step with `NoVerify`, a timed wait, a gate, and a person's step without `Done`. A check that needs an
+output only an earlier step's apply would set (`unknown` in a dry run) doesn't stop the fleet.
+
+**A check that goes stale with time** says not done after a long enough wait, though nothing is wrong: "a
+backup from the last 5 minutes" after `--canary-wait 10m`. Make the wait shorter than what the check allows,
+or, once you have looked at the canary yourself, resume the fleet without `--canary-wait`, which starts the
+rest.
+
+The look holds no lock, sends no webhook and adds no history, with one exception: a check that
+[makes a short-lived credential](secrets.md#credentials-made-for-a-run) to look has it recorded, as in
+`check`. No lock is held during the wait either, so another run can change the canary meanwhile; the look
+then reads what that run left. **Ctrl-C** (or SIGTERM, SIGHUP) in the wait or the look stops the fleet
+there, with the signal's exit code. A `--dry-run` doesn't wait; it says that a run would.
+
+The flag needs `--canary`, and there is no wait when nothing is left to start. A window that closes during
+the wait refuses the remaining targets as it would at any other time.
+
 ### Resuming a fleet
 
 ```sh
@@ -252,7 +297,9 @@ resume it, and the resumed runs are recorded as them):
 `--canary`, `--max-failures` and `--concurrency` work as for a first run, over the targets that have
 work to do: give `--canary` again, and a fleet stopped by a failed canary resumes the canary first and starts the rest
 when it succeeds. Failures are counted in this command. Each target's rules, window and plan requirement
-apply as ever.
+apply as ever. `--canary-wait` is also said again on each command. When the canary succeeded earlier and
+doesn't run now, the wait is what is left of it, counted from the end of its run in the history (never more
+than the whole, since another machine's clock may be ahead), and then the checks are read.
 
 A resume that can't be done safely is refused, with exit code 2 and nothing started, naming
 every problem at once: a fleet that isn't in the history (a fleet is found under the values it was run with,
