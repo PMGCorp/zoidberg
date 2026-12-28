@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"uuid"
@@ -44,6 +45,9 @@ type fleetOpts struct {
 	canary, maxFailures, fleetID string
 	// ...Given say the flag was on the command line.
 	concurrencyGiven, canaryGiven, maxFailuresGiven, fleetGiven bool
+	// canaryWait is --canary-wait: how long the rest wait after the canary.
+	canaryWait      time.Duration
+	canaryWaitGiven bool
 }
 
 // fleetResult is how one target's run ended.
@@ -216,6 +220,13 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 	if err != nil {
 		return withCode(ExitUsage, err)
 	}
+	switch {
+	case !f.canaryWaitGiven:
+	case len(canary) == 0:
+		return withCode(ExitUsage, errors.New("--canary-wait is for --canary: it says how long the other targets wait after the canary"))
+	case f.canaryWait <= 0:
+		return withCode(ExitUsage, fmt.Errorf("--canary-wait must be more than zero, such as 10m, not %s", f.canaryWait))
+	}
 	limit, err := parseMaxFailures(f.maxFailures, len(targets))
 	if err != nil {
 		return withCode(ExitUsage, err)
@@ -290,8 +301,9 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 	// that target's place is freed, and the loop decides whether to start another
 	// target only after it has taken a place. So a target that ends can't free a
 	// place for one more to start before the rule it set is in force: the same
-	// order as a signal's (see stopFleet). A rule fires only after a target did
-	// not succeed, so a fleet that was stopped never ends with exit code 0.
+	// order as a signal's (see stopFleet). These rules fire only after a target
+	// did not succeed. The look after a canary wait stops a fleet whose runs all
+	// succeeded, and sets the exit code itself (lookStopped).
 	var (
 		stopMu     sync.Mutex
 		stopReason string
@@ -437,6 +449,65 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 		}
 		all = slices.DeleteFunc(all, func(i int) bool { return isCanary[i] })
 	}
+	// lookStopped is set when the look at the end of the canary wait stops the fleet.
+	lookStopped := false
+	succeeded := func(i int) bool { return plan[names[i]].left != nil }
+	waiting := 0 // the targets the wait holds back
+	for _, i := range all {
+		if !succeeded(i) {
+			waiting++
+		}
+	}
+	if f.canaryWaitGiven && waiting > 0 && !halted() {
+		w := canaryWait{g: g, path: path, act: act, o: o, d: f.canaryWait}
+		canaries := make([]string, len(canary))
+		ran := false
+		var last time.Time // when the last canary left alone ended
+		for k, i := range canary {
+			canaries[k] = names[i]
+			if !succeeded(i) {
+				ran = true
+			} else if ended := plan[names[i]].left.Ended; ended.After(last) {
+				last = ended
+			}
+		}
+		var until time.Time
+		if !o.dryRun {
+			until = w.until(ran, last)
+		}
+		w.say(&lockedWriter{mu: &mu, w: stdout}, stderr, id, canaries, waiting, until)
+		if !o.dryRun {
+			w.sleep(ctx, until)
+			for _, i := range canary {
+				notDone, unread := w.look(ctx, targets[i])
+				if halted() {
+					break
+				}
+				switch {
+				case notDone != "":
+					results[i].Note = "no longer done: " + notDone
+					stopWith(fmt.Sprintf("canary %s is no longer done after the wait", names[i]))
+				case unread != "":
+					results[i].Note = "couldn't be checked after the wait: " + unread
+					stopWith(fmt.Sprintf("canary %s couldn't be checked after the wait: %s", names[i], unread))
+				default:
+					continue
+				}
+				lookStopped = true
+				break
+			}
+			switch {
+			case ctx.Err() != nil:
+				stopWith("stopped during the canary wait")
+			case !lookStopped:
+				is := "is"
+				if len(canaries) > 1 {
+					is = "are"
+				}
+				fmt.Fprintf(stderr, "%s %s still done: starting the other %s\n", canaryNames(canaries), is, plural(waiting, "target"))
+			}
+		}
+	}
 	runPhase(all)
 
 	stopMu.Lock()
@@ -448,6 +519,9 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 		}
 	}
 	code := fleetCode(ctx, results)
+	if lookStopped && code == ExitOK {
+		code = ExitFailed // every run succeeded, and the fleet did not finish
+	}
 	var counts fleetCounts
 	for _, r := range results {
 		counts.add(r)
@@ -464,6 +538,9 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 	}
 	if counts.parked == len(results)-counts.ok {
 		return withCode(code, fmt.Errorf("%d of %d targets are parked, waiting for a time: --fleet %s --resume goes on once they are due", counts.parked, len(results), id))
+	}
+	if lookStopped {
+		return withCode(code, fmt.Errorf("%s: %s not started", why, plural(counts.notStarted, "target")))
 	}
 	return withCode(code, fmt.Errorf("%d of %d targets did not succeed", len(results)-counts.ok, len(results)))
 }
@@ -516,7 +593,9 @@ func fleetNeedsPerson(g *globals, path []string, act Action, cfg *config, target
 //
 // A target that wasn't started because the fleet was stopped by a rule (a failed
 // canary, too many failures, a store that didn't answer) isn't counted: the
-// targets that did not succeed, which stopped it, are.
+// targets that did not succeed, which stopped it, are. The exception is a canary
+// that is no longer done, or can't be checked, after --canary-wait: every run
+// succeeded, so runFleet makes that fleet's code 1.
 func fleetCode(ctx context.Context, results []fleetResult) int {
 	code := ExitOK
 	for _, r := range results {
@@ -632,8 +711,8 @@ type fleetEvent struct {
 	Interrupted int                `json:"interrupted"`
 	NotStarted  int                `json:"not_started"`
 	// Stopped says why the rest of the targets weren't started, when a rule
-	// (a failed canary, too many failures, a store that didn't answer) stopped
-	// the fleet.
+	// (a failed canary, too many failures, a store that didn't answer), the look
+	// after --canary-wait or a signal during that wait stopped the fleet.
 	Stopped string `json:"stopped,omitempty"`
 }
 

@@ -189,7 +189,7 @@ run is in progress can't be checked, because its steps are half done.`,
 				if ctx.Err() != nil {
 					return withCode(runCode(ctx, ctx.Err()), ctx.Err())
 				}
-				results = append(results, checkOne(ctx, g, st, tgt, it))
+				results = append(results, checkOne(ctx, g, st, tgt, it, nil))
 			}
 			if ctx.Err() != nil {
 				return withCode(runCode(ctx, ctx.Err()), ctx.Err())
@@ -298,19 +298,22 @@ func buildRecovered(act Action, values Values) (steps []engine.Step, err error) 
 	return act.Build(values)
 }
 
-// checkOne runs the checks of one action as a dry run does, and says
-// what they found. The dry run takes no lock and writes no state or audit
+// checkOne runs the checks of one action on tgt as a dry run does, with the
+// values of flags, or, when flags is nil, with the parameters' defaults, and
+// says what they found. The dry run takes no lock and writes no state or audit
 // log, but a run in progress has changed some steps and not others, so it
 // can't be checked until it ends: the lock is looked at, and let go at once.
-func checkOne(ctx context.Context, g *globals, st store.Store, tgt *target, it checkItem) (res checkResult) {
+func checkOne(ctx context.Context, g *globals, st store.Store, tgt *target, it checkItem, flags map[string]*paramValue) (res checkResult) {
 	name := strings.Join(it.path, " ")
 	res = checkResult{Action: name, Status: checkInPlace}
 	if tgt != nil {
 		res.Target = tgt.name
 	}
-	flags := make(map[string]*paramValue, len(it.act.Params))
-	for _, p := range it.act.Params {
-		flags[p.Name] = &paramValue{p: p, value: p.Default}
+	if flags == nil {
+		flags = make(map[string]*paramValue, len(it.act.Params))
+		for _, p := range it.act.Params {
+			flags[p.Name] = &paramValue{p: p, value: p.Default}
+		}
 	}
 	values, run, err := actionValues(name, it.act.Params, tgt, flags)
 	if missing, ok := errors.AsType[*missingValueError](err); ok {

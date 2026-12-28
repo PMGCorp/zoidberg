@@ -164,6 +164,7 @@ func TestJSONEventsPage(t *testing.T) {
 		{"The fields of a run event", reflect.TypeFor[engine.Event]()},
 		{"The plan", reflect.TypeFor[engine.PlanRef]()},
 		{"The end event", reflect.TypeFor[endEvent]()},
+		{"The fleet_wait event", reflect.TypeFor[fleetWaitEvent]()},
 		{"The fleet event", reflect.TypeFor[fleetEvent]()},
 		{"A fleet result", reflect.TypeFor[fleetEventResult]()},
 	} {

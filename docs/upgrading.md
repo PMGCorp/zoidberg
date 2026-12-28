@@ -17,6 +17,12 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+**Needs:** `canary-wait` is a flag of every action now, so an action with a parameter of that name is refused when the tool starts: rename the parameter.
+
+**New:** a fleet can [wait after its canary](guides/fleets-and-inventories.md#waiting-after-the-canary): `--canary-wait 10m` waits, reads the canary's checks again and starts the other targets only if they still say done. `--output json` gains a `fleet_wait` event. Nothing changes without the flag.
+
 ## v0.29.0
 
 **Changed:** releases now come about every two to four days, not at most one minor every four weeks. You can stay on a version and skip the ones between. A stable part is still removed only when you have had four weeks' notice: see [Releases](stability.md#releases).
