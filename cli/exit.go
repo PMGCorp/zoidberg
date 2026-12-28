@@ -93,9 +93,11 @@ type stoppedError struct {
 func (e *stoppedError) Unwrap() error { return e.error }
 
 // runCode is the exit code for an error from engine.Runner.Run. ctx is the
-// run's context, which a signal cancels.
+// run's context, which a signal cancels, and a lost lock too: that one is not
+// an interruption, and err says it.
 func runCode(ctx context.Context, err error) int {
-	sig, signaled := errors.AsType[signalError](context.Cause(ctx))
+	cause := context.Cause(ctx)
+	sig, signaled := errors.AsType[signalError](cause)
 	switch {
 	case err == nil:
 		return ExitOK
@@ -103,7 +105,7 @@ func runCode(ctx context.Context, err error) int {
 		return ExitTerminated
 	case signaled && sig.sig == syscall.SIGHUP:
 		return ExitHangup
-	case ctx.Err() != nil:
+	case ctx.Err() != nil && !errors.Is(cause, engine.ErrLockLost):
 		return ExitInterrupted
 	case isFreshOverParked(err):
 		return ExitLocked

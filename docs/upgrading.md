@@ -23,6 +23,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **New:** a fleet can [wait after its canary](guides/fleets-and-inventories.md#waiting-after-the-canary): `--canary-wait 10m` waits, reads the canary's checks again and starts the other targets only if they still say done. `--output json` gains a `fleet-wait` event. Nothing changes without the flag.
 
+**Changed:** a run that loses a lock on something its action [locks](concepts.md#locking-what-an-action-changes), or on an action it uses, exits 4 (`locked`), not 130 (`interrupted`) or 1, when no signal stopped it, also when the lock is lost while the run is still taking its others. In a fleet it no longer stops the other targets by itself: it counts as that target's failure.
+
 ## v0.29.0
 
 **Changed:** releases now come about every two to four days, not at most one minor every four weeks. You can stay on a version and skip the ones between. A stable part is still removed only when you have had four weeks' notice: see [Releases](stability.md#releases).
