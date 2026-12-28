@@ -112,7 +112,7 @@ func (w canaryWait) lookOnce(ctx context.Context, tgt *target) (notDone, unread 
 	res := checkOne(ctx, w.g, st, tgt, checkItem{w.path, w.act}, w.o.flagValues)
 	for _, s := range res.Steps {
 		switch s.Result {
-		case engine.WouldApply, engine.WouldWait, engine.WouldPark:
+		case engine.WouldApply, engine.WouldWait, engine.WouldPark, engine.WouldAsk:
 		default:
 			continue
 		}

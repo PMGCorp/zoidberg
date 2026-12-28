@@ -248,7 +248,7 @@ rest start. If not, they are `not-started`, the fleet exits 1, and the summary s
 
 - `canary web-1 is no longer done after the wait`: a check says not done. The canary stays `ok`, since its
   run did succeed, and its note names the step, with what the check expected and found when it says
-  [that](writing-actions.md#say-what-the-check-expected-and-found);
+  [that](writing-actions.md#say-what-the-check-expected-and-found) (a person's step is named alone);
 - `canary web-1 couldn't be checked after the wait: ...`: a check failed, or a run of the action (or of one
   that holds what it changes) is in progress on that target. The tool looks three times, five seconds apart,
   before it gives up. A check that says not done is not tried again.

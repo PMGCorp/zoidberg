@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
@@ -192,6 +193,60 @@ func TestCanaryWaitReadsAStepThatWaits(t *testing.T) {
 	out, _, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), canaryFlags...)
 	if ExitCode(err) != ExitFailed || !strings.Contains(out, "no longer done: job") {
 		t.Errorf("exit %d: %v\n%s", ExitCode(err), err, out)
+	}
+}
+
+// A person's step with a Done is read like any other: not done stops the fleet.
+func TestCanaryWaitReadsAPersonsStepWithDone(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		after bool // what Done says once the wait is over
+		code  int
+		note  string
+	}{
+		{"no longer done", false, ExitFailed, "no longer done: signed"},
+		{"still done", true, 0, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWaitTool()
+			signed := true
+			w.extra = []engine.Step{&engine.Manual{StepName: "signed", Instruction: "Sign it.",
+				Done: func(context.Context, *engine.Env) (bool, error) { return signed, nil }}}
+			fakePauses(t, func(int) { signed = tt.after })
+			out, errOut, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), canaryFlags...)
+			if ExitCode(err) != tt.code || w.applied("b") != tt.after {
+				t.Fatalf("exit %d: %v, b applied %v\n%s\n%s", ExitCode(err), err, w.applied("b"), out, errOut)
+			}
+			if got := summaryRows(t, out)["a"]; got != [2]string{"ok", tt.note} {
+				t.Errorf("row of a: %q\n%s", got, out)
+			}
+		})
+	}
+}
+
+// A run asks a gate, and a person's step without Done, every time, so the look
+// has nothing to read in them, and a gate's measured text isn't read for it.
+func TestCanaryWaitLeavesOutWhatARunAlwaysAsks(t *testing.T) {
+	w := newWaitTool()
+	measured := 0
+	w.extra = []engine.Step{
+		&engine.Manual{StepName: "call", Instruction: "Call them."},
+		&engine.Gate{StepName: "sure", Summary: "sure?", Measured: engine.TextFrom(
+			func(context.Context, *engine.Env) (string, error) { measured++; return "lag 3 s", nil })},
+	}
+	var atWait int
+	fakePauses(t, func(int) { atWait = measured })
+	as(t, "alice")
+	// One byte a read, so that one run's reader leaves the next run its answers.
+	in := iotest.OneByteReader(strings.NewReader(strings.Repeat("yes\n", 6)))
+	out, errOut, err := execute(t.Context(), t.TempDir(), w.systems(), in,
+		append([]string{"--config", writeConfig(t, threeTargets), "s", "r", "ship", "--targets", "*"}, canaryFlags...)...)
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	// The two other targets' gates read it once each, after the look.
+	if !w.applied("c") || measured != 3*atWait {
+		t.Errorf("c applied %v; measured %d times, %d before the wait", w.applied("c"), measured, atWait)
 	}
 }
 
