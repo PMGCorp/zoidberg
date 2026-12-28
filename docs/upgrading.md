@@ -17,13 +17,17 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.30.0
 
 **Needs:** `canary-wait` is a flag of every action now, so an action with a parameter of that name is refused when the tool starts: rename the parameter.
 
 **New:** a fleet can [wait after its canary](guides/fleets-and-inventories.md#waiting-after-the-canary): `--canary-wait 10m` waits, reads the canary's checks again and starts the other targets only if they still say done. `--output json` gains a `fleet-wait` event. Nothing changes without the flag.
 
 **Changed:** a run that loses a lock on something its action [locks](concepts.md#locking-what-an-action-changes), or on an action it uses, exits 4 (`locked`), not 130 (`interrupted`) or 1, when no signal stopped it, also when the lock is lost while the run is still taking its others. In a fleet it no longer stops the other targets by itself: it counts as that target's failure.
+
+**Changed:** a revert, its dry run and `--undo-on-failure` name a step that failed and may have changed something, also when no other step did anything: see [Rollback](guides/rollback.md). A failed step's line in the audit log gains `not_applied`, for a step that failed before its change began. A script that compares these outputs whole will see the new words.
+
+**Changed:** a stable part marked `Deprecated:` in one release may be removed in the next minor release. v0.29.0 promised at least four weeks between the two. No stable part is removed in this release. See [Stability](stability.md#how-a-break-is-announced).
 
 ## v0.29.0
 
