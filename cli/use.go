@@ -230,6 +230,19 @@ type usedLockedError struct {
 func (e *usedLockedError) Error() string { return e.msg }
 func (e *usedLockedError) Unwrap() error { return e.err }
 
+// lostErr is err, as engine.ErrLockLost when the run was stopped because it
+// lost a lock: what the store or the engine then says ("context canceled")
+// hides it.
+func lostErr(ctx context.Context, err error) error {
+	switch {
+	case err == nil || errors.Is(err, engine.ErrLockLost) || !errors.Is(context.Cause(ctx), engine.ErrLockLost):
+		return err
+	case errors.Is(err, context.Canceled):
+		return engine.ErrLockLost
+	}
+	return fmt.Errorf("%w (%w)", engine.ErrLockLost, err)
+}
+
 // watchLost stops the run, with cancel, when the lease is lost.
 func watchLost(ctx context.Context, cancel context.CancelCauseFunc, lease store.Lease) {
 	if lost := lease.Lost(); lost != nil {

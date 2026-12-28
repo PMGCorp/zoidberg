@@ -949,6 +949,13 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		r.Plan = &engine.PlanRef{ID: a.id(), PlannedBy: a.PlannedBy, PlannedAt: a.PlannedAt, ApprovedBy: a.Approved.By, ApprovedAt: a.Approved.At}
 	}
 	ctx, stop := cancelOnSignal(cmd.Context())
+	signals := ctx // ctx gets narrower when the run takes more locks
+	codeOf := func(ctx context.Context, err error) int {
+		if signals.Err() != nil {
+			return runCode(signals, err) // a signal wins, also after a lost lock
+		}
+		return runCode(ctx, err)
+	}
 	defer stop()
 	if !dryRun {
 		// The things the run touches first, so that a run refused for one is told
@@ -965,10 +972,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			skip := func(u thingUse) bool { return u.Key == me.Key && (resume || reverting != nil) }
 			l, lerr := lockThings(lockedCtx, st, g, things, me, skip, func(x store.Lease) { watchLost(lockedCtx, cancelLost, x) }, env.Prompt)
 			if lerr != nil {
+				lerr = lostErr(lockedCtx, lerr)
 				if errors.Is(lerr, store.ErrNotAnswering) {
 					lerr = &storeError{lerr} // a fleet stops here
 				}
-				return withCode(runCode(ctx, lerr), lerr)
+				return withCode(codeOf(lockedCtx, lerr), lerr)
 			}
 			locks, ctx = l, lockedCtx
 			defer func() {
@@ -986,7 +994,8 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		held, usesCtx, cancelUses, err := lockUses(ctx, st, tgt, act, strings.Join(path, " "), steps)
 		defer cancelUses(nil)
 		if err != nil {
-			return withCode(runCode(ctx, err), err)
+			err = lostErr(usesCtx, err)
+			return withCode(codeOf(usesCtx, err), err)
 		}
 		defer held.Close()
 		ctx = usesCtx
@@ -1008,12 +1017,16 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		noteNotUndoable(env.Prompt, strings.Join(path, " "), r.Steps)
 	}
 	err = r.Run(ctx, env)
+	if errors.Is(err, context.Canceled) {
+		err = lostErr(ctx, err) // lost while the engine took the run's own lock
+	}
 	if se, ok := errors.AsType[*engine.StepError](err); ok && resume && se.Phase != "ask" && !dryRun && reverting == nil && !o.undoOnFailure && ctx.Err() == nil {
 		// A resume that failed again, at a step that isn't a gate or a manual step: the person is trying to go
 		// on, and may have fixed the step by hand. The first failure stays as it is; runs show has the hint.
 		fmt.Fprintf(env.Prompt, "note: %s\n", markDoneHint(se.Step))
 	}
-	if o.stopped != nil && ctx.Err() != nil {
+	// Not for a lost lock: it is this run's, and a fleet's other targets go on.
+	if o.stopped != nil && ctx.Err() != nil && !errors.Is(context.Cause(ctx), engine.ErrLockLost) {
 		o.stopped(context.Cause(ctx))
 	}
 	if err != nil && o.undoOnFailure && forwardID != "" && ctx.Err() == nil && !errors.Is(err, engine.ErrLockLost) {
@@ -1089,7 +1102,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s would change something\n", plural(env.WouldChange, "step"))
 		return withCode(ExitWouldChange, errWouldChange)
 	}
-	code := runCode(ctx, err)
+	code := codeOf(ctx, err)
 	switch {
 	case errors.Is(err, engine.ErrNoPreviousRun):
 		err = fmt.Errorf("no previous run to resume for %s; run without --resume", name)

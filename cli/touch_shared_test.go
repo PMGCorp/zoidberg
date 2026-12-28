@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -26,6 +27,9 @@ type sharedStore struct {
 	unlocked []string
 	failSave func(key string, data []byte) error // data is nil for a removal
 	lost     map[string]chan struct{}
+	// taking, when set, is asked before a lock is taken; an error from it is
+	// the answer.
+	taking func(ctx context.Context, key string) error
 }
 
 func withSharedStore(t *testing.T) *sharedStore {
@@ -51,6 +55,11 @@ type sharedDir struct {
 }
 
 func (d sharedDir) Lock(ctx context.Context) (store.Lease, error) {
+	if f := d.s.taking; f != nil {
+		if err := f(ctx, d.key); err != nil {
+			return nil, err
+		}
+	}
 	l, err := d.Dir.Lock(ctx)
 	if err != nil {
 		return nil, err
@@ -409,5 +418,141 @@ func TestTheUnlockCommandCanBePasted(t *testing.T) {
 	want := "or: tool --state-dir " + state + " --config " + config + " --target prod postgres cluster failover '--name=my orders' --region= --unlock --reason 'why'"
 	if err == nil || !strings.HasSuffix(err.Error(), want) {
 		t.Errorf("message: %v\nwant it to end %q", err, want)
+	}
+}
+
+// loseOn takes the lease of a thing away while target a is applied, and calls
+// then once the run has been stopped for it.
+type loseOn struct {
+	fakeStep
+	lost    chan struct{}
+	then    func()
+	applied []string
+}
+
+func (s *loseOn) Check(_ context.Context, env *engine.Env) (bool, error) {
+	return slices.Contains(s.applied, env.Target()), nil
+}
+
+func (s *loseOn) Apply(ctx context.Context, env *engine.Env) error {
+	s.applied = append(s.applied, env.Target())
+	if env.Target() != "a" {
+		return nil
+	}
+	close(s.lost)
+	select {
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+		return errors.New("the run was not stopped")
+	}
+	if s.then != nil {
+		s.then()
+	}
+	return ctx.Err()
+}
+
+// A lock lost on a thing ends the run as locked, not as interrupted, unless a
+// signal stopped it too. In a fleet it is one target's result: the others run,
+// and a canary that lost its lock stops the fleet as any canary that failed.
+func TestALostThingIsNotAnInterruption(t *testing.T) {
+	const cfg = `{"targets": {"a": {}, "b": {}, "c": {}}}`
+	for _, tt := range []struct {
+		name    string
+		args    []string
+		signal  bool
+		code    int
+		applied []string
+		out     string
+	}{
+		{"one run", []string{"--target", "a"}, false, ExitLocked, []string{"a"}, `"result":"locked","exit_code":4`},
+		{"then SIGTERM", []string{"--target", "a"}, true, ExitTerminated, []string{"a"}, `"result":"terminated","exit_code":143`},
+		{"fleet", []string{"--targets", "*"}, false, ExitLocked, []string{"a", "b", "c"}, `"result":"locked","exit_code":4`},
+		{"canary", []string{"--targets", "*", "--canary", "1"}, false, ExitLocked, []string{"a"}, `"result":"locked","exit_code":4`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := withSharedStore(t)
+			lost := make(chan struct{})
+			s.lost[thingsDir+"/target-a/database"] = lost
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			step := &loseOn{name: "lose", lost: lost}
+			if tt.signal {
+				step.then = func() { cancel(signalError{syscall.SIGTERM}) }
+			}
+			args := append([]string{"--config", writeConfig(t, cfg), "postgres", "cluster", "failover", "--output", "json"}, tt.args...)
+			out, errOut, err := execute(ctx, t.TempDir(), touchTool(act("failover", step, database)), strings.NewReader(""), args...)
+			if ExitCode(err) != tt.code {
+				t.Errorf("exit %d, want %d: %v\n%s\n%s", ExitCode(err), tt.code, err, out, errOut)
+			}
+			if !slices.Equal(step.applied, tt.applied) {
+				t.Errorf("applied %v, want %v", step.applied, tt.applied)
+			}
+			if !strings.Contains(out, tt.out) || tt.code == ExitLocked && strings.Contains(out, `"result":"interrupted"`) {
+				t.Errorf("no %s, or an interruption, in:\n%s", tt.out, out)
+			}
+		})
+	}
+}
+
+// A lock lost while the run still takes others, which the store answers with
+// the context's error, ends the run as locked too, and a signal still wins.
+func TestALockLostWhileTheRunTakesOthers(t *testing.T) {
+	queue := Touch{What: "queue"}
+	two := func() []System { return touchTool(act("failover", &fakeStep{name: "failover"}, database, queue)) }
+	one := func() []System { return touchTool(act("failover", &fakeStep{name: "failover"}, database)) }
+	// db cluster failover, which uses db replica rebuild, touching the database.
+	used := func() []System {
+		sys := (&composeTool{pre: &fakeStep{name: "pre"}, post: &fakeStep{name: "post"}, a: &fakeStep{name: "a"}, ua: &fakeStep{name: "ua"}, b: &fakeStep{name: "b"}}).systems()
+		sys[0].Resources[1].Actions[0].Touches = []Touch{database}
+		return sys
+	}
+	composite := []string{"db", "cluster", "failover", "--standby", "db2"}
+	plain := []string{"postgres", "cluster", "failover"}
+	for _, tt := range []struct {
+		name    string
+		systems func() []System
+		args    []string
+		at      int // the lock being taken when the first one is lost
+	}{
+		{"a second thing", two, plain, 2},
+		{"a used action's lock", used, composite, 2},
+		{"the run's own lock", one, plain, 2},
+		{"the run's own lock, after a used one", used, composite, 3},
+	} {
+		for _, signal := range []bool{false, true} {
+			name, code := tt.name, ExitLocked
+			if signal {
+				name, code = name+", then SIGTERM", ExitTerminated
+			}
+			t.Run(name, func(t *testing.T) {
+				s := withSharedStore(t)
+				ctx, cancel := context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				lost, taken := make(chan struct{}), 0
+				s.taking = func(run context.Context, key string) error {
+					taken++
+					switch taken {
+					case 1:
+						s.lost[key] = lost
+					case tt.at:
+						close(lost)
+						select {
+						case <-run.Done():
+						case <-time.After(10 * time.Second):
+							return errors.New("the run was not stopped")
+						}
+						if signal {
+							cancel(signalError{syscall.SIGTERM})
+						}
+						return run.Err()
+					}
+					return nil
+				}
+				out, errOut, err := execute(ctx, t.TempDir(), tt.systems(), strings.NewReader(""), append(slices.Clone(tt.args), "--output", "json")...)
+				if taken < tt.at || ExitCode(err) != code || !errors.Is(err, engine.ErrLockLost) {
+					t.Errorf("took %d locks; exit %d, want %d: %v\n%s\n%s", taken, ExitCode(err), code, err, out, errOut)
+				}
+			})
+		}
 	}
 }

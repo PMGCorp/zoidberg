@@ -148,7 +148,7 @@ line is written whole, so the lines of targets that run at once don't mix. At th
 summary says how each target ended:
 
 - `ok`, or what the single run's exit code means: `failed`, `locked` (another run of the action
-  holds that target's lock), `needs-person`, `outside-window`, `plan-refused`, `not-allowed`,
+  holds that target's lock, or the run lost a lock it held), `needs-person`, `outside-window`, `plan-refused`, `not-allowed`,
   `usage` (a missing value for that target, `require_reason` without `--reason`, or a state store that
   didn't answer), counted on its own in the summary, or `interrupted`, `hangup` or `terminated`
   (the signal that stopped it);
