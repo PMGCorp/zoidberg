@@ -339,3 +339,34 @@ func TestRevertOfACutRunOfAnActionWithAVersion(t *testing.T) {
 		t.Errorf("err %v, no note of step two in:\n%s", err, out)
 	}
 }
+
+// The history is read again under the lock with the action's version and the
+// target, as the first time: a killed run that needs either to be told from the
+// tool's steps now is still reverted.
+func TestAKilledRunIsRevertedWithItsVersionAndTarget(t *testing.T) {
+	t.Run("an action with a version", func(t *testing.T) {
+		dir := t.TempDir()
+		tool := stateTool(&fakeStep{name: "two"}, "2")
+		out, err := run(t, dir, tool, "s", "r", "ship", "--host=a", "--output", "json")
+		if err != nil {
+			t.Fatal(err, out)
+		}
+		id := runIDOf(t, out)
+		cutLog(t, dir, `"step":"one","result":"applied"`)
+		// The steps have no undo, so the revert goes ahead and says so.
+		out, err = run(t, dir, tool, "s", "r", "ship", "--host=a", "--revert", id)
+		wantCode(t, err, ExitFailed, "can't be undone")
+		if !strings.Contains(out, killedNote("two")) {
+			t.Errorf("no note of step two in:\n%s", out)
+		}
+	})
+	t.Run("a target that asks first", func(t *testing.T) {
+		c := newRevCtx(t)
+		c.cfg = writeConfig(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}, "confirm": true}}}`)
+		id := c.ship("--yes")
+		cutLog(t, c.state, `"step":"a","result":"applied"`)
+		if out, errOut, err := c.undo(id, "--yes"); err != nil || c.undone() != 1 {
+			t.Errorf("undone %d: %v\n%s\n%s", c.undone(), err, out, errOut)
+		}
+	})
+}
