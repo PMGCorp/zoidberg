@@ -155,6 +155,8 @@ type revertDir struct {
 	rv    *revert
 	steps []engine.Step // the action's
 	o     engine.Options
+	// locked, when set, is called once the check has passed.
+	locked func(context.Context)
 	// refused is why Lock gave no lock after taking it.
 	refused error
 }
@@ -175,6 +177,9 @@ func (d *revertDir) Lock(ctx context.Context) (store.Lease, error) {
 	if err != nil {
 		d.refused = err
 		return nil, errors.Join(err, lease.Close())
+	}
+	if d.locked != nil {
+		d.locked(ctx)
 	}
 	return lease, nil
 }
