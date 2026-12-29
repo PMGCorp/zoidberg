@@ -575,7 +575,7 @@ func TestConfirmAHandedOffGateWithNoText(t *testing.T) {
 	run := w.awaiting("go")
 	w.as("alice")
 	_, errOut, err = w.exec("", "runs", "confirm", run, "go", "--yes")
-	want := "    (the gate has no text of its own, and no plan is made for a step that is handed on: ask them what comes after it)\n"
+	want := "    (the gate has no text of its own, and no plan is made for a step that is handed on: ask the person running it what comes after it)\n"
 	if err != nil || !strings.Contains(errOut, want) || strings.Contains(errOut, "shows the plan") {
 		t.Errorf("%v\n%s", err, errOut)
 	}

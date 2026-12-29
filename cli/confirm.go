@@ -256,7 +256,7 @@ func answerRun(cmd *cobra.Command, g *globals, runArg, step string, decline, yes
 			fmt.Fprintf(errOut, "    %s\n", printable.Text(line))
 		}
 	} else if gate && !measured {
-		fmt.Fprintln(errOut, "    (the gate has no text of its own, and no plan is made for a step that is handed on: ask them what comes after it)")
+		fmt.Fprintln(errOut, "    (the gate has no text of its own, and no plan is made for a step that is handed on: ask the person running it what comes after it)")
 	}
 	// Reading it here would ask this machine's systems, not the run's, and it
 	// isn't in the audit log.
