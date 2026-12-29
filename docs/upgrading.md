@@ -25,6 +25,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Changed:** a run that fails at a step whose check is its change ([`check-is-apply`](guides/linting.md#check-is-apply)) leaves the `did not finish` note on what its action [locks](concepts.md#locking-what-an-action-changes), and `--undo-on-failure` keeps it.
 
+**Changed:** a revert, its dry run and `--undo-on-failure` also name a manual step that was answered no, part of which may have been done, and no longer say `changed nothing` of such a run.
+
 ## v0.30.0
 
 **Needs:** `canary-wait` is a flag of every action now, so an action with a parameter of that name is refused when the tool starts: rename the parameter.

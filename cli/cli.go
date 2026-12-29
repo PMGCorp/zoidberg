@@ -786,9 +786,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		}
 		reverting.noteMarked(env.Prompt)
 		if len(reverting.steps) == 0 {
-			if len(reverting.failed) > 0 {
+			if reverting.half() {
 				fmt.Fprintf(env.Out, "run %s has no finished step to undo\n", reverting.id)
-				reverting.noteFailed(env.Prompt)
+				reverting.noteHalf(env.Prompt)
 			} else {
 				fmt.Fprintf(env.Out, "run %s changed nothing, so there is nothing to undo\n", reverting.id)
 			}
@@ -802,7 +802,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			fmt.Fprintf(env.Prompt, "note: run %s didn't finish, and this revert replaces its state, so it can't be resumed afterwards\n", short(reverting.id))
 		}
 		steps = reverting.steps
-		reverting.noteFailed(env.Prompt)
+		reverting.noteHalf(env.Prompt)
 	}
 	var targetName string
 	if tgt != nil {
