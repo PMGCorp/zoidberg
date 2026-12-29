@@ -281,10 +281,10 @@ type thingLocks struct {
 }
 
 // halfDone says whether the step a run failed at may have done part of its
-// work: its Apply or the check after it failed, or it was tried again. An undo
-// doesn't undo that step.
-func halfDone(events []engine.Event, err error) bool {
-	if se, ok := errors.AsType[*engine.StepError](err); ok && (se.Phase == "apply" || se.Phase == "verify") {
+// work: its Apply or the check after it failed, its check is its apply, or it
+// was tried again. An undo doesn't undo that step.
+func halfDone(steps []engine.Step, events []engine.Event, err error) bool {
+	if se, ok := errors.AsType[*engine.StepError](err); ok && (se.Phase == "apply" || se.Phase == "verify" || checkIsApply(steps, se.Step)) {
 		return true
 	}
 	return slices.ContainsFunc(events, func(e engine.Event) bool { return e.Event == "step" && e.Result == engine.Retrying && !e.DryRun })
@@ -298,8 +298,15 @@ func runChanged(steps []engine.Step, events []engine.Event, err error) bool {
 	byPerson := func(name string) bool {
 		return slices.ContainsFunc(steps, func(s engine.Step) bool { return s.Name() == name && kindOf(s) == byHand })
 	}
-	return halfDone(events, err) || slices.ContainsFunc(events, func(e engine.Event) bool {
+	return halfDone(steps, events, err) || slices.ContainsFunc(events, func(e engine.Event) bool {
 		return e.Event == "step" && !e.DryRun && (e.Result == engine.Applied || e.Result == engine.Confirmed && byPerson(e.Step))
+	})
+}
+
+// checkIsApply says the check of the step with this name is its change.
+func checkIsApply(steps []engine.Step, name string) bool {
+	return slices.ContainsFunc(steps, func(s engine.Step) bool {
+		return s.Name() == name && slices.ContainsFunc(engine.LintOf(s), func(f engine.Finding) bool { return f.Rule == engine.RuleCheckIsApply })
 	})
 }
 

@@ -311,6 +311,7 @@ func TestAnUndoneRunIsNotedOnlyWhenSomethingIsLeft(t *testing.T) {
 		noted bool
 	}{
 		{"a check failed", [][]string{undo}, &fakeStep{name: "undo-first"}, &failingCheck{}, false},
+		{"a check that is the apply failed, the rest undone", [][]string{undo}, &fakeStep{name: "undo-first"}, &checkApplies{}, true},
 		{"a refused gate undoes nothing", [][]string{undo}, &fakeStep{name: "undo-first"}, &engine.Gate{StepName: "go", Summary: "Go on?"}, true},
 		{"an apply failed", [][]string{undo}, &fakeStep{name: "undo-first"}, &fakeStep{name: "broken", applyErr: no}, true},
 		{"a verify failed", [][]string{undo}, &fakeStep{name: "undo-first"}, &fakeStep{name: "broken", noEffect: true}, true},
@@ -602,4 +603,25 @@ func TestALockLostWhileTheRunTakesOthers(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A check that is the apply and fails may have made part of its change, also
+// when no other step of the run changed anything.
+func TestACheckThatIsTheApplyLeavesANote(t *testing.T) {
+	state := t.TempDir()
+	systems := touchTool(act("failover", &checkApplies{}, database), act("upgrade", &fakeStep{name: "upgrade"}, database))
+	if out, err := run(t, state, systems, "postgres", "cluster", "failover"); err == nil {
+		t.Fatalf("it did not fail\n%s", out)
+	}
+	out, err := run(t, state, systems, "postgres", "cluster", "upgrade")
+	if err != nil || !strings.Contains(out, "touched database and did not finish") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// checkApplies fails at a check that is its change, so it may have made part of it.
+type checkApplies struct{ failingCheck }
+
+func (*checkApplies) Lint() []engine.Finding {
+	return []engine.Finding{{Rule: engine.RuleCheckIsApply}}
 }
