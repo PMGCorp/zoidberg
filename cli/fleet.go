@@ -478,7 +478,8 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 		w.say(&lockedWriter{mu: &mu, w: stdout}, stderr, id, canaries, waiting, until)
 		if !o.dryRun {
 			w.sleep(ctx, until)
-			anyRead := false
+			// The canaries whose checks answered done, and those with none to read.
+			var done, unchecked []string
 			for _, i := range canary {
 				notDone, unread, read := w.look(ctx, targets[i])
 				if halted() {
@@ -491,8 +492,11 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 				case unread != "":
 					results[i].Note = "couldn't be checked after the wait: " + unread
 					stopWith(fmt.Sprintf("canary %s couldn't be checked after the wait: %s", names[i], unread))
+				case read:
+					done = append(done, names[i])
+					continue
 				default:
-					anyRead = anyRead || read
+					unchecked = append(unchecked, names[i])
 					continue
 				}
 				lookStopped = true
@@ -502,15 +506,17 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 			case ctx.Err() != nil:
 				stopWith("stopped during the canary wait")
 			case !lookStopped:
-				is, has := "is", "has"
-				if len(canaries) > 1 {
-					is, has = "are", "have"
+				var found []string
+				say := func(of []string, one, more string) {
+					if len(of) == 1 {
+						found = append(found, canaryNames(of)+" "+one)
+					} else if len(of) > 1 {
+						found = append(found, canaryNames(of)+" "+more)
+					}
 				}
-				found := is + " still done"
-				if !anyRead {
-					found = has + " no check to read again"
-				}
-				fmt.Fprintf(stderr, "%s %s: starting the other %s\n", canaryNames(canaries), found, plural(waiting, "target"))
+				say(done, "is still done", "are still done")
+				say(unchecked, "has no check to read again", "have no check to read again")
+				fmt.Fprintf(stderr, "%s: starting the other %s\n", strings.Join(found, ", "), plural(waiting, "target"))
 			}
 		}
 	}

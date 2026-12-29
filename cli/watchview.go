@@ -786,8 +786,22 @@ func wrap(s string, n int) (lines, seps []string) {
 	return append(lines, s), append(seps, sep)
 }
 
-// shortSpan is a whole number of seconds or minutes, as 10s or 2m.
+// shortSpan is a length of time in whole seconds, as 10s, 2m, 1h30m or 3d.
 func shortSpan(d time.Duration) string {
+	const day = 24 * time.Hour
+	switch {
+	case d >= day && d%day == 0:
+		return fmt.Sprintf("%dd", d/day)
+	case d >= time.Hour:
+		s := d.Round(time.Second).String() // as 1h0m0s
+		if rest, ok := strings.CutSuffix(s, "m0s"); ok {
+			s = rest + "m"
+		}
+		if rest, ok := strings.CutSuffix(s, "h0m"); ok {
+			s = rest + "h"
+		}
+		return s
+	}
 	if d >= time.Minute && d%time.Minute == 0 {
 		return fmt.Sprintf("%dm", d/time.Minute)
 	}
