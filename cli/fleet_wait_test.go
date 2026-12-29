@@ -706,6 +706,41 @@ func TestCanaryWaitWithNothingToRead(t *testing.T) {
 	}
 }
 
+// With two canaries, only the one that had a check to read is said to be still done.
+func TestCanaryWaitWithOneCanaryReadAndOneNot(t *testing.T) {
+	w := newWaitTool()
+	looking := false
+	w.says = func(_ context.Context, env *engine.Env) (bool, error) {
+		if looking && env.Target() == "b" {
+			return false, engine.ErrNoOutput
+		}
+		return true, nil
+	}
+	fakePauses(t, func(int) { looking = true })
+	out, errOut, _ := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), "--canary", "2", "--canary-wait", "10m")
+	if want := "canary a is still done, canary b has no check to read again: starting the other 1 target\n"; !strings.Contains(errOut, want) {
+		t.Errorf("no %q in:\n%s\n%s", want, errOut, out)
+	}
+}
+
+// A long wait is said in the units it is written in, not in minutes.
+func TestCanaryWaitSaysALongWait(t *testing.T) {
+	w := newWaitTool()
+	fakePauses(t, nil)
+	_, errOut, err := w.run(t, t.Context(), writeConfig(t, threeTargets), t.TempDir(), "--canary", "1", "--canary-wait", "1d")
+	if want := "canary a succeeded: waiting 1d, until "; err != nil || !strings.Contains(errOut, want) {
+		t.Errorf("%v: no %q in:\n%s", err, want, errOut)
+	}
+	for d, want := range map[time.Duration]string{
+		10 * time.Second: "10s", 90 * time.Second: "90s", 10 * time.Minute: "10m", time.Hour: "1h", 90 * time.Minute: "1h30m",
+		24 * time.Hour: "1d", 36 * time.Hour: "36h", 14 * 24 * time.Hour: "14d", 24*time.Hour - 57*time.Second: "23h59m3s", time.Hour + 5*time.Second: "1h0m5s",
+	} {
+		if got := shortSpan(d); got != want {
+			t.Errorf("%v is said as %q, want %q", d, got, want)
+		}
+	}
+}
+
 // The look uses the values the fleet was given, not the parameters' defaults.
 func TestCanaryWaitLooksWithTheFleetsValues(t *testing.T) {
 	w := newWaitTool()
