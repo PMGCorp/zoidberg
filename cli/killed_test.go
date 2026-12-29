@@ -323,3 +323,19 @@ func TestRevertOfARunV0_30_0LeftKilled(t *testing.T) {
 		t.Errorf("a undone %d times: %v\n%s\n%s", ua.applies, err, out, errOut)
 	}
 }
+
+// The action's version is part of what tells the run's steps from the tool's now.
+func TestRevertOfACutRunOfAnActionWithAVersion(t *testing.T) {
+	dir := t.TempDir()
+	tool := stateTool(&fakeStep{name: "two"}, "2")
+	out, err := run(t, dir, tool, "s", "r", "ship", "--host=a", "--output", "json")
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	id := runIDOf(t, out)
+	cutLog(t, dir, `"step":"one","result":"applied"`)
+	out, err = run(t, dir, tool, "s", "r", "ship", "--host=a", "--revert", id, "--dry-run")
+	if err != nil || !strings.Contains(out, killedNote("two")) {
+		t.Errorf("err %v, no note of step two in:\n%s", err, out)
+	}
+}
