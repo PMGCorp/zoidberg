@@ -378,6 +378,9 @@ func (v *view) split(lines []string) (rows []string, cont []bool) {
 			n := fitting(l, max(1, v.w))
 			if n == 0 && l != "" {
 				_, n = utf8.DecodeRuneInString(l) // wider than the terminal
+				if strings.HasPrefix(l[n:], string(emojiStyle)) {
+					n += utf8.RuneLen(emojiStyle)
+				}
 			}
 			rows, cont = append(rows, l[:n]), append(cont, !first)
 			l = l[n:]
@@ -722,11 +725,6 @@ func commonPrefix(runs []watched) string {
 
 // runeWidth is the columns a terminal gives r.
 func runeWidth(r rune) int {
-	// U+FE0F shows the character before it as an emoji, two columns wide. Behind a
-	// character that is wide by itself this counts one too many, which is harmless.
-	if r == '\ufe0f' {
-		return 1
-	}
 	if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
 		return 0
 	}
@@ -737,21 +735,40 @@ func runeWidth(r rune) int {
 	return 1
 }
 
+// emojiStyle, U+FE0F, shows the character before it as an emoji, two columns
+// wide.
+const emojiStyle = '\ufe0f'
+
+// widthAfter is the columns r adds behind a character that takes before:
+// emojiStyle adds what that one lacks of two.
+func widthAfter(r rune, before int) int {
+	if r == emojiStyle && before == 1 {
+		return 1
+	}
+	return runeWidth(r)
+}
+
 func textWidth(s string) int {
-	n := 0
+	n, before := 0, 0
 	for _, r := range s {
-		n += runeWidth(r)
+		n += widthAfter(r, before)
+		before = runeWidth(r)
 	}
 	return n
 }
 
-// fitting is how many bytes of s fit in n columns.
+// fitting is how many bytes of s fit in n columns, never ending between a
+// character and its emojiStyle.
 func fitting(s string, n int) int {
-	used := 0
+	used, before, last := 0, 0, 0
 	for i, r := range s {
-		if used += runeWidth(r); used > n {
+		if used += widthAfter(r, before); used > n {
+			if r == emojiStyle {
+				return last
+			}
 			return i
 		}
+		before, last = runeWidth(r), i
 	}
 	return len(s)
 }

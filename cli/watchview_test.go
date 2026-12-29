@@ -461,9 +461,31 @@ func TestWatchFindAcrossRows(t *testing.T) {
 
 // A character written as an emoji, with U+FE0F, takes two columns.
 func TestWatchEmojiWidth(t *testing.T) {
-	for _, s := range []string{"\u26a0\ufe0f", "\u2764\ufe0f", "1\ufe0f\u20e3"} {
+	// The last two are wide without it.
+	for _, s := range []string{"\u26a0\ufe0f", "\u2764\ufe0f", "1\ufe0f\u20e3", "\u26a1\ufe0f", "\u2b50\ufe0f"} {
 		if got := textWidth(s); got != 2 {
 			t.Errorf("%q: %d columns", s, got)
+		}
+	}
+}
+
+// A row is never cut or broken between a character and its U+FE0F.
+func TestWatchKeepsAnEmojiWhole(t *testing.T) {
+	const sign = "\u26a0\ufe0f"
+	if got := fit("a"+sign+"bcdef", 5); got != "a..." {
+		t.Errorf("cut: %q", got)
+	}
+	for _, tc := range []struct {
+		w    int
+		line string
+		want []string
+	}{
+		{2, "a" + sign + "b", []string{"a", sign, "b"}},
+		{3, "a" + sign + "b", []string{"a" + sign, "b"}},
+		{1, sign + "b", []string{sign, "b"}}, // wider than the terminal
+	} {
+		if rows, _ := (&view{w: tc.w}).split([]string{tc.line}); !slices.Equal(rows, tc.want) {
+			t.Errorf("%q in %d columns: %q, want %q", tc.line, tc.w, rows, tc.want)
 		}
 	}
 }
