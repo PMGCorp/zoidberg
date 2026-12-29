@@ -182,8 +182,9 @@ type RunChanges struct {
 	// found the step done.
 	Later []LaterRun
 	// Declined are the Manual steps a person answered no to, and that no line
-	// since says were done.
-	Declined []string
+	// since says were done. Skipped are the steps a line says were found
+	// already done.
+	Declined, Skipped []string
 
 	// What note has seen: an invocation with no end line yet, and one that was
 	// killed.
@@ -263,6 +264,10 @@ func (c *RunChanges) follow(rec auditRecord) {
 		return
 	}
 	switch rec.Result {
+	case Skipped:
+		if !slices.Contains(c.Skipped, rec.Step) {
+			c.Skipped = append(c.Skipped, rec.Step)
+		}
 	case Applied, Confirmed, MarkedDone:
 		c.Declined = slices.DeleteFunc(c.Declined, func(s string) bool { return s == rec.Step })
 	case Refused:
