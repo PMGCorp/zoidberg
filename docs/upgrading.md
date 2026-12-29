@@ -21,6 +21,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Changed:** a target's webhook that answers with a 301, 302 or 303 redirect no longer counts as sent: the run warns, and the redirect is not followed. It was followed as a GET without the message. Give the target the URL the receiver redirects to. A 307 or 308 to the same host is followed, as before.
 
+**Changed:** a lock lost just as `--undo-on-failure` starts to undo now ends the run with exit 4 (`locked`) and says so. It exited 1 with `context canceled`.
+
 ## v0.30.0
 
 **Needs:** `canary-wait` is a flag of every action now, so an action with a parameter of that name is refused when the tool starts: rename the parameter.

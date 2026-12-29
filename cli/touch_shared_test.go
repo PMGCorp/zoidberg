@@ -494,6 +494,53 @@ func TestALostThingIsNotAnInterruption(t *testing.T) {
 	}
 }
 
+// A lock lost just as --undo-on-failure takes the run's own lock again ends
+// the run as locked, saying why, and a signal still wins.
+func TestALockLostWhileTheUndoTakesTheRunsLock(t *testing.T) {
+	for _, signal := range []bool{false, true} {
+		code := ExitLocked
+		if signal {
+			code = ExitTerminated
+		}
+		t.Run(map[bool]string{false: "lost", true: "lost, then SIGTERM"}[signal], func(t *testing.T) {
+			s := withSharedStore(t)
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			lost, taken := make(chan struct{}), 0
+			// The thing's lock, the run's own, and the run's own again for the undo.
+			s.taking = func(run context.Context, key string) error {
+				taken++
+				switch taken {
+				case 1:
+					s.lost[key] = lost
+				case 3:
+					close(lost)
+					select {
+					case <-run.Done():
+					case <-time.After(10 * time.Second):
+						return errors.New("the run was not stopped")
+					}
+					if signal {
+						cancel(signalError{syscall.SIGTERM})
+					}
+					return run.Err()
+				}
+				return nil
+			}
+			undo := &fakeStep{name: "undo-first"}
+			failover := Action{Name: "failover", Touches: []Touch{database},
+				Steps: []engine.Step{engine.Undo(&fakeStep{name: "first"}, undo), &fakeStep{name: "broken", applyErr: errors.New("broken")}}}
+			out, errOut, err := execute(ctx, t.TempDir(), touchTool(failover), strings.NewReader(""), "postgres", "cluster", "failover", "--undo-on-failure")
+			if taken != 3 || undo.applies != 0 {
+				t.Fatalf("took %d locks, undone %d times: %v", taken, undo.applies, err)
+			}
+			if ExitCode(err) != code || !errors.Is(err, engine.ErrLockLost) || strings.Contains(err.Error(), "context canceled") {
+				t.Errorf("exit %d, want %d: %v\n%s\n%s", ExitCode(err), code, err, out, errOut)
+			}
+		})
+	}
+}
+
 // A lock lost while the run still takes others, which the store answers with
 // the context's error, ends the run as locked too, and a signal still wins.
 func TestALockLostWhileTheRunTakesOthers(t *testing.T) {
