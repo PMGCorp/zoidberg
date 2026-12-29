@@ -220,7 +220,7 @@ func nothingApplied(r *Result) string {
 }
 
 func didNothing(undo string) string {
-	return fmt.Sprintf("%q did nothing, because its check said \"undone\" right after the step was applied. Look at the fake first (a shell, ssh or http fake with no Func says done), then at the undo's check.", undo)
+	return fmt.Sprintf("%q did nothing, because its check already said \"undone\" when the revert reached it. Look at the fake first (a shell, ssh or http fake with no Func says done), then at the undo's check. It may also be that a later step's undo had already taken the work back.", undo)
 }
 
 // undoAndRunAgain reverts the first run, twice, and runs the action again to
@@ -302,7 +302,7 @@ func (x *Tool) undoAndRunAgain(values cli.Values, run string) bool {
 		problems = []string{fmt.Sprintf("a second --revert of the first run failed: %v", err)}
 	}
 	if after := x.state(); len(problems) == 0 && after != before {
-		problems = []string{fmt.Sprintf("a second undo changed the snapshot, so a check writes (rule 1): before %q, after %q", before, after)}
+		problems = []string{fmt.Sprintf("a second undo changed the snapshot, so a check writes (rule 1), or the fake changes by itself: before %q, after %q", before, after)}
 	}
 	if !x.holds(twice, problems...) {
 		return false
@@ -366,7 +366,7 @@ func (x *Tool) secondRun(values cli.Values) {
 		problems = []string{fmt.Sprintf("the second run failed: %v", r.Err)}
 	}
 	if after := x.state(); len(problems) == 0 && len(x.runsAgain) == 0 && after != before {
-		problems = []string{fmt.Sprintf("a second run changed the snapshot, so a check writes (rule 1): before %q, after %q", before, after)}
+		problems = []string{fmt.Sprintf("a second run changed the snapshot, so a check writes (rule 1), or the fake changes by itself: before %q, after %q", before, after)}
 	}
 	x.holds(r, problems...)
 }
