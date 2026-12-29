@@ -181,6 +181,9 @@ type RunChanges struct {
 	// run's. A revert of this run doesn't count, nor does a run that only
 	// found the step done.
 	Later []LaterRun
+	// Declined are the Manual steps a person answered no to, and that no line
+	// since says were done.
+	Declined []string
 
 	// What note has seen: an invocation with no end line yet, and one that was
 	// killed.
@@ -252,7 +255,25 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 	return res, nil
 }
 
+// follow keeps, line by line, what a revert needs to name the steps that may be
+// half done.
+func (c *RunChanges) follow(rec auditRecord) {
+	// Not another person's answer, nor a line about a credential.
+	if rec.Step == "" || rec.Via != "" || rec.Lease != "" {
+		return
+	}
+	switch rec.Result {
+	case Applied, Confirmed, MarkedDone:
+		c.Declined = slices.DeleteFunc(c.Declined, func(s string) bool { return s == rec.Step })
+	case Refused:
+		if rec.Kind == "manual" && !slices.Contains(c.Declined, rec.Step) {
+			c.Declined = append(c.Declined, rec.Step)
+		}
+	}
+}
+
 func (c *RunChanges) note(rec auditRecord) {
+	c.follow(rec)
 	switch {
 	case rec.Run == "start" && c.open:
 		// The invocation before this one was killed: what it did to a step

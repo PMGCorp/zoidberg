@@ -82,6 +82,8 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
 - **A step with no undo** is reported, as `not-undone`, and the revert goes on with the others. It ends with
   exit code 1 and says which steps it couldn't undo, since a revert that left changes behind is not a
   success.
+- **A step that may be half done is named**, not undone: the revert says to check it by hand. That is a
+  step that failed and may have changed something, and a manual step that was answered no.
 - **A revert is a run.** It takes the action's lock, keeps its state, writes the audit log, and shows in `runs`
   and `runs show`, which say which run it undoes and which runs undid a run (and the [change
   record](run-history.md#run-history) has an `Undoes` and an `Undone by` row). The target's window, `require_reason`,

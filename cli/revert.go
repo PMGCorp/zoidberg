@@ -22,6 +22,8 @@ type revert struct {
 	id     string
 	steps  []engine.Step
 	failed []string
+	// declined are the manual steps answered no, which it can't undo either.
+	declined []string
 	// marked are the steps an operator marked done by hand: the run didn't change them.
 	marked []string
 	// unfinished is set when the run didn't end well: it failed, or was killed.
@@ -76,7 +78,23 @@ func revertOf(ctx context.Context, audit store.Audit, run string, steps []engine
 		return nil, fmt.Errorf("run %s changed %s after run %s, so undoing run %s now would undo that change; revert run %s instead",
 			short(l.ID), strings.Join(l.Steps, ", "), short(id), short(id), short(l.ID))
 	}
-	return &revert{id: id, steps: engine.Revert(steps, changes.Changed), failed: changes.Failed, marked: changes.MarkedDone, unfinished: changes.Result != "ok"}, nil
+	rv := &revert{id: id, steps: engine.Revert(steps, changes.Changed), marked: changes.MarkedDone, unfinished: changes.Result != "ok"}
+	// One note a step. A step the run changed is undone, and one marked done
+	// has its own note.
+	told := slices.Concat(changes.Changed, changes.MarkedDone)
+	tell := func(to *[]string, step string) {
+		if !slices.Contains(told, step) {
+			told = append(told, step)
+			*to = append(*to, step)
+		}
+	}
+	for _, step := range changes.Declined {
+		tell(&rv.declined, step)
+	}
+	for _, step := range changes.Failed {
+		tell(&rv.failed, step)
+	}
+	return rv, nil
 }
 
 // noteMarked says which steps of the run a revert undoes were marked done by hand: it doesn't undo them.
@@ -86,10 +104,18 @@ func (rv *revert) noteMarked(w io.Writer) {
 	}
 }
 
-// noteFailed says which steps of the run a revert undoes may be half done: it doesn't undo them.
-func (rv *revert) noteFailed(w io.Writer) {
+// half says whether the run may have changed something that a revert doesn't undo.
+func (rv *revert) half() bool { return len(rv.failed)+len(rv.declined) > 0 }
+
+// noteHalf says which steps of the run a revert undoes may be half done: it doesn't undo them.
+func (rv *revert) noteHalf(w io.Writer) {
+	const check = "a revert doesn't undo it: check it by hand"
+	name := func(step string) string { return printable.Line(strconv.Quote(step)) }
 	if len(rv.failed) > 0 {
 		fmt.Fprintf(w, "note: %s failed in that run and may have changed something; a revert doesn't undo a step that failed: check it by hand\n", strings.Join(rv.failed, ", "))
+	}
+	for _, s := range rv.declined {
+		fmt.Fprintf(w, "note: step %s was answered no, and part of it may have been done; %s\n", name(s), check)
 	}
 }
 
@@ -116,15 +142,15 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", err))
 	}
 	if len(rv.steps) == 0 {
-		if len(rv.failed) > 0 {
+		if rv.half() {
 			fmt.Fprintf(env.Prompt, "run %s failed, with no finished step to undo\n", id)
-			rv.noteFailed(env.Prompt)
+			rv.noteHalf(env.Prompt)
 		}
 		return false, failure
 	}
 	fmt.Fprintf(env.Prompt, "run %s failed; undoing the steps it changed\n", id)
 	rv.noteMarked(env.Prompt)
-	rv.noteFailed(env.Prompt)
+	rv.noteHalf(env.Prompt)
 	o.Resume, o.AllowChanged, o.Reverts, o.MarkDone = false, false, id, ""
 	o.Plan, o.NoChange, o.Started = nil, nil, nil
 	before := env.NotUndone

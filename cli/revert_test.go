@@ -994,3 +994,18 @@ func TestUndoOnFailureWebhookWhenUndoFails(t *testing.T) {
 		t.Errorf("messages of a failed revert: %+v", m)
 	}
 }
+
+// A manual step answered no may have been done in part.
+func TestRevertNamesAManualStepAnsweredNo(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.askBeforeC, c.tool.a.done, c.tool.b.done = true, true, true
+	c.in = "no\n"
+	id := c.ship()
+	for _, extra := range [][]string{{"--dry-run"}, nil} {
+		out, errOut, err := c.undo(id, extra...)
+		if err != nil || !strings.Contains(out, "has no finished step to undo") ||
+			!strings.Contains(errOut, `note: step "tell" was answered no, and part of it may have been done; a revert doesn't undo it: check it by hand`) {
+			t.Errorf("revert %v: %v\n%s\n%s", extra, err, out, errOut)
+		}
+	}
+}
