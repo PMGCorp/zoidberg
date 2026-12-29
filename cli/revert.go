@@ -27,7 +27,7 @@ type revert struct {
 	// applying when the run stopped with no end line: it can't undo these either.
 	found, declined, cut []string
 	// lost is set when the run stopped with no end line and the tool's steps
-	// aren't the ones it had, so which was applying can't be told. last is the
+	// now aren't the ones it had, so which was applying can't be told. last is the
 	// step it finished last then.
 	lost bool
 	last string
@@ -190,7 +190,7 @@ func (rv *revert) noteHalf(w io.Writer) {
 		if rv.last != "" {
 			last = " (the last step it finished was " + name(rv.last) + ")"
 		}
-		fmt.Fprintf(w, "note: %s, and this tool's steps have changed since, so which step was in progress can't be told%s: check by hand what it may have changed\n", how, last)
+		fmt.Fprintf(w, "note: %s, and the steps this tool gives now aren't the ones the run had, so which step was in progress can't be told%s: check by hand what it may have changed\n", how, last)
 	}
 }
 

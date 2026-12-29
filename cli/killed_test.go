@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -8,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
 )
@@ -141,7 +144,7 @@ func TestRevertOfARunKilledAtAGate(t *testing.T) {
 // Other steps in the tool than the run had: which was in progress can't be
 // told, and the revert says where to look.
 func TestRevertOfACutRunWhoseStepsChanged(t *testing.T) {
-	const lost = "note: the run stopped with no end recorded, and this tool's steps have changed since, so which step was in progress can't be told"
+	const lost = "note: the run stopped with no end recorded, and the steps this tool gives now aren't the ones the run had, so which step was in progress can't be told"
 	for _, tc := range []struct{ name, mark, last string }{
 		{"a step had finished", `"step":"a","result":"applied"`, ` (the last step it finished was "a"): check by hand`},
 		{"none had", `"run":"start"`, "can't be told: check by hand"},
@@ -174,6 +177,134 @@ func TestRevertOfACutRunWhoseLockCantBeRead(t *testing.T) {
 	if err != nil || !strings.Contains(errOut, `note: the run has no recorded end, and step "b" may have changed something`) || strings.Contains(errOut, "stopped") {
 		t.Errorf("%v\n%s\n%s", err, out, errOut)
 	}
+}
+
+// A polling step calls no Apply, but when its check is its change the run may
+// have made it.
+func TestRevertOfARunKilledInAPollThatIsTheChange(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	step := engine.Limit(&pollIsChange{fakeStep{name: "b", done: true}}, engine.Limits{Poll: time.Second, Within: time.Minute})
+	tool := []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{{Name: "ship",
+		Steps: []engine.Step{step}}}}}}}
+	state := t.TempDir()
+	out, errOut, err := execute(t.Context(), state, tool, strings.NewReader(""), "s", "r", "ship", "--output", "json")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	id := runIDOf(t, out)
+	cutLog(t, state, `"run":"start"`)
+	out, errOut, err = execute(t.Context(), state, tool, strings.NewReader(""), "s", "r", "ship", "--revert", id, "--dry-run")
+	if err != nil || !strings.Contains(errOut, killedNote("b")) || strings.Contains(out+errOut, "changed nothing") {
+		t.Errorf("%v\n%s\n%s", err, out, errOut)
+	}
+}
+
+type pollIsChange struct{ fakeStep }
+
+func (*pollIsChange) Lint() []engine.Finding {
+	return []engine.Finding{{Rule: engine.RuleCheckIsApply}}
+}
+
+// The first step's check fails, the run is resumed, and it is killed in that
+// step's apply: the failure before the resume says nothing of the kill.
+func TestRevertOfAResumeKilledWhereTheRunFailed(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.a.checkErr = errors.New("boom")
+	id := c.ship()
+	c.tool.a.checkErr = nil
+	c.mustRun("--target", "prod", "s", "r", "ship", "--resume", "--reason", "CHG-1 again")
+	cutLog(t, c.state, "CHG-1 again")
+	out, errOut, err := c.undo(id, "--dry-run")
+	if err != nil || !strings.Contains(errOut, killedNote("a")) || strings.Contains(out+errOut, "changed nothing") {
+		t.Errorf("%v\n%s\n%s", err, out, errOut)
+	}
+}
+
+// Another run that holds the lock doesn't make a killed run one in progress.
+func TestRevertOfACutRunWhileAnotherRuns(t *testing.T) {
+	c := newRevCtx(t)
+	id := c.ship()
+	cutLog(t, c.state, `"step":"a","result":"applied"`)
+	c.tool.a.done, c.tool.b.done = true, false
+	asked := false
+	c.tool.b.onApply = func() {
+		asked = true
+		out, errOut, err := c.undo(id, "--dry-run")
+		if err != nil || !strings.Contains(errOut, killedNote("b")) || strings.Contains(out+errOut, "in progress,") {
+			t.Errorf("%v\n%s\n%s", err, out, errOut)
+		}
+	}
+	c.ship()
+	if !asked {
+		t.Error("the other run didn't get to b")
+	}
+}
+
+// A manual step answered no that a resume then finds done may have been done
+// by the run, and is named as that.
+func TestRevertAfterADeclinedStepIsFoundDone(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	told := false
+	tool := []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{{Name: "ship",
+		Steps: []engine.Step{&engine.Manual{StepName: "tell", Instruction: "tell them",
+			Done: func(context.Context, *engine.Env) (bool, error) { return told, nil }}}}}}}}}
+	state := t.TempDir()
+	out, errOut, err := execute(t.Context(), state, tool, strings.NewReader("no\n"), "s", "r", "ship", "--output", "json")
+	if err == nil {
+		t.Fatalf("it did not fail\n%s\n%s", out, errOut)
+	}
+	id := runIDOf(t, out)
+	told = true
+	if out, errOut, err := execute(t.Context(), state, tool, strings.NewReader(""), "s", "r", "ship", "--resume"); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	out, errOut, err = execute(t.Context(), state, tool, strings.NewReader(""), "s", "r", "ship", "--revert", id, "--dry-run")
+	if err != nil || !strings.Contains(errOut, `note: a resume found step "tell" done`) || strings.Contains(errOut, "was answered no") {
+		t.Errorf("%v\n%s\n%s", err, out, errOut)
+	}
+}
+
+// A run still going with no step to name, as at a poll: a dry run says so.
+func TestRevertOfARunInProgressThatChangedNothing(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	state := t.TempDir()
+	step := &duringCheck{name: "b", done: true}
+	tool := []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{{Name: "ship",
+		Steps: []engine.Step{engine.Limit(step, engine.Limits{Poll: time.Second, Within: time.Minute})}}}}}}}
+	asked := false
+	step.do = func() {
+		if asked {
+			return
+		}
+		asked = true
+		var id string
+		log, err := os.ReadFile(filepath.Join(state, "s", "r", "ship", "audit.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(log)) {
+			_, rest, _ := strings.Cut(line, `"run_id":"`)
+			id, _, _ = strings.Cut(rest, `"`)
+		}
+		out, errOut, err := execute(t.Context(), state, tool, strings.NewReader(""), "s", "r", "ship", "--revert", id, "--dry-run")
+		if err != nil || !strings.Contains(out, "is in progress and has changed nothing yet") || strings.Contains(errOut, "may have changed") {
+			t.Errorf("%v\n%s\n%s", err, out, errOut)
+		}
+	}
+	if out, errOut, err := execute(t.Context(), state, tool, strings.NewReader(""), "s", "r", "ship"); err != nil || !asked {
+		t.Errorf("asked %t: %v\n%s\n%s", asked, err, out, errOut)
+	}
+}
+
+// duringCheck calls do while its check runs.
+type duringCheck struct {
+	fakeStep
+	do func()
+}
+
+func (s *duringCheck) Check(ctx context.Context, env *engine.Env) (bool, error) {
+	s.do()
+	return s.fakeStep.Check(ctx, env)
 }
 
 // testdata/v0.30.0-killed-run is what a tool built with v0.30.0 left when it was

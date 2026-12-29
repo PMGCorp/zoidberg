@@ -303,8 +303,8 @@ func changesOf(t *testing.T, path, runID string) (*RunChanges, error) {
 	return ChangesOf(t.Context(), store.Files("", path).Audit(), runID)
 }
 
-// A failed line counts when the step may be half done: it has no not_applied,
-// or an invocation was killed, which logs nothing about it.
+// A failed line counts when the step may be half done: it has no not_applied.
+// The step a kill stopped at is named by InProgress, not by a later line.
 func TestChangesOfAStepThatNeverApplied(t *testing.T) {
 	const start, end = `{"run_id":"r","run":"start"}`, `{"run_id":"r","run":"end","result":"failed"}`
 	const notApplied = `{"run_id":"r","step":"a","result":"failed","not_applied":true}`
@@ -315,7 +315,7 @@ func TestChangesOfAStepThatNeverApplied(t *testing.T) {
 	}{
 		{"never applied", []string{start, notApplied, end}, nil},
 		{"applied", []string{start, `{"run_id":"r","step":"a","result":"failed"}`, end}, []string{"a"}},
-		{"after a kill", []string{start, start, notApplied, end}, []string{"a"}},
+		{"after a kill", []string{start, start, notApplied, end}, nil},
 		{"after a resume", []string{start, notApplied, end, start, notApplied, end}, nil},
 		{"applied, then not on resume", []string{start, `{"run_id":"r","step":"a","result":"failed"}`, end, start, notApplied, end}, []string{"a"}},
 	} {
@@ -352,6 +352,7 @@ func TestInProgressNamesOnlyAStepThatMayHaveApplied(t *testing.T) {
 		{"a wait", WaitFor("s", time.Hour), false},
 		{"a used action's wait", rename(WaitFor("s", time.Hour), "use/s"), false},
 		{"a polling step", Limit(plain, Limits{Poll: time.Second, Within: time.Minute}), false},
+		{"a polling step whose check is its change", Limit(&checkIsChange{plain}, Limits{Poll: time.Second, Within: time.Minute}), true},
 	} {
 		c := &RunChanges{Cut: [][]string{{"first"}}}
 		got := c.InProgress([]Step{&fakeStep{name: "first"}, tc.step, &fakeStep{name: "after"}})
@@ -360,3 +361,8 @@ func TestInProgressNamesOnlyAStepThatMayHaveApplied(t *testing.T) {
 		}
 	}
 }
+
+// checkIsChange is a step whose check makes the change.
+type checkIsChange struct{ *fakeStep }
+
+func (*checkIsChange) Lint() []Finding { return []Finding{{Rule: RuleCheckIsApply}} }
