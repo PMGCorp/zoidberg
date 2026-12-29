@@ -73,16 +73,25 @@ func (c *revCtx) paused() (id string, finish func()) {
 
 func (c *revCtx) undone() int { return c.tool.ua.applies + c.tool.ub.applies + c.tool.uc.applies }
 
+const cantResume = "can't be resumed afterwards"
+
 // The run goes on and ends between the revert's read of the history and its
 // lock: the revert would undo only what it read, so it undoes nothing.
 func TestRevertStartedAsTheRunEnds(t *testing.T) {
 	c := newRevCtx(t)
 	id, finish := c.paused()
 
+	// While the run is going, a revert is refused, and says nothing about resuming.
+	out, errOut, err := c.undo(id)
+	wantCode(t, err, ExitLocked, "")
+	if strings.Contains(out+errOut, cantResume) {
+		t.Errorf("a refused revert:\n%s%s", out, errOut)
+	}
+
 	got, err := c.runUntil("undoing run ", finish,
 		"--target", "prod", "s", "r", "ship", "--revert", id, "--reason", "CHG-2 undo")
 	wantCode(t, err, ExitLocked, "changed while this revert was starting, so nothing was undone; run the revert again")
-	if c.undone() != 0 {
+	if c.undone() != 0 || strings.Contains(got, cantResume) {
 		t.Errorf("undone %d steps:\n%s", c.undone(), got)
 	}
 

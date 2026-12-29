@@ -813,9 +813,6 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			return nil
 		}
 		fmt.Fprintf(env.Out, "undoing run %s\n", reverting.id)
-		if reverting.unfinished && !dryRun && stateRunID(cmd.Context(), dir) == reverting.id && parkedRunID(cmd.Context(), dir) != reverting.id {
-			fmt.Fprintf(env.Prompt, "note: run %s didn't finish, and this revert replaces its state, so it can't be resumed afterwards\n", short(reverting.id))
-		}
 		actionSteps, steps = steps, reverting.steps
 		reverting.noteHalf(env.Prompt)
 	}
@@ -1032,6 +1029,12 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if reverting != nil && !dryRun {
 		was := engine.Options{Version: act.Version, Target: targetName}
 		checked = &revertDir{Dir: dir, rv: reverting, steps: actionSteps, o: was}
+		// Said under the lock: only there is it known that the run didn't finish.
+		checked.locked = func(ctx context.Context) {
+			if reverting.unfinished && stateRunID(ctx, dir) == reverting.id && parkedRunID(ctx, dir) != reverting.id {
+				fmt.Fprintf(env.Prompt, "note: run %s didn't finish, and this revert replaces its state, so it can't be resumed afterwards\n", short(reverting.id))
+			}
+		}
 		r.Dir = checked
 	}
 	if o.undoOnFailure {
