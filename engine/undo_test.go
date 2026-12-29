@@ -362,6 +362,48 @@ func TestInProgressNamesOnlyAStepThatMayHaveApplied(t *testing.T) {
 	}
 }
 
+// What the lines of a killed run say of where it was.
+func TestWhereAKilledRunWas(t *testing.T) {
+	const start, a = `{"run_id":"r","run":"start","process":"1"}`, `{"run_id":"r","step":"a","result":"applied"}`
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  []string
+	}{
+		{"killed twice, at two steps", []string{start, a, start, `{"run_id":"r","step":"b","result":"applied"}`}, []string{"b", "c"}},
+		{"after a failed step", []string{start, a, `{"run_id":"r","step":"b","result":"failed"}`}, nil},
+		{"after a refused step", []string{start, a, `{"run_id":"r","step":"b","result":"refused"}`}, nil},
+		{"another person's answer is no step done", []string{start, a, `{"run_id":"r","step":"b","kind":"manual","result":"confirmed","via":"confirm"}`}, []string{"b"}},
+		{"nor is a line about a credential", []string{start, a, `{"run_id":"r","step":"b","result":"applied","lease":"x"}`}, []string{"b"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ch := changesFrom(t, tc.lines)
+			if got := ch.InProgress([]Step{&fakeStep{name: "a"}, &fakeStep{name: "b"}, &fakeStep{name: "c"}}); !slices.Equal(got, tc.want) {
+				t.Errorf("in progress = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	// A log that gives two fingerprints gives none: which steps the run had can't be told.
+	ch := changesFrom(t, []string{start, a, `{"run_id":"r","run":"start","process":"2"}`, `{"run_id":"r","run":"start","process":"2"}`})
+	if ch.Process != "" {
+		t.Errorf("process = %q of a log with two", ch.Process)
+	}
+}
+
+// changesFrom reads run r's changes from an audit log of these lines.
+func changesFrom(t *testing.T, lines []string) *RunChanges {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := changesOf(t, path, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ch
+}
+
 // checkIsChange is a step whose check makes the change.
 type checkIsChange struct{ *fakeStep }
 
