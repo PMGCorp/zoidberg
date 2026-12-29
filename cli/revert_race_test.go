@@ -2,10 +2,15 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
+
+	"github.com/PMGCorp/zoidberg/engine"
 )
 
 // onText calls then, once, as soon as text has been written to it.
@@ -147,5 +152,86 @@ func TestUndoOnFailureAsAnotherRunChangesTheSameStep(t *testing.T) {
 	wantCode(t, err, ExitFailed, "couldn't undo it: run ")
 	if c.undone() != 0 {
 		t.Errorf("undone %d steps:\n%s", c.undone(), got)
+	}
+}
+
+// A signal or a lost lock that comes while the history is read again under the
+// lock ends the revert as it does a moment earlier or later, and nothing is undone.
+func TestRevertStoppedWhileTheHistoryIsReadAgain(t *testing.T) {
+	for _, mode := range []string{"revert", "plan", "undo-on-failure"} {
+		for _, tc := range []struct {
+			name   string
+			signal syscall.Signal // 0 for a lost lock
+			code   int
+		}{
+			{"SIGTERM", syscall.SIGTERM, ExitTerminated},
+			{"SIGINT", syscall.SIGINT, ExitInterrupted},
+			{"a lost lock", 0, ExitLocked},
+		} {
+			t.Run(mode+"/"+tc.name, func(t *testing.T) {
+				s := withSharedStore(t)
+				ctx, cancel := context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				dir := t.TempDir()
+				undo, last := &fakeStep{name: "undo-first"}, &fakeStep{name: "last"}
+				if mode == "undo-on-failure" {
+					last.applyErr = errors.New("boom")
+				}
+				tool := touchTool(Action{Name: "failover", Touches: []Touch{database}, Steps: []engine.Step{engine.Undo(&fakeStep{name: "first"}, undo), last}})
+				command := func(args ...string) (string, error) {
+					out, errOut, err := execute(ctx, dir, tool, strings.NewReader(""), args...)
+					return out + errOut, err
+				}
+				must := func(args ...string) string {
+					out, err := command(args...)
+					if err != nil {
+						t.Fatal(err, out)
+					}
+					return out
+				}
+				failover := []string{"postgres", "cluster", "failover"}
+				args := append(slices.Clone(failover), "--undo-on-failure")
+				locks := 2 // the run's, then its undo's
+				if mode != "undo-on-failure" {
+					id := runIDOf(t, must(append(slices.Clone(failover), "--output", "json")...))
+					args, locks = append(slices.Clone(failover), "--revert", id), 1
+					if mode == "plan" {
+						file := filepath.Join(t.TempDir(), "undo.plan")
+						as(t, "alice")
+						must(append(slices.Clone(args), "--plan", file)...)
+						as(t, "bob")
+						must("plan", "approve", file)
+						args = []string{"apply", file}
+					}
+				}
+
+				lost, taken, stopped := make(chan struct{}), 0, false
+				s.taking = func(_ context.Context, key string) error {
+					if strings.HasPrefix(key, "postgres/") {
+						taken++
+					} else {
+						s.lost[key] = lost // the lock of what the action changes
+					}
+					return nil
+				}
+				s.reading = func(run context.Context, key string) error {
+					if taken != locks || stopped || !strings.HasPrefix(key, "postgres/") {
+						return nil
+					}
+					stopped = true
+					if tc.signal != 0 {
+						cancel(signalError{tc.signal})
+					} else {
+						close(lost)
+						<-run.Done()
+					}
+					return run.Err()
+				}
+				out, err := command(args...)
+				if !stopped || undo.applies != 0 || ExitCode(err) != tc.code {
+					t.Errorf("stopped %t, undone %d, exit %d, want %d: %v\n%s", stopped, undo.applies, ExitCode(err), tc.code, err, out)
+				}
+			})
+		}
 	}
 }
