@@ -108,7 +108,8 @@ The lock lasts as long as the run's process. A run that changed something and di
 because it failed, was stopped, killed or parked, keeps nothing locked, but the next run that
 touches the same thing says so: `note: postgres cluster failover (by ...) touched database and did
 not finish`. `--undo-on-failure` takes the note away only when it undid every change, the failed
-step changed nothing itself (its check failed, not its apply or the check after it) and no step of
+step changed nothing itself (its check failed, not its apply or the check after it, and its check
+isn't its change, as [`check-is-apply`](guides/linting.md#check-is-apply) finds) and no step of
 the run was retried. After a `--resume`, a note an earlier attempt left stays. A note goes when a run
 of that action, target and values ends ok, an ok `--revert` included, or when the run it names is
 abandoned, cleaned away or replaced.

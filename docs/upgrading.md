@@ -23,6 +23,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Changed:** a lock lost just as `--undo-on-failure` starts to undo now ends the run with exit 4 (`locked`) and says so. It exited 1 with `context canceled`.
 
+**Changed:** a run that fails at a step whose check is its change ([`check-is-apply`](guides/linting.md#check-is-apply)) leaves the `did not finish` note on what its action [locks](concepts.md#locking-what-an-action-changes), and `--undo-on-failure` keeps it.
+
 ## v0.30.0
 
 **Needs:** `canary-wait` is a flag of every action now, so an action with a parameter of that name is refused when the tool starts: rename the parameter.

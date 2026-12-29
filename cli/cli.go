@@ -1040,7 +1040,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			wh = nil
 			// The undo doesn't undo the failed step. Read before the undo adds
 			// its own events.
-			left := halfDone(planEvents, err)
+			left := halfDone(steps, planEvents, err)
 			var whole bool
 			whole, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, err, func() *webhook {
 				return newWebhook(g.tool, strings.Join(path, " "), tgt, values, reason, change, forwardID, false, outside, standard, env.Prompt)
