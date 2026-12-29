@@ -130,14 +130,23 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 	before := env.NotUndone
 	// The undo is a run like any other: the target's webhook hears of it.
 	wh := hook()
-	o.Started = func() { wh.start(ctx) }
+	// The engine calls this once the undo's state is kept: only then is there one to resume.
+	started := false
+	o.Started = func() {
+		started = true
+		wh.start(ctx)
+	}
 	err = (&engine.Runner{Steps: rv.steps, Options: o}).Run(ctx, env)
 	if errors.Is(err, context.Canceled) {
 		err = lostErr(ctx, err) // lost while the engine took the run's own lock again
 	}
 	wh.end(ctx, withCode(runCode(ctx, err), err))
 	if err != nil {
-		return false, errors.Join(failure, fmt.Errorf("undoing it failed: %w; continue the undo with --revert %s --resume", err, id))
+		next := "continue the undo with --revert " + id + " --resume"
+		if !started {
+			next = "it never began, so undo the run with --revert " + id
+		}
+		return false, errors.Join(failure, fmt.Errorf("undoing it failed: %w; %s", err, next))
 	}
 	if left := env.NotUndone - before; left > 0 {
 		return false, errors.Join(failure, fmt.Errorf("%s it changed can't be undone: no undo is declared for them", plural(left, "step")))

@@ -496,7 +496,8 @@ func TestALostThingIsNotAnInterruption(t *testing.T) {
 }
 
 // A lock lost just as --undo-on-failure takes the run's own lock again ends
-// the run as locked, saying why, and a signal still wins.
+// the run as locked, saying why, and a signal still wins. The undo never
+// began, so the command it hints at doesn't resume one, and it works.
 func TestALockLostWhileTheUndoTakesTheRunsLock(t *testing.T) {
 	for _, signal := range []bool{false, true} {
 		code := ExitLocked
@@ -531,12 +532,24 @@ func TestALockLostWhileTheUndoTakesTheRunsLock(t *testing.T) {
 			undo := &fakeStep{name: "undo-first"}
 			failover := Action{Name: "failover", Touches: []Touch{database},
 				Steps: []engine.Step{engine.Undo(&fakeStep{name: "first"}, undo), &fakeStep{name: "broken", applyErr: errors.New("broken")}}}
-			out, errOut, err := execute(ctx, t.TempDir(), touchTool(failover), strings.NewReader(""), "postgres", "cluster", "failover", "--undo-on-failure")
+			dir := t.TempDir()
+			out, errOut, err := execute(ctx, dir, touchTool(failover), strings.NewReader(""), "postgres", "cluster", "failover", "--undo-on-failure")
 			if taken != 3 || undo.applies != 0 {
 				t.Fatalf("took %d locks, undone %d times: %v", taken, undo.applies, err)
 			}
 			if ExitCode(err) != code || !errors.Is(err, engine.ErrLockLost) || strings.Contains(err.Error(), "context canceled") {
 				t.Errorf("exit %d, want %d: %v\n%s\n%s", ExitCode(err), code, err, out, errOut)
+			}
+			_, hint, ok := strings.Cut(err.Error(), "with --revert ")
+			if !ok {
+				t.Fatalf("no command to undo it with: %v", err)
+			}
+			s.taking = nil
+			clear(s.lost)
+			args := append([]string{"postgres", "cluster", "failover", "--revert"}, strings.Fields(hint)...)
+			out, errOut, err = execute(t.Context(), dir, touchTool(failover), strings.NewReader(""), args...)
+			if err != nil || undo.applies != 1 {
+				t.Errorf("%v: exit %d, undone %d times: %v\n%s\n%s", args, ExitCode(err), undo.applies, err, out, errOut)
 			}
 		})
 	}

@@ -109,7 +109,8 @@ rollout that must not be left on half the servers, and the steps have undos. A r
 resumed (the revert replaced its state): run the action again. The step that failed halfway isn't undone,
 and the run says to check it by hand, as a revert does. A refused manual step or gate, a run that
 couldn't ask, a stop by a signal, and a failure before any step changed something don't undo anything. If an undo
-fails, the error says so, and `--revert RUN --resume` continues it. The undo is a run of its own: the target's
+fails, the error says so, and `--revert RUN --resume` continues it. If the undo couldn't start (its lock was lost as
+it was taken, say), the error gives `--revert RUN` instead. The undo is a run of its own: the target's
 webhook gets the failed run's end, and then the undo's start and end (with `reverts`). An approved plan whose
 apply failed and was undone is spent: `apply` says so and to make a new plan. `--undo-on-failure` doesn't apply to a dry
 run, a plan or a revert.
