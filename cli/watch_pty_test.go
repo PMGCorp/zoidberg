@@ -226,6 +226,8 @@ func TestWatchGivesTheTerminalBack(t *testing.T) {
 				t.Errorf("exit code %d, want a panic's 2", code)
 			}
 			s.asItWas()
+			// The tool has ended, but the reader may not have all it wrote.
+			s.until("panic's text", func() bool { return strings.Contains(s.output(), "panic: panic at "+where) })
 			out := s.output()
 			if at := strings.Index(out, "panic: panic at "+where); at < 0 || at < strings.LastIndex(out, "\x1b[?1049l") {
 				t.Errorf("the panic isn't shown after the screen is gone: %q", out)
