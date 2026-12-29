@@ -30,6 +30,7 @@ func TestRunNow(t *testing.T) {
 		lock      lockState
 		steps     []engine.Step
 		lines     []auditLine
+		failed    string // the run's failed step
 		want      string
 		rest      []string
 	}{
@@ -67,13 +68,15 @@ func TestRunNow(t *testing.T) {
 		{name: "killed while waiting, and an answer would be in the store", result: "unfinished", resumable: true, lock: lockFree, steps: steps,
 			lines: []auditLine{start, {Time: at.Add(40 * time.Second), Step: "two", Result: string(engine.Awaiting), Who: "group dba", Ask: "a1"}},
 			want:  "ended while waiting for group dba to confirm two; their answer, if given, isn't shown here: resume it to go on", rest: []string{"one", "three"}},
+		{name: "the step that was waiting has failed", result: "failed", failed: "two", steps: steps,
+			lines: []auditLine{start, step(40, "two", engine.Awaiting)}, rest: []string{"one", "three"}},
 		{name: "failed", result: "failed", steps: steps,
 			lines: []auditLine{start, step(1, "one", engine.Failed)}, rest: []string{"two", "three"}},
 		{name: "ok", result: "ok", steps: steps, lines: []auditLine{start, step(1, "one", engine.Applied)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := &runInfo{Result: tt.result, Resumable: tt.resumable, Lines: tt.lines}
+			r := &runInfo{Result: tt.result, Resumable: tt.resumable, Lines: tt.lines, FailedStep: tt.failed}
 			n := r.now(tt.lock, tt.steps)
 			if got := n.text(at.Add(100 * time.Second)); got != tt.want {
 				t.Errorf("now = %q\nwant  %q", got, tt.want)
@@ -264,5 +267,58 @@ func TestWatchReaderStoppedAndGone(t *testing.T) {
 	}
 	if got := rd.read(t.Context(), list.list[0].r); !errors.Is(got.err, errGone) {
 		t.Errorf("a removed run: %v", got.err)
+	}
+}
+
+// The log is read again after the lock is found free. A run resumed between
+// the two is going, and a log that can't be read the second time says nothing:
+// neither is stopped.
+func TestWatchReaderDoesNotGuessStopped(t *testing.T) {
+	const start = `{"run_id":"dead0000","time":"2026-03-02T10:00:00Z","action":"s r ship","run":"start"}`
+	dead := func(t *testing.T) (store.Store, string) {
+		t.Helper()
+		dir := t.TempDir()
+		st := store.Local(dir)
+		a, err := st.Dir("s/r/ship").Audit().Appender(t.Context(), "dead0000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(a.Append([]byte(start)), a.Close()); err != nil {
+			t.Fatal(err)
+		}
+		return st, filepath.Join(dir, "s", "r", "ship", "audit.jsonl")
+	}
+	for name, between := range map[string]func(st store.Store, log string) error{
+		"resumed": func(st store.Store, _ string) error {
+			a, err := st.Dir("s/r/ship").Audit().Appender(t.Context(), "dead0000")
+			if err != nil {
+				return err
+			}
+			line := strings.Replace(start, `"run":"start"`, `"run":"start","resume":true`, 1)
+			return errors.Join(a.Append([]byte(line)), a.Close())
+		},
+		"the second read fails": func(_ store.Store, log string) error {
+			return errors.Join(os.Remove(log), os.Mkdir(log, 0o700))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, log := dead(t)
+			none := ""
+			rd := &runReader{g: &globals{tool: "tool", config: &none, stateDir: &none},
+				st: hookedStore{st, sync.OnceValue(func() error {
+					if err := between(st, log); err != nil {
+						t.Error(err)
+					}
+					return nil
+				})},
+				q: runQuery{limit: 20}, steps: map[string][]engine.Step{}, commands: map[string]string{}}
+			got := rd.read(t.Context(), nil)
+			if got.err != nil || len(got.list) != 1 {
+				t.Fatal(got.err, len(got.list))
+			}
+			if now := got.list[0].now; now.state != nowUnknown {
+				t.Errorf("now = %q", now.text(time.Now()))
+			}
+		})
 	}
 }

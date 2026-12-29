@@ -66,7 +66,8 @@ func lockOf(ctx context.Context, st store.Store, r *runInfo) lockState {
 
 // probe is lockOf for a run that was read before its lock was asked. A run can
 // end between the two, so when the lock is free its log is read once more, and
-// the run returned is that newer reading: it stopped only if it still has no end.
+// the run returned is that newer reading: it stopped only if it still has no end,
+// and it wasn't resumed in the meantime.
 func probe(ctx context.Context, st store.Store, r *runInfo) (*runInfo, lockState) {
 	lock := lockOf(ctx, st, r)
 	if lock != lockFree {
@@ -79,7 +80,21 @@ func probe(ctx context.Context, st store.Store, r *runInfo) (*runInfo, lockState
 		return r, lockUnknown
 	}
 	runs[0].RevertedBy = r.RevertedBy
+	// A resume since the lock was asked makes "free" old news.
+	if starts(runs[0].Lines) > starts(r.Lines) {
+		lock = lockUnknown
+	}
 	return runs[0], lock
+}
+
+// starts is how often a run with these lines was started: once, and once for each resume.
+func starts(lines []auditLine) (n int) {
+	for _, l := range lines {
+		if l.Run == "start" {
+			n++
+		}
+	}
+	return n
 }
 
 // stepLine reports whether l is the run's own record of one of its steps, and
