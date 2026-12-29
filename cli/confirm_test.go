@@ -23,10 +23,11 @@ type confirmTool struct {
 	pre, post *fakeStep
 	version   string
 	buildErr  error
+	gate      string // the gate's summary
 }
 
 func newConfirmTool() *confirmTool {
-	return &confirmTool{pre: &fakeStep{name: "pre"}, post: &fakeStep{name: "post"}, version: "1"}
+	return &confirmTool{pre: &fakeStep{name: "pre"}, post: &fakeStep{name: "post"}, version: "1", gate: "Go live."}
 }
 
 func (ct *confirmTool) systems() []System {
@@ -41,7 +42,7 @@ func (ct *confirmTool) systems() []System {
 	params := []Param{{Name: "host"}}
 	return []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{
 		{Name: "promote", Version: ct.version, Params: params, Build: build(&engine.Manual{StepName: "promote", Instruction: "Promote the replica in the console."})},
-		{Name: "go", Version: ct.version, Params: params, Build: build(&engine.Gate{StepName: "go", Summary: "Go live."})},
+		{Name: "go", Version: ct.version, Params: params, Build: build(&engine.Gate{StepName: "go", Summary: ct.gate})},
 	}}}}}
 }
 
@@ -558,6 +559,25 @@ func TestConfirmRuleOnAUsedActionHoldsInsideTheComposite(t *testing.T) {
 		"--config", cfg, "--target", "prod", "db", "cluster", "failover", "--standby", "h2", "--resume", "--confirm-wait", "0")
 	if err != nil || ct.post.applies != 1 {
 		t.Fatalf("resume: %v (post %d)\n%s", err, ct.post.applies, errOut)
+	}
+}
+
+// A gate with no text shows the plan when it asks the person running it. A
+// handed-off one makes no plan, and whoever confirms it is not told of one.
+func TestConfirmAHandedOffGateWithNoText(t *testing.T) {
+	w := newConfirmWorld(t, confirmConfig)
+	w.tool.gate = ""
+	w.as("carol")
+	_, errOut, err := w.exec("", "--target", "prod", "s", "r", "go", "--confirm-wait", "0")
+	if !engine.Awaited(err) || strings.Contains(errOut, "post") {
+		t.Fatalf("%v: a plan was shown:\n%s", err, errOut)
+	}
+	run := w.awaiting("go")
+	w.as("alice")
+	_, errOut, err = w.exec("", "runs", "confirm", run, "go", "--yes")
+	want := "    (the gate has no text of its own, and no plan is made for a step that is handed on: ask them what comes after it)\n"
+	if err != nil || !strings.Contains(errOut, want) || strings.Contains(errOut, "shows the plan") {
+		t.Errorf("%v\n%s", err, errOut)
 	}
 }
 
