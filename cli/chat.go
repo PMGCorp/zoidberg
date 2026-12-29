@@ -56,14 +56,15 @@ func webhookBody(format string, m runMessage) ([]byte, error) {
 	return json.Marshal(m.forPeople(), json.Deterministic(true))
 }
 
-// chatHead is what a message is about.
-func chatHead(m runMessage) string {
-	return clip(m.Tool, chatName) + ": " + clip(m.Action, chatName) + " on " + clip(m.Target, chatName)
+// chatHead is what a message is about. brace is what clip is given.
+func chatHead(m runMessage, brace int) string {
+	return clip(m.Tool, chatName, brace) + ": " + clip(m.Action, chatName, brace) + " on " + clip(m.Target, chatName, brace)
 }
 
 // chatLines is what a message says, in the order a person wants it: what happened, then what they
-// have to type, then the rest, long values last. A line with nothing to say is left out.
-func chatLines(m runMessage) []chatLine {
+// have to type, then the rest, long values last. A line with nothing to say is left out. brace is
+// what clip is given.
+func chatLines(m runMessage, brace int) []chatLine {
 	var state string
 	switch m.Event {
 	case "start":
@@ -74,7 +75,7 @@ func chatLines(m runMessage) []chatLine {
 	case "awaiting":
 		state = "Waiting for a person"
 		if m.Step != "" {
-			state += " at " + clip(m.Step, chatStep)
+			state += " at " + clip(m.Step, chatStep, brace)
 		}
 	default:
 		state = "Ended"
@@ -82,31 +83,31 @@ func chatLines(m runMessage) []chatLine {
 			state += ": " + m.Result
 		}
 		if step := cmp.Or(m.FailedStep, m.ParkedStep); step != "" {
-			state += " at " + clip(step, chatStep)
+			state += " at " + clip(step, chatStep, brace)
 		}
 		if m.Due != "" {
 			state += " until " + m.Due
 		}
 	}
-	lines := []chatLine{{text: chatHead(m), bold: true}, {text: state, bold: true}}
+	lines := []chatLine{{text: chatHead(m, brace), bold: true}, {text: state, bold: true}}
 	add := func(label, value string, limit int) {
 		if value != "" {
-			lines = append(lines, chatLine{text: label + clip(value, limit)})
+			lines = append(lines, chatLine{text: label + clip(value, limit, brace)})
 		}
 	}
 	if m.Command != "" {
 		who := ""
 		if m.Who != "" {
-			who = clip(m.Who, chatWho) + " may confirm. "
+			who = clip(m.Who, chatWho, brace) + " may confirm. "
 		}
 		// A command that is cut would still be copied and run, so it is whole or not there.
-		if command := printable.Line(m.Command); clip(command, chatCommand) == command {
+		if command := printable.Line(m.Command); clip(command, chatCommand, brace) == command {
 			lines = append(lines, chatLine{text: who + "They type:"}, chatLine{text: command, mono: true})
 		} else {
 			lines = append(lines, chatLine{text: who + "The command is too long to show here: copy it from the output of the run."})
 		}
 	} else if m.Who != "" {
-		lines = append(lines, chatLine{text: clip(m.Who, chatWho) + " may confirm."})
+		lines = append(lines, chatLine{text: clip(m.Who, chatWho, brace) + " may confirm."})
 	}
 	add("By: ", m.User, chatName)
 	add("Reason: ", m.Reason, chatReason)
@@ -126,8 +127,10 @@ func chatLines(m runMessage) []chatLine {
 }
 
 // clip is s as people are shown it (printable.Line, so an invisible character or a newline is
-// written as an escape), cut with a mark when its JSON form is longer than limit bytes.
-func clip(s string, limit int) string {
+// written as an escape), cut with a mark when its JSON form is longer than limit bytes. brace is
+// what a brace after a brace adds to the message beyond its own byte: runCost in Teams, which gets
+// a new run there, and nothing in Slack.
+func clip(s string, limit, brace int) string {
 	s = printable.Line(s)
 	size, end := 0, 0
 	var last rune
@@ -137,7 +140,7 @@ func clip(s string, limit int) string {
 		case r == '"' || r == '\\':
 			n = 2
 		case r == '{' && last == '{':
-			n += runCost
+			n += brace
 		}
 		size, last = size+n, r
 		if size <= limit-len(chatCut)-1 {
@@ -186,10 +189,10 @@ func slackMessage(m runMessage) slackBody {
 	if m.Event == "start" && m.Resume {
 		word = "resumed"
 	}
-	top := chatHead(m) + ": " + cmp.Or(word, m.Result, "ended")
+	top := chatHead(m, 0) + ": " + cmp.Or(word, m.Result, "ended")
 
 	var sections []slackSection
-	for _, l := range chatLines(m) {
+	for _, l := range chatLines(m, 0) {
 		kind := "rich_text_section"
 		if l.mono {
 			kind = "rich_text_preformatted"
@@ -249,7 +252,7 @@ type teamsBody struct {
 func teamsMessage(m runMessage) teamsBody {
 	card := teamsCard{Type: "AdaptiveCard", Schema: "http://adaptivecards.io/schemas/adaptive-card.json", Version: "1.2"}
 	// One block for each line: what a newline does inside a TextRun isn't documented.
-	for _, l := range chatLines(m) {
+	for _, l := range chatLines(m, runCost) {
 		block := teamsBlock{Type: "RichTextBlock"}
 		for _, text := range splitBraces(l.text) {
 			run := teamsRun{Type: "TextRun", Text: text}

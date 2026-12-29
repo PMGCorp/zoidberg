@@ -324,6 +324,28 @@ func TestChatCommandIsWholeOrLeftOut(t *testing.T) {
 	}
 }
 
+// Braces cost more only in Teams, which gets a run for every two: a Slack message keeps what fits
+// as it is written.
+func TestChatBracesCostOnlyInTeams(t *testing.T) {
+	braces := strings.Repeat("{", 1900)
+	m := chatMsg("awaiting")
+	m.Command, m.Reason = "apply "+braces, braces
+	for format, whole := range map[string]bool{"slack": true, "teams": false} {
+		body, err := webhookBody(format, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, pieces := readChat(t, format, body)
+		text, command := chatText(format, pieces)
+		if got := command == m.Command; got != whole {
+			t.Errorf("%s: a command with %d braces: whole %t, want %t", format, len(braces), got, whole)
+		}
+		if got := strings.Contains(text, "Reason: "+braces); got != whole {
+			t.Errorf("%s: a reason with %d braces: whole %t, want %t", format, len(braces), got, whole)
+		}
+	}
+}
+
 // The values go to Slack in elements of 3000 characters or less, and Teams never gets two braces in
 // one run, wherever a split or a cut falls.
 func TestChatSplitsAndBraces(t *testing.T) {
