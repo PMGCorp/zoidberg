@@ -1009,3 +1009,29 @@ func TestRevertNamesAManualStepAnsweredNo(t *testing.T) {
 		}
 	}
 }
+
+// A step that failed and that a resume found done is no longer half made. It is
+// named when the run may have done it, and not when it surely didn't.
+func TestRevertAfterAFailedStepIsFoundDone(t *testing.T) {
+	const found = `note: a resume found step "b" done, which the run may have done itself`
+	for _, tc := range []struct {
+		name  string
+		setup func(rt *revTool)
+		named bool
+	}{
+		{"its apply failed", func(rt *revTool) { rt.b.applyErr = errors.New("boom") }, true},
+		{"its check failed, so no apply ran", func(rt *revTool) { rt.b.checkErr = errors.New("boom") }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newRevCtx(t)
+			tc.setup(c.tool)
+			id := c.ship()
+			c.tool.b.applyErr, c.tool.b.checkErr, c.tool.b.done = nil, nil, true
+			c.mustRun("--target", "prod", "s", "r", "ship", "--resume", "--reason", "CHG-1 again")
+			out, errOut, err := c.undo(id, "--dry-run")
+			if err != nil || strings.Contains(errOut, found) != tc.named || strings.Contains(errOut, "b failed in that run") {
+				t.Errorf("%v\n%s\n%s", err, out, errOut)
+			}
+		})
+	}
+}

@@ -22,8 +22,9 @@ type revert struct {
 	id     string
 	steps  []engine.Step
 	failed []string
-	// declined are the manual steps answered no, which it can't undo either.
-	declined []string
+	// found are steps a resume found done that the run may have done itself,
+	// and declined the manual steps answered no: it can't undo these either.
+	found, declined []string
 	// marked are the steps an operator marked done by hand: the run didn't change them.
 	marked []string
 	// unfinished is set when the run didn't end well: it failed, or was killed.
@@ -88,6 +89,13 @@ func revertOf(ctx context.Context, audit store.Audit, run string, steps []engine
 			*to = append(*to, step)
 		}
 	}
+	// A step found done after it failed or was answered no may be the run's
+	// work, and is no longer half made.
+	for _, step := range changes.Skipped {
+		if slices.Contains(changes.Failed, step) || slices.Contains(changes.Declined, step) {
+			tell(&rv.found, step)
+		}
+	}
 	for _, step := range changes.Declined {
 		tell(&rv.declined, step)
 	}
@@ -105,7 +113,7 @@ func (rv *revert) noteMarked(w io.Writer) {
 }
 
 // half says whether the run may have changed something that a revert doesn't undo.
-func (rv *revert) half() bool { return len(rv.failed)+len(rv.declined) > 0 }
+func (rv *revert) half() bool { return len(rv.failed)+len(rv.found)+len(rv.declined) > 0 }
 
 // noteHalf says which steps of the run a revert undoes may be half done: it doesn't undo them.
 func (rv *revert) noteHalf(w io.Writer) {
@@ -113,6 +121,9 @@ func (rv *revert) noteHalf(w io.Writer) {
 	name := func(step string) string { return printable.Line(strconv.Quote(step)) }
 	if len(rv.failed) > 0 {
 		fmt.Fprintf(w, "note: %s failed in that run and may have changed something; a revert doesn't undo a step that failed: check it by hand\n", strings.Join(rv.failed, ", "))
+	}
+	for _, s := range rv.found {
+		fmt.Fprintf(w, "note: a resume found step %s done, which the run may have done itself; %s\n", name(s), check)
 	}
 	for _, s := range rv.declined {
 		fmt.Fprintf(w, "note: step %s was answered no, and part of it may have been done; %s\n", name(s), check)
