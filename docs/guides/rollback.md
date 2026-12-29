@@ -85,6 +85,13 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
 - **A step that may be half done is named**, not undone: the revert says to check it by hand. That is a
   step that failed and may have changed something, a manual step that was answered no, and a step that did one
   of those and that a resume then found done, which the run may have done itself.
+- **A killed run** (a lost machine, `kill -9`) has no end in the log, and the step it was in may be half done:
+  the revert names it, as one that may have changed something. That is the first step, in the tool's order,
+  that the log doesn't show completed. A [gate](../concepts.md#manual-steps-and-gates) or a
+  [waiting step](timeouts-and-retries.md#waiting-for-a-job-to-finish) changes nothing and
+  isn't named. When the tool's steps have changed since the run, the revert can't tell which step it was, and
+  names the last one the log shows finished. While the run is still going, a dry run says it is in progress,
+  and a revert stops at the lock.
 - **A revert is a run.** It takes the action's lock, keeps its state, writes the audit log, and shows in `runs`
   and `runs show`, which say which run it undoes and which runs undid a run (and the [change
   record](run-history.md#run-history) has an `Undoes` and an `Undone by` row). The target's window, `require_reason`,

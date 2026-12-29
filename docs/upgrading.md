@@ -27,6 +27,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Changed:** a revert, its dry run and `--undo-on-failure` also name a manual step that was answered no, part of which may have been done, and no longer say `changed nothing` of such a run. A step that failed and that a resume then found done is no longer called failed: they say the run may have done it itself.
 
+**Changed:** a revert of a run that was killed names the step it may have left half done, and its dry run no longer says `changed nothing` of it. A revert of a run that is still going and has finished no step exits 4 (`locked`); it exited 0.
+
 ## v0.30.0
 
 **Needs:** `canary-wait` is a flag of every action now, so an action with a parameter of that name is refused when the tool starts: rename the parameter.

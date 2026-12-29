@@ -778,7 +778,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	var reverting *revert
 	if o.revert != "" {
 		var err error
-		if reverting, err = revertOf(cmd.Context(), dir.Audit(), o.revert, steps); err != nil {
+		was := engine.Options{Version: act.Version}
+		if tgt != nil {
+			was.Target = tgt.name
+		}
+		if reverting, err = revertOf(cmd.Context(), dir, o.revert, steps, was); err != nil {
 			if o.apply != nil {
 				return refused("%s: %v; make a new plan", name, err) // a plan of a revert that no longer fits
 			}
@@ -786,9 +790,19 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		}
 		reverting.noteMarked(env.Prompt)
 		if len(reverting.steps) == 0 {
+			// A run still going holds the lock, which stops a revert of it
+			// as it does when there is something to undo.
+			if !dryRun && reverting.unended && reverting.lock == lockHeld {
+				if tgt != nil {
+					name += " on target " + tgt.name
+				}
+				return withCode(ExitLocked, inProgress(name))
+			}
 			if reverting.half() {
 				fmt.Fprintf(env.Out, "run %s has no finished step to undo\n", reverting.id)
 				reverting.noteHalf(env.Prompt)
+			} else if reverting.unended && reverting.lock == lockHeld {
+				fmt.Fprintf(env.Out, "run %s is in progress and has changed nothing yet, so there is nothing to undo\n", reverting.id)
 			} else {
 				fmt.Fprintf(env.Out, "run %s changed nothing, so there is nothing to undo\n", reverting.id)
 			}
@@ -1111,7 +1125,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		err = fmt.Errorf("the steps of %s changed since its last run started (fingerprint %s, now %s); run without --resume to start over, or add --allow-changed to continue anyway",
 			name, changed.Started, changed.Now)
 	case errors.Is(err, engine.ErrLocked):
-		err = fmt.Errorf("another run of %s is in progress; try again when it finishes", name)
+		err = inProgress(name)
 	case errors.Is(err, engine.ErrAbandoned):
 		err = fmt.Errorf("the parked run of %s was abandoned, so there is nothing to resume; run without --resume to start over", name)
 	case errors.Is(err, engine.ErrParked):
@@ -1119,6 +1133,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		err = &parkedError{msg: parkedMessage(name, parked), p: parked}
 	}
 	return withCode(code, err)
+}
+
+// inProgress is the error of a run that another one's lock stops.
+func inProgress(name string) error {
+	return fmt.Errorf("another run of %s is in progress; try again when it finishes", name)
 }
 
 func actionCmd(g *globals, path []string, act Action) *cobra.Command {

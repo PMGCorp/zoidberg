@@ -181,14 +181,50 @@ type RunChanges struct {
 	// run's. A revert of this run doesn't count, nor does a run that only
 	// found the step done.
 	Later []LaterRun
-	// Declined are the Manual steps a person answered no to, and that no line
-	// since says were done. Skipped are the steps a line says were found
-	// already done.
-	Declined, Skipped []string
+	// Cut has, for each invocation that stopped with no end line, unless it
+	// had stopped at a failed or refused step, the steps the log showed
+	// completed by then, in the order they first did. A step may have been
+	// applying then: InProgress says which.
+	Cut [][]string
+	// Unended is set when the last invocation has no end line: it was killed,
+	// or it is still going.
+	Unended bool
+	// Skipped are the steps a line says were found already done. Declined are
+	// the Manual steps a person answered no to, and that no line since says
+	// were done.
+	Skipped, Declined []string
+	// Process is the fingerprint of the steps the run had, or "" when the log
+	// gives none or more than one.
+	Process string
 
-	// What note has seen: an invocation with no end line yet, and one that was
-	// killed.
-	open, killed bool
+	// What note has seen: an invocation with no end line yet, one that was
+	// killed, the steps completed so far, whether the invocation stopped at a
+	// step, and whether the log gives more than one fingerprint.
+	open, killed   bool
+	done           []string
+	stopped, mixed bool
+}
+
+// InProgress gives the steps that may have been applying when an invocation of
+// the run stopped with no end line: for each, the first of steps, the run's own
+// list in order, that no line had shown completed. A gate, a wait and a polling
+// step call no Apply, so none of them is given.
+func (c *RunChanges) InProgress(steps []Step) []string {
+	var names []string
+	for _, done := range c.Cut {
+		i := slices.IndexFunc(steps, func(s Step) bool { return !slices.Contains(done, s.Name()) })
+		if i < 0 {
+			continue
+		}
+		s := steps[i]
+		if _, gate := s.(*Gate); gate || waiterOf(s) != nil || LimitsOf(s).Poll > 0 {
+			continue
+		}
+		if !slices.Contains(names, s.Name()) {
+			names = append(names, s.Name())
+		}
+	}
+	return names
 }
 
 // A LaterRun is a run after another that changed some of the steps the other
@@ -234,6 +270,10 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 	if !found {
 		return nil, fmt.Errorf("%w: %s", ErrRunNotFound, runID)
 	}
+	res.Unended = res.open
+	if res.open {
+		res.cut()
+	}
 	later := false
 	for _, id := range order {
 		if id == runID {
@@ -256,21 +296,50 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 	return res, nil
 }
 
+// cut records what was completed when an invocation stopped with no end line.
+func (c *RunChanges) cut() {
+	if !c.stopped {
+		c.Cut = append(c.Cut, slices.Clone(c.done))
+	}
+}
+
 // follow keeps, line by line, what a revert needs to name the steps that may be
-// half done.
+// half done. It goes before note, which changes what an open invocation means.
 func (c *RunChanges) follow(rec auditRecord) {
+	switch {
+	case rec.Process == "" || c.mixed:
+	case c.Process == "":
+		c.Process = rec.Process
+	case c.Process != rec.Process:
+		c.Process, c.mixed = "", true
+	}
+	if rec.Run == "start" {
+		if c.open {
+			c.cut()
+		}
+		c.stopped = false
+		return
+	}
 	// Not another person's answer, nor a line about a credential.
 	if rec.Step == "" || rec.Via != "" || rec.Lease != "" {
 		return
 	}
 	switch rec.Result {
-	case Skipped:
-		if !slices.Contains(c.Skipped, rec.Step) {
+	case Applied, Confirmed, Waited, Resumed, Skipped, MarkedDone:
+		c.stopped = false
+		if !slices.Contains(c.done, rec.Step) {
+			c.done = append(c.done, rec.Step)
+		}
+		if rec.Result == Skipped && !slices.Contains(c.Skipped, rec.Step) {
 			c.Skipped = append(c.Skipped, rec.Step)
 		}
-	case Applied, Confirmed, MarkedDone:
-		c.Declined = slices.DeleteFunc(c.Declined, func(s string) bool { return s == rec.Step })
+		if rec.Result != Skipped && rec.Result != Resumed {
+			c.Declined = slices.DeleteFunc(c.Declined, func(s string) bool { return s == rec.Step })
+		}
+	case Failed:
+		c.stopped = true
 	case Refused:
+		c.stopped = true
 		if rec.Kind == "manual" && !slices.Contains(c.Declined, rec.Step) {
 			c.Declined = append(c.Declined, rec.Step)
 		}
