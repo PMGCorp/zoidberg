@@ -187,8 +187,9 @@ The webhook got these two messages (a run that waits for another person to confi
   references. The run's error is left out, since it can quote what a step printed;
   `failed_step` and `parked_step` say where to look, and `runs show` has the rest.
 - **It never fails the run.** The reference is resolved first, which can wait for a password
-  manager to be unlocked; then each message is a POST of at most 5 seconds, and redirects are
-  followed only to the same host. One that fails, takes longer or can't be sent leaves a
+  manager to be unlocked; then each message is a POST of at most 5 seconds. A 307 or 308 redirect to
+  the same host is followed; no other redirect is, since the message would not arrive with it.
+  A message that fails, takes longer, can't be sent or is answered with such a redirect leaves a
   warning on stderr that says why, never with the URL, and the run goes on. Ctrl-C or SIGTERM
   while the start message is being sent stops it, and the run, at once, and no end message
   is sent. A run that doesn't start sends none: a dry run, one that finds another run in progress (exit code 4), a new run that finds a parked one (it is refused, exit code 4), or a `--resume` that is refused or comes before the run is due (exit code 12).

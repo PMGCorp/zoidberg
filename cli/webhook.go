@@ -214,11 +214,14 @@ func (w *webhook) send(ctx context.Context, event, what string) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	// The context bounds it; NewClient keeps redirects to the same host.
-	resp, err := httpexec.NewClient().Do(req)
+	resp, err := webhookClient().Do(req)
 	if ue, ok := errors.AsType[*url.Error](err); ok {
 		// It quotes the URL, in Go's form of it: say only what went wrong.
 		err = ue.Err
+	}
+	// This one quotes what the receiver sent as the address, which can hold the URL's own secret.
+	if err != nil && strings.HasPrefix(err.Error(), "failed to parse Location header") {
+		err = errors.New("it answered with a redirect to an address that is not valid")
 	}
 	if err != nil {
 		w.warnf("%v", err)
@@ -226,9 +229,29 @@ func (w *webhook) send(ctx context.Context, event, what string) {
 	}
 	defer resp.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode/100 != 2 {
+	switch resp.StatusCode / 100 {
+	case 2:
+	case 3:
+		w.warnf("%s, a redirect that isn't followed", resp.Status)
+	default:
 		w.warnf("%s", resp.Status)
 	}
+}
+
+// webhookClient follows a redirect only when the message goes with it: a 307 or 308, on the same
+// host. A 301, 302 or 303 would be followed as a GET without the message, and its answer would
+// pass for the message's. A redirect that isn't followed is the answer, so no error names an
+// address.
+func webhookClient() *http.Client {
+	client := httpexec.NewClient()
+	sameHost := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.Method != http.MethodPost || sameHost(req, via) != nil {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	return client
 }
 
 // warnf warns that a message wasn't delivered. The warnings never quote
