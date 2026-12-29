@@ -13,7 +13,7 @@ import (
 
 // A webhook that answers with a redirect has the message only when the redirect
 // is a 307 or 308 on the same host, which is followed with it. Every other one
-// warns, without the webhook's address.
+// warns, without the webhook's address. A 300 or 304 is not called a redirect.
 func TestWebhookRedirects(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg := writeConfig(t, reasonTargets)
@@ -29,7 +29,7 @@ func TestWebhookRedirects(t *testing.T) {
 	other := httptest.NewServer(http.HandlerFunc(receive))
 	defer other.Close()
 
-	for _, code := range []int{301, 302, 303, 307, 308} {
+	for _, code := range []int{300, 301, 302, 303, 304, 307, 308} {
 		for name, to := range map[string]string{
 			"same host":    "/moved/s3cr3t-path",
 			"other host":   other.URL + "/moved/s3cr3t-path",
@@ -75,6 +75,10 @@ func TestWebhookRedirects(t *testing.T) {
 				if !strings.Contains(errOut, "didn't get the "+event+" message: ") {
 					t.Errorf("%d %s: no warning for the %s message:\n%s", code, name, event, errOut)
 				}
+			}
+			if status := fmt.Sprintf("%d %s", code, http.StatusText(code)); (code == 300 || code == 304) &&
+				(!strings.Contains(errOut, "message: "+status+";") || strings.Contains(errOut, "redirect")) {
+				t.Errorf("%d %s: want the status alone:\n%s", code, name, errOut)
 			}
 			for _, secret := range []string{"s3cr3t", "/hooks", "/moved", "127.0.0.1"} {
 				if strings.Contains(errOut, secret) {

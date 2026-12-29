@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -229,14 +230,18 @@ func (w *webhook) send(ctx context.Context, event, what string) {
 	}
 	defer resp.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	switch resp.StatusCode / 100 {
-	case 2:
-	case 3:
+	switch code := resp.StatusCode; {
+	case code/100 == 2:
+	case slices.Contains(redirects, code):
 		w.warnf("%s, a redirect that isn't followed", resp.Status)
 	default:
 		w.warnf("%s", resp.Status)
 	}
 }
+
+// redirects are the statuses that send a request to another address. A 300 or a
+// 304 doesn't.
+var redirects = []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect}
 
 // webhookClient follows a redirect only when the message goes with it: a 307 or 308, on the same
 // host. A 301, 302 or 303 would be followed as a GET without the message, and its answer would
