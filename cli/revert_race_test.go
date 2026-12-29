@@ -1,0 +1,142 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// onText calls then, once, as soon as text has been written to it.
+type onText struct {
+	buf  bytes.Buffer
+	text string
+	then func()
+}
+
+func (w *onText) Write(p []byte) (int, error) {
+	w.buf.Write(p)
+	if then := w.then; then != nil && strings.Contains(w.buf.String(), w.text) {
+		w.then = nil
+		then()
+	}
+	return len(p), nil
+}
+
+// runUntil runs args, calling then when text first shows, on stdout or stderr:
+// that forces what then does to happen between two points of the command.
+func (c *revCtx) runUntil(text string, then func(), args ...string) (string, error) {
+	c.t.Helper()
+	root := New("tool", c.tool.systems()...)
+	w := &onText{text: text, then: then}
+	root.SetOut(w)
+	root.SetErr(w)
+	root.SetIn(strings.NewReader(""))
+	root.SetArgs(append([]string{"--state-dir", c.state, "--config", c.cfg}, args...))
+	err := root.ExecuteContext(c.t.Context())
+	if w.then != nil {
+		c.t.Fatalf("%q was never written:\n%s", text, w.buf.String())
+	}
+	return w.buf.String(), err
+}
+
+// paused starts a run on prod and holds it while it applies step b. It gives
+// the run's ID, and what lets the run go on and waits for it to end.
+func (c *revCtx) paused() (id string, finish func()) {
+	c.t.Helper()
+	root := New("tool", c.tool.systems()...)
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"--state-dir", c.state, "--config", c.cfg, "--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship", "--output", "json"})
+	reached, release, done := make(chan string, 1), make(chan struct{}), make(chan error, 1)
+	c.tool.b.onApply = func() {
+		c.tool.b.onApply = nil
+		reached <- runIDOf(c.t, out.String())
+		<-release
+	}
+	go func() { done <- root.ExecuteContext(c.t.Context()) }()
+	select {
+	case id = <-reached:
+	case err := <-done:
+		c.t.Fatalf("the run ended before step b: %v", err)
+	}
+	return id, func() {
+		c.t.Helper()
+		close(release)
+		if err := <-done; err != nil {
+			c.t.Fatal(err)
+		}
+	}
+}
+
+func (c *revCtx) undone() int { return c.tool.ua.applies + c.tool.ub.applies + c.tool.uc.applies }
+
+// The run goes on and ends between the revert's read of the history and its
+// lock: the revert would undo only what it read, so it undoes nothing.
+func TestRevertStartedAsTheRunEnds(t *testing.T) {
+	c := newRevCtx(t)
+	id, finish := c.paused()
+
+	got, err := c.runUntil("undoing run ", finish,
+		"--target", "prod", "s", "r", "ship", "--revert", id, "--reason", "CHG-2 undo")
+	wantCode(t, err, ExitLocked, "changed while this revert was starting, so nothing was undone; run the revert again")
+	if c.undone() != 0 {
+		t.Errorf("undone %d steps:\n%s", c.undone(), got)
+	}
+
+	if out, errOut, err := c.undo(id); err != nil || c.undone() != 3 {
+		t.Errorf("run again: err %v, undone %d\n%s%s", err, c.undone(), out, errOut)
+	}
+}
+
+// Another run changes the same step between the two: the run to revert is
+// that one, as it is when the revert starts after it.
+func TestRevertStartedAsAnotherRunChangesTheSameStep(t *testing.T) {
+	c := newRevCtx(t)
+	id := c.ship()
+	var later string
+	got, err := c.runUntil("undoing run ", func() {
+		c.tool.b.done = false
+		later = c.ship()
+	}, "--target", "prod", "s", "r", "ship", "--revert", id, "--reason", "CHG-2 undo")
+	wantCode(t, err, ExitUsage, "revert run "+short(later)+" instead")
+	if c.undone() != 0 {
+		t.Errorf("undone %d steps:\n%s", c.undone(), got)
+	}
+}
+
+// A plan of a revert is for the steps it shows: a run that ends while it is
+// applied makes it a plan for other steps.
+func TestRevertPlanAppliedAsTheRunEnds(t *testing.T) {
+	c := newRevCtx(t)
+	setClock(t, utcTime("2026-03-02 10:00"), "UTC")
+	file := filepath.Join(t.TempDir(), "undo.plan")
+	as(t, "alice")
+	id, finish := c.paused()
+	c.mustRun("--target", "prod", "s", "r", "ship", "--revert", id, "--reason", "CHG-2 undo", "--plan", file)
+	as(t, "bob")
+	c.mustRun("plan", "approve", file)
+	got, err := c.runUntil("undoing run ", finish, "apply", file)
+	wantCode(t, err, ExitPlanRefused, "nothing was undone; make a new plan")
+	if c.undone() != 0 {
+		t.Errorf("undone %d steps:\n%s", c.undone(), got)
+	}
+}
+
+// --undo-on-failure reads the history after the failed run has ended, so the
+// same holds there.
+func TestUndoOnFailureAsAnotherRunChangesTheSameStep(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.c.applyErr = errors.New("boom")
+	got, err := c.runUntil("undoing the steps it changed", func() {
+		c.tool.c.applyErr = nil
+		c.tool.a.done = false
+		c.ship()
+	}, "--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship", "--undo-on-failure")
+	wantCode(t, err, ExitFailed, "couldn't undo it: run ")
+	if c.undone() != 0 {
+		t.Errorf("undone %d steps:\n%s", c.undone(), got)
+	}
+}
