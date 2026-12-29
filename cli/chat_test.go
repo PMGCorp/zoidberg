@@ -344,6 +344,17 @@ func TestChatBracesCostOnlyInTeams(t *testing.T) {
 			t.Errorf("%s: a reason with %d braces: whole %t, want %t", format, len(braces), got, whole)
 		}
 	}
+	// Nor do they cost a Slack message's first line, or what its notification shows.
+	m.Target = strings.Repeat("{", chatName-10)
+	body, err := webhookBody("slack", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, pieces := readChat(t, "slack", body)
+	text, _ := chatText("slack", pieces)
+	if line, _, _ := strings.Cut(text, "\n"); !strings.HasSuffix(line, " on "+m.Target) || !strings.Contains(top, " on "+m.Target+": ") {
+		t.Errorf("a target of braces is cut: %q, %q", line, top)
+	}
 }
 
 // The values go to Slack in elements of 3000 characters or less, and Teams never gets two braces in
