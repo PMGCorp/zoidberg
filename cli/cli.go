@@ -775,6 +775,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if startedRefusal != "" {
 		return refused("%s", startedRefusal)
 	}
+	var actionSteps []engine.Step // the action's own, when steps are a revert's
 	var reverting *revert
 	if o.revert != "" {
 		var err error
@@ -815,7 +816,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		if reverting.unfinished && !dryRun && stateRunID(cmd.Context(), dir) == reverting.id && parkedRunID(cmd.Context(), dir) != reverting.id {
 			fmt.Fprintf(env.Prompt, "note: run %s didn't finish, and this revert replaces its state, so it can't be resumed afterwards\n", short(reverting.id))
 		}
-		steps = reverting.steps
+		actionSteps, steps = steps, reverting.steps
 		reverting.noteHalf(env.Prompt)
 	}
 	var targetName string
@@ -1027,12 +1028,28 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		r.Awaiting = func(step, who, command string) { wh.awaiting(ctx, step, who, command) }
 		defer func() { wh.end(cmd.Context(), err) }()
 	}
+	var checked *revertDir
+	if reverting != nil && !dryRun {
+		was := engine.Options{Version: act.Version, Target: targetName}
+		checked = &revertDir{Dir: dir, rv: reverting, steps: actionSteps, o: was}
+		r.Dir = checked
+	}
 	if o.undoOnFailure {
 		noteNotUndoable(env.Prompt, strings.Join(path, " "), r.Steps)
 	}
 	err = r.Run(ctx, env)
 	if errors.Is(err, context.Canceled) {
 		err = lostErr(ctx, err) // lost while the engine took the run's own lock
+	}
+	if checked != nil && checked.refused != nil {
+		switch why := checked.refused; {
+		case o.apply != nil:
+			return refused("%s: %v; make a new plan", name, why)
+		case errors.Is(why, errRevertStale):
+			return withCode(ExitLocked, fmt.Errorf("%s: %w; run the revert again", name, why))
+		default:
+			return withCode(ExitUsage, fmt.Errorf("%s: %w", name, why))
+		}
 	}
 	if se, ok := errors.AsType[*engine.StepError](err); ok && resume && se.Phase != "ask" && !dryRun && reverting == nil && !o.undoOnFailure && ctx.Err() == nil {
 		// A resume that failed again, at a step that isn't a gate or a manual step: the person is trying to go

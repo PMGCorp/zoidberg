@@ -146,6 +146,48 @@ func revertOf(ctx context.Context, dir store.Dir, run string, steps []engine.Ste
 	return rv, nil
 }
 
+// A revertDir is the Dir of a revert. What rv undoes was read before the lock
+// was held, and since then the run may have gone on or ended, or another run
+// may have changed the same things: Lock reads it again, and gives the lock only
+// when nothing has changed.
+type revertDir struct {
+	store.Dir
+	rv    *revert
+	steps []engine.Step // the action's
+	o     engine.Options
+	// refused is why Lock gave no lock after taking it.
+	refused error
+}
+
+// errRevertStale means the history of the run a revert undoes changed while the
+// revert was starting.
+var errRevertStale = errors.New("changed while this revert was starting, so nothing was undone")
+
+func (d *revertDir) Lock(ctx context.Context) (store.Lease, error) {
+	lease, err := d.Dir.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now, err := revertOf(ctx, d.Dir, d.rv.id, d.steps, d.o)
+	if err == nil && now.history() != d.rv.history() {
+		err = fmt.Errorf("the history of run %s %w", short(d.rv.id), errRevertStale)
+	}
+	if err != nil {
+		d.refused = err
+		return nil, errors.Join(err, lease.Close())
+	}
+	return lease, nil
+}
+
+// history is what a revert read in the audit log, to compare two reads of it.
+func (rv *revert) history() string {
+	names := make([]string, len(rv.steps))
+	for i, s := range rv.steps {
+		names[i] = s.Name()
+	}
+	return fmt.Sprintf("%q %q %q %q %q %q %q %t %t %t", names, rv.failed, rv.found, rv.declined, rv.cut, rv.marked, rv.last, rv.lost, rv.unended, rv.unfinished)
+}
+
 // noteMarked says which steps of the run a revert undoes were marked done by hand: it doesn't undo them.
 func (rv *revert) noteMarked(w io.Writer) {
 	for _, s := range rv.marked {
@@ -228,6 +270,8 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 	rv.noteHalf(env.Prompt)
 	o.Resume, o.AllowChanged, o.Reverts, o.MarkDone = false, false, id, ""
 	o.Plan, o.NoChange, o.Started = nil, nil, nil
+	dir := &revertDir{Dir: o.Dir, rv: rv, steps: steps, o: o}
+	o.Dir = dir
 	before := env.NotUndone
 	// The undo is a run like any other: the target's webhook hears of it.
 	wh := hook()
@@ -242,6 +286,12 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 		err = lostErr(ctx, err) // lost while the engine took the run's own lock again
 	}
 	wh.end(ctx, withCode(runCode(ctx, err), err))
+	if errors.Is(dir.refused, errRevertStale) {
+		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w; undo the run with --revert %s", dir.refused, id))
+	}
+	if dir.refused != nil {
+		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", dir.refused))
+	}
 	if err != nil {
 		next := "continue the undo with --revert " + id + " --resume"
 		if !started {
