@@ -257,14 +257,20 @@ func (g *globals) stepsOf(action, target, ran string, params map[string]string) 
 	if act.Build != nil {
 		steps = quietBuild(act, Values(maps.Clone(params)))
 	}
-	if engine.Fingerprint(act.Version, steps) == ran {
+	return asRan(act.Version, steps, target, ran)
+}
+
+// asRan is steps as the run with fingerprint ran had them, or nil when it had
+// others.
+func asRan(version string, steps []engine.Step, target, ran string) []engine.Step {
+	if engine.Fingerprint(version, steps) == ran {
 		return steps
 	}
 	// A target that asks for a yes adds a gate first. Only its name is in the
 	// fingerprint, so the targets file isn't read for it.
 	if target != "" {
 		steps = append([]engine.Step{&engine.Gate{StepName: "target " + target}}, steps...)
-		if engine.Fingerprint(act.Version, steps) == ran {
+		if engine.Fingerprint(version, steps) == ran {
 			return steps
 		}
 	}

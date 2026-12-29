@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PMGCorp/zoidberg/store"
 )
@@ -331,5 +332,31 @@ func TestChangesOfAStepThatNeverApplied(t *testing.T) {
 				t.Errorf("failed = %v, want %v", ch.Failed, tc.want)
 			}
 		})
+	}
+}
+
+// A gate, a wait and a polling step call no Apply, so none was applying when a
+// run stopped there; a person may have been doing a manual step.
+func TestInProgressNamesOnlyAStepThatMayHaveApplied(t *testing.T) {
+	plain := &fakeStep{name: "s"}
+	for _, tc := range []struct {
+		name  string
+		step  Step
+		named bool
+	}{
+		{"a step", plain, true},
+		{"one with an undo", Undo(plain, &fakeStep{name: "undo"}), true},
+		{"a used action's", rename(plain, "use/s"), true},
+		{"a manual step", &Manual{StepName: "s"}, true},
+		{"a gate", &Gate{StepName: "s"}, false},
+		{"a wait", WaitFor("s", time.Hour), false},
+		{"a used action's wait", rename(WaitFor("s", time.Hour), "use/s"), false},
+		{"a polling step", Limit(plain, Limits{Poll: time.Second, Within: time.Minute}), false},
+	} {
+		c := &RunChanges{Cut: [][]string{{"first"}}}
+		got := c.InProgress([]Step{&fakeStep{name: "first"}, tc.step, &fakeStep{name: "after"}})
+		if named := slices.Contains(got, tc.step.Name()); named != tc.named || !named && len(got) > 0 {
+			t.Errorf("%s: %q", tc.name, got)
+		}
 	}
 }

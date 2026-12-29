@@ -23,8 +23,18 @@ type revert struct {
 	steps  []engine.Step
 	failed []string
 	// found are steps a resume found done that the run may have done itself,
-	// and declined the manual steps answered no: it can't undo these either.
-	found, declined []string
+	// declined the manual steps answered no, and cut those that may have been
+	// applying when the run stopped with no end line: it can't undo these either.
+	found, declined, cut []string
+	// lost is set when the run stopped with no end line and the tool's steps
+	// aren't the ones it had, so which was applying can't be told. last is the
+	// step it finished last then.
+	lost bool
+	last string
+	// unended is set when the run's last invocation has no end line, and lock
+	// is what the run's lock said before the log was read.
+	unended bool
+	lock    lockState
 	// marked are the steps an operator marked done by hand: the run didn't change them.
 	marked []string
 	// unfinished is set when the run didn't end well: it failed, or was killed.
@@ -59,13 +69,31 @@ func resolveRun(ctx context.Context, audit store.Audit, run string) (string, err
 	return "", fmt.Errorf("%q is the start of %d runs' IDs; give more of it", run, len(ids))
 }
 
-// revertOf finds what run changed in the action's audit log and returns the
-// steps that undo it, from the action's own steps. It returns nil steps when
-// the run changed nothing.
-func revertOf(ctx context.Context, audit store.Audit, run string, steps []engine.Step) (*revert, error) {
+// revertOf finds what run changed in the action's audit log in dir and returns
+// the steps that undo it, from the action's own steps. It returns nil steps
+// when the run changed nothing. o has the version and target of the run.
+func revertOf(ctx context.Context, dir store.Dir, run string, steps []engine.Step, o engine.Options) (*revert, error) {
+	audit := dir.Audit()
 	id, err := resolveRun(ctx, audit, run)
 	if err != nil {
 		return nil, fmt.Errorf("%w in this action's history for this target and these values (runs lists them)", err)
+	}
+	// Asked before the log is read: a run that has no end line and no lock
+	// now had stopped, and isn't one that ended in between.
+	lock := lockUnknown
+	switch err := dir.Held(ctx); {
+	case err == nil:
+		lock = lockFree
+	case errors.Is(err, store.ErrLocked):
+		// The lock is this run's only if the state is; another run's means
+		// this one had stopped.
+		switch stateRunID(ctx, dir) {
+		case id:
+			lock = lockHeld
+		case "":
+		default:
+			lock = lockFree
+		}
 	}
 	changes, err := engine.ChangesOf(ctx, audit, id)
 	if err != nil {
@@ -79,7 +107,19 @@ func revertOf(ctx context.Context, audit store.Audit, run string, steps []engine
 		return nil, fmt.Errorf("run %s changed %s after run %s, so undoing run %s now would undo that change; revert run %s instead",
 			short(l.ID), strings.Join(l.Steps, ", "), short(id), short(id), short(l.ID))
 	}
-	rv := &revert{id: id, steps: engine.Revert(steps, changes.Changed), marked: changes.MarkedDone, unfinished: changes.Result != "ok"}
+	rv := &revert{id: id, steps: engine.Revert(steps, changes.Changed), marked: changes.MarkedDone, unfinished: changes.Result != "ok", unended: changes.Unended, lock: lock}
+	// What the run had as steps: the action's, with the gate of a target that
+	// asks for a yes first.
+	ran := asRan(o.Version, steps, o.Target, changes.Process)
+	var doubt []string
+	if ran != nil {
+		doubt = changes.InProgress(ran)
+	} else if len(changes.Cut) > 0 {
+		rv.lost = true
+		if done := changes.Cut[len(changes.Cut)-1]; len(done) > 0 {
+			rv.last = done[len(done)-1]
+		}
+	}
 	// One note a step. A step the run changed is undone, and one marked done
 	// has its own note.
 	told := slices.Concat(changes.Changed, changes.MarkedDone)
@@ -89,10 +129,8 @@ func revertOf(ctx context.Context, audit store.Audit, run string, steps []engine
 			*to = append(*to, step)
 		}
 	}
-	// A step found done after it failed or was answered no may be the run's
-	// work, and is no longer half made.
 	for _, step := range changes.Skipped {
-		if slices.Contains(changes.Failed, step) || slices.Contains(changes.Declined, step) {
+		if slices.Contains(changes.Failed, step) || slices.Contains(changes.Declined, step) || slices.Contains(doubt, step) {
 			tell(&rv.found, step)
 		}
 	}
@@ -101,6 +139,9 @@ func revertOf(ctx context.Context, audit store.Audit, run string, steps []engine
 	}
 	for _, step := range changes.Failed {
 		tell(&rv.failed, step)
+	}
+	for _, step := range doubt {
+		tell(&rv.cut, step)
 	}
 	return rv, nil
 }
@@ -113,7 +154,9 @@ func (rv *revert) noteMarked(w io.Writer) {
 }
 
 // half says whether the run may have changed something that a revert doesn't undo.
-func (rv *revert) half() bool { return len(rv.failed)+len(rv.found)+len(rv.declined) > 0 }
+func (rv *revert) half() bool {
+	return rv.lost || len(rv.failed)+len(rv.found)+len(rv.declined)+len(rv.cut) > 0
+}
 
 // noteHalf says which steps of the run a revert undoes may be half done: it doesn't undo them.
 func (rv *revert) noteHalf(w io.Writer) {
@@ -127,6 +170,27 @@ func (rv *revert) noteHalf(w io.Writer) {
 	}
 	for _, s := range rv.declined {
 		fmt.Fprintf(w, "note: step %s was answered no, and part of it may have been done; %s\n", name(s), check)
+	}
+	// As runs show says of a run with no end line, unless it is still going
+	// or the lock can't tell.
+	how, was := "the run stopped with no end recorded", "step %s was in progress when the run stopped, with no end recorded, and may have changed something"
+	switch {
+	case rv.unended && rv.lock == lockHeld:
+		how = "the run is in progress"
+		was = how + ", and step %s may have changed something"
+	case rv.unended && rv.lock == lockUnknown:
+		how = "the run has no recorded end"
+		was = how + ", and step %s may have changed something"
+	}
+	for _, s := range rv.cut {
+		fmt.Fprintf(w, "note: "+was+"; %s\n", name(s), check)
+	}
+	if rv.lost {
+		last := ""
+		if rv.last != "" {
+			last = " (the last step it finished was " + name(rv.last) + ")"
+		}
+		fmt.Fprintf(w, "note: %s, and this tool's steps have changed since, so which step was in progress can't be told%s: check by hand what it may have changed\n", how, last)
 	}
 }
 
@@ -148,7 +212,7 @@ func notUndone(events []engine.Event) []string {
 // own. It returns the failure, with what went wrong undoing it if something did;
 // whole says that every step the run changed was undone.
 func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, failure error, hook func() *webhook) (whole bool, err error) {
-	rv, err := revertOf(ctx, o.Dir.Audit(), id, steps)
+	rv, err := revertOf(ctx, o.Dir, id, steps, o)
 	if err != nil {
 		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", err))
 	}
