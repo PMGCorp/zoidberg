@@ -30,6 +30,9 @@ type sharedStore struct {
 	// taking, when set, is asked before a lock is taken; an error from it is
 	// the answer.
 	taking func(ctx context.Context, key string) error
+	// reading, when set, is asked before an audit log is read; an error from it
+	// is the answer.
+	reading func(ctx context.Context, key string) error
 }
 
 func withSharedStore(t *testing.T) *sharedStore {
@@ -52,6 +55,26 @@ type sharedDir struct {
 	store.Dir
 	s   *sharedStore
 	key string
+}
+
+func (d sharedDir) Audit() store.Audit {
+	if d.s.reading == nil {
+		return d.Dir.Audit()
+	}
+	return sharedAudit{d.Dir.Audit(), d.s, d.key}
+}
+
+type sharedAudit struct {
+	store.Audit
+	s   *sharedStore
+	key string
+}
+
+func (a sharedAudit) Read(ctx context.Context, fn func(store.Line) bool) error {
+	if err := a.s.reading(ctx, a.key); err != nil {
+		return err
+	}
+	return a.Audit.Read(ctx, fn)
 }
 
 func (d sharedDir) Lock(ctx context.Context) (store.Lease, error) {

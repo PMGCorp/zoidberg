@@ -174,6 +174,11 @@ func (d *revertDir) Lock(ctx context.Context) (store.Lease, error) {
 	if err == nil && now.history() != d.rv.history() {
 		err = fmt.Errorf("the history of run %s %w", short(d.rv.id), errRevertStale)
 	}
+	// A run stopped here ends as one stopped just before or after does: what
+	// the read says then is of the stop, not of the history.
+	if err != nil && ctx.Err() != nil {
+		return nil, errors.Join(ctx.Err(), lease.Close())
+	}
 	if err != nil {
 		d.refused = err
 		return nil, errors.Join(err, lease.Close())
