@@ -220,8 +220,11 @@ func nothingApplied(r *Result) string {
 }
 
 func didNothing(undo string) string {
-	return fmt.Sprintf("%q did nothing, because its check already said \"undone\" when the revert reached it. Look at the fake first (a shell, ssh or http fake with no Func says done), then at the undo's check. It may also be that a later step's undo had already taken the work back.", undo)
+	return fmt.Sprintf("%q did nothing, because its check already said \"undone\" when the revert reached it. Look at the fake first (a shell, ssh or http fake with no Func says done), then at the undo's check.", undo)
 }
+
+// tookBack is added to didNothing where a later step's undo can be why.
+const tookBack = " It may also be that a later step's undo had already taken the work back."
 
 // undoAndRunAgain reverts the first run, twice, and runs the action again to
 // see that what was undone is done again.
@@ -265,7 +268,7 @@ func (x *Tool) undoAndRunAgain(values cli.Values, run string) bool {
 	for _, name := range idle {
 		for method, steps := range map[string][]string{"StaysDone": x.staysDone, "RunsAgain": x.runsAgain} {
 			if slices.Contains(steps, name) {
-				problems = append(problems, fmt.Sprintf("step %q is named %s, but %s", name, method, didNothing(engine.RevertPrefix+name)))
+				problems = append(problems, fmt.Sprintf("step %q is named %s, but %s", name, method, didNothing(engine.RevertPrefix+name)+tookBack))
 			}
 		}
 	}

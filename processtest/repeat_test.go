@@ -314,8 +314,13 @@ func TestSafeToRepeatSaysWhatBreaks(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			log = nil
-			if got := repeat(t, c.set, c.steps...); !strings.Contains(got, c.want) || strings.Contains(got, "\n---\n") {
+			got := repeat(t, c.set, c.steps...)
+			if !strings.Contains(got, c.want) || strings.Contains(got, "\n---\n") {
 				t.Errorf("want one failure with %q, got:\n%s", c.want, got)
+			}
+			// The work of a step that still says done was not taken back.
+			if strings.Contains(got, "still says done") && strings.Contains(got, "taken the work back") {
+				t.Errorf("a later undo is blamed for a step that still says done:\n%s", got)
 			}
 		})
 	}
