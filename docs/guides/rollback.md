@@ -89,7 +89,8 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   the revert names it, as one that may have changed something. That is the first step, in the tool's order,
   that the log doesn't show completed. A [gate](../concepts.md#manual-steps-and-gates) or a
   [waiting step](timeouts-and-retries.md#waiting-for-a-job-to-finish) changes nothing and
-  isn't named. When the tool's steps have changed since the run, the revert can't tell which step it was, and
+  isn't named, except a waiting step whose check is its change ([`check-is-apply`](linting.md#check-is-apply)).
+  When the steps the tool gives now aren't the ones the run had, the revert can't tell which step it was, and
   names the last one the log shows finished. While the run is still going, a dry run says it is in progress,
   and a revert stops at the lock.
 - **A revert is a run.** It takes the action's lock, keeps its state, writes the audit log, and shows in `runs`

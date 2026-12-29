@@ -131,3 +131,46 @@ func TestUndoOnFailureNamesAStepOfAKilledRun(t *testing.T) {
 		t.Errorf("exit %d, a undone %d times: %v\n%s\n%s", ExitCode(err), c.tool.ua.applies, err, out, errOut)
 	}
 }
+
+// A resume that fails at the step the kill stopped at, without applying it,
+// leaves that step named as the kill's. With other steps in the tool by then,
+// the revert still says it can't tell.
+func TestRevertAfterAResumeFailsAtTheKilledStep(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		changed bool
+		want    string
+	}{
+		{"same steps", false, `note: step "b" was in progress when the run stopped`},
+		{"other steps", true, "so which step was in progress can't be told"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newRevCtx(t)
+			id := c.killedInApply(false, nil)
+			c.tool.a.done, c.tool.b.checkErr = true, fmt.Errorf("can't connect")
+			if out, errOut, err := c.run("--target", "prod", "s", "r", "ship", "--resume", "--reason", "CHG-1 again"); ExitCode(err) != ExitFailed {
+				t.Fatalf("%v\n%s\n%s", err, out, errOut)
+			}
+			c.tool.askBeforeC = tc.changed
+			out, errOut, err := c.undo(id, "--dry-run")
+			if err != nil || !strings.Contains(errOut, tc.want) || strings.Contains(errOut, "b failed in that run") {
+				t.Errorf("%v\n%s\n%s", err, out, errOut)
+			}
+		})
+	}
+}
+
+// A step a resume never applied isn't said to have failed and maybe changed
+// something because an invocation before it was killed.
+func TestRevertAfterAKillDoesNotBlameALaterStep(t *testing.T) {
+	c := newRevCtx(t)
+	id := c.killedInApply(false, nil)
+	c.tool.a.done, c.tool.c.checkErr = true, fmt.Errorf("can't connect")
+	if out, errOut, err := c.run("--target", "prod", "s", "r", "ship", "--resume", "--reason", "CHG-1 again"); ExitCode(err) != ExitFailed {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	out, errOut, err := c.undo(id, "--dry-run")
+	if err != nil || strings.Contains(errOut, "failed in that run") || c.tool.b.applies != 1 {
+		t.Errorf("b applied %d times: %v\n%s\n%s", c.tool.b.applies, err, out, errOut)
+	}
+}

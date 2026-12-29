@@ -197,10 +197,10 @@ type RunChanges struct {
 	// gives none or more than one.
 	Process string
 
-	// What note has seen: an invocation with no end line yet, one that was
-	// killed, the steps completed so far, whether the invocation stopped at a
-	// step, and whether the log gives more than one fingerprint.
-	open, killed   bool
+	// What note has seen: an invocation with no end line yet, the steps
+	// completed so far, whether the invocation stopped at a step, and whether
+	// the log gives more than one fingerprint.
+	open           bool
 	done           []string
 	stopped, mixed bool
 }
@@ -208,7 +208,8 @@ type RunChanges struct {
 // InProgress gives the steps that may have been applying when an invocation of
 // the run stopped with no end line: for each, the first of steps, the run's own
 // list in order, that no line had shown completed. A gate, a wait and a polling
-// step call no Apply, so none of them is given.
+// step call no Apply, so none of them is given, except a polling step whose
+// check is its change (RuleCheckIsApply).
 func (c *RunChanges) InProgress(steps []Step) []string {
 	var names []string
 	for _, done := range c.Cut {
@@ -217,7 +218,7 @@ func (c *RunChanges) InProgress(steps []Step) []string {
 			continue
 		}
 		s := steps[i]
-		if _, gate := s.(*Gate); gate || waiterOf(s) != nil || LimitsOf(s).Poll > 0 {
+		if _, gate := s.(*Gate); gate || waiterOf(s) != nil || LimitsOf(s).Poll > 0 && !checkIsApply(s) {
 			continue
 		}
 		if !slices.Contains(names, s.Name()) {
@@ -349,11 +350,6 @@ func (c *RunChanges) follow(rec auditRecord) {
 func (c *RunChanges) note(rec auditRecord) {
 	c.follow(rec)
 	switch {
-	case rec.Run == "start" && c.open:
-		// The invocation before this one was killed: what it did to a step
-		// isn't in the log.
-		c.killed = true
-		c.Result = ""
 	case rec.Run == "start" && rec.Reverts != "":
 		c.open = true
 		c.Reverts = rec.Reverts
@@ -375,7 +371,7 @@ func (c *RunChanges) note(rec auditRecord) {
 			c.MarkedDone = append(c.MarkedDone, rec.Step)
 		}
 		c.Failed = slices.DeleteFunc(c.Failed, func(s string) bool { return s == rec.Step })
-	case rec.Result == Failed && (!rec.NotApplied || c.killed):
+	case rec.Result == Failed && !rec.NotApplied:
 		if !slices.Contains(c.Failed, rec.Step) && !slices.Contains(c.Changed, rec.Step) {
 			c.Failed = append(c.Failed, rec.Step)
 		}
