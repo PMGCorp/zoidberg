@@ -413,3 +413,57 @@ func TestWatchOpenedRunSaysWhatIsTrue(t *testing.T) {
 		t.Errorf("says the store didn't answer:\n%s", frame)
 	}
 }
+
+// A read that answers about a run other than the opened one changes neither
+// the time the opened run is "as of" nor its banner.
+func TestWatchLateAnswerAboutAnotherRun(t *testing.T) {
+	v := listView(80, 30)
+	v.key("j")
+	v.key("l")
+	late := watchRuns()[0]
+	v.setRun(late, watchNow.Add(9*time.Second))
+	has(t, drawn(t, v), "as of 14:32:10")
+	v.setGone(late.r.ID)
+	if frame := drawn(t, v); strings.Contains(frame, "no longer in the history") {
+		t.Errorf("says the opened run is gone:\n%s", frame)
+	}
+	v.setGone(v.open.r.ID)
+	has(t, drawn(t, v), "no longer in the history")
+}
+
+// What is on the screen is found, also where a long value is broken over two
+// rows, inside a word or at a space.
+func TestWatchFindAcrossRows(t *testing.T) {
+	for before := 50; before <= 90; before++ {
+		for _, long := range []string{
+			strings.Repeat("x", before) + "needle" + strings.Repeat("y", 100),
+			strings.Repeat("x", before) + " two needle " + strings.Repeat("y", 100),
+		} {
+			want := "needle"
+			if strings.Contains(long, " ") {
+				want = "two needle"
+			}
+			v := listView(80, 40)
+			v.runs[0].r.Params = map[string]string{"msg": long}
+			v.key("l")
+			drawn(t, v)
+			v.key("/")
+			for _, r := range want {
+				v.key(string(r))
+			}
+			v.key("enter")
+			if frame := drawn(t, v); !strings.Contains(frame, "found on this screen: "+want) {
+				t.Fatalf("%q %d characters in: not found:\n%s", want, before, frame)
+			}
+		}
+	}
+}
+
+// A character written as an emoji, with U+FE0F, takes two columns.
+func TestWatchEmojiWidth(t *testing.T) {
+	for _, s := range []string{"\u26a0\ufe0f", "\u2764\ufe0f", "1\ufe0f\u20e3"} {
+		if got := textWidth(s); got != 2 {
+			t.Errorf("%q: %d columns", s, got)
+		}
+	}
+}

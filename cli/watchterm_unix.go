@@ -219,7 +219,8 @@ func watchScreen(ctx context.Context, in, out *os.File, v *view, rd *runReader, 
 			busy = false
 			switch {
 			case errors.Is(got.err, errGone):
-				v.failing, v.failure, v.gone = time.Time{}, "", true
+				v.failing, v.failure = time.Time{}, ""
+				v.setGone(got.of)
 			case got.err != nil:
 				if v.failing.IsZero() {
 					v.failing = got.at

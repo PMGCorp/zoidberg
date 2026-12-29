@@ -114,6 +114,9 @@ type view struct {
 	filtered      bool
 	pendingG      bool
 	listTop, rows int // of the last drawing: what a page is
+	// joins is what was between a line of the opened run's body and the one
+	// before, where wrap broke a text: "" inside a word, " " at a space.
+	joins map[int]string
 }
 
 // What a key asks of the program.
@@ -140,15 +143,23 @@ func (v *view) setRuns(runs []watched, at time.Time) {
 	}
 }
 
-// setRun replaces one run with a newer reading of it.
+// setRun replaces one run with a newer reading of it. The answer can come after
+// another run was opened.
 func (v *view) setRun(w watched, at time.Time) {
 	if i := v.index(w.r.ID); i >= 0 {
 		v.runs[i] = w
 	}
 	if v.open != nil && v.open.r.ID == w.r.ID {
-		v.open = &w
+		v.open, v.read = &w, at
 	}
-	v.read = at
+}
+
+// setGone says that the run with id is no longer in the history, if it is still
+// the opened one.
+func (v *view) setGone(id string) {
+	if v.open != nil && v.open.r.ID == id {
+		v.gone = true
+	}
 }
 
 func (v *view) index(id string) int {
@@ -267,11 +278,24 @@ func (v *view) find(by int, here bool) {
 	} else {
 		body, _ := v.runLines(v.read)
 		rows, cont := v.split(body)
-		// A row is searched with as much of the next as could finish the text.
+		// A row is searched with as much of the next as could finish the text,
+		// when the two are one line or one text that was wrapped.
+		line := -1 // the row's line of body
 		for i, row := range rows {
-			if i+1 < len(rows) && cont[i+1] {
-				next := []rune(rows[i+1])
-				row += string(next[:min(len(next), utf8.RuneCountInString(v.query)-1)])
+			if !cont[i] {
+				line++
+			}
+			if i+1 < len(rows) {
+				next, sep, joined := rows[i+1], "", cont[i+1]
+				if !joined {
+					if sep, joined = v.joins[line+1]; joined {
+						next = strings.TrimLeft(next, " ") // the indent
+					}
+				}
+				if joined {
+					rest := []rune(sep + next)
+					row += string(rest[:min(len(rest), utf8.RuneCountInString(v.query)-1)])
+				}
 			}
 			texts = append(texts, row)
 		}
@@ -518,18 +542,29 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 	if r.User != "" {
 		info += " by " + printable.Line(r.User)
 	}
+	v.joins = map[int]string{}
+	wrapped := func(indent, text string, n int) {
+		lines, seps := wrap(text, n)
+		for i, l := range lines {
+			if i > 0 {
+				v.joins[len(body)] = seps[i]
+			}
+			body = append(body, indent+l)
+		}
+	}
 	// Long values go at the end, after what there is to do.
-	var values []string
+	var values string
 	if len(r.Params) > 0 {
 		all := printable.Line(Values(r.Params).String())
 		if textWidth(info)+3+textWidth(all) <= 2*v.w {
 			info += "   " + all
 		} else {
 			info += "   values at the end"
-			values = wrap(all, v.w-2)
+			values = all
 		}
 	}
-	body = append(wrap(info, v.w), "")
+	wrapped("", info, v.w)
+	body = append(body, "")
 
 	var headline string
 	switch text := w.now.text(now); {
@@ -545,13 +580,9 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 			headline += ": " + r.Error
 		}
 	}
-	for _, l := range wrap(printable.Line(headline), v.w-2) {
-		body = append(body, "  "+l)
-	}
+	wrapped("  ", printable.Line(headline), v.w-2)
 	if took := r.tookWords(w.now.held); took != "" {
-		for _, l := range wrap("took "+took, v.w-2) {
-			body = append(body, "  "+l)
-		}
+		wrapped("  ", "took "+took, v.w-2)
 	}
 	body = append(body, "")
 	body = append(body, v.stepRows(w, now)...)
@@ -561,9 +592,9 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 	room := v.h - len(head) - len(v.banner()) - len(v.foot())
 	command := func(label, cmd string) {
 		body = append(body, "")
-		body = append(body, wrap(label, v.w)...)
+		wrapped("", label, v.w)
 		if rows, _ := v.split([]string{"  " + cmd}); len(rows) > room {
-			body = append(body, wrap("Longer than this screen. Make the window bigger to copy it.", v.w)...)
+			wrapped("", "Longer than this screen. Make the window bigger to copy it.", v.w)
 		}
 		body = append(body, "", "  "+cmd)
 	}
@@ -584,11 +615,9 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 	case w.resume != "" && w.now.state != nowRunning:
 		command("To continue it:", w.resume)
 	}
-	if values != nil {
+	if values != "" {
 		body = append(body, "", "Values:", "")
-		for _, l := range values {
-			body = append(body, "  "+l)
-		}
+		wrapped("  ", values, v.w-2)
 	}
 	return body, head
 }
@@ -693,6 +722,11 @@ func commonPrefix(runs []watched) string {
 
 // runeWidth is the columns a terminal gives r.
 func runeWidth(r rune) int {
+	// U+FE0F shows the character before it as an emoji, two columns wide. Behind a
+	// character that is wide by itself this counts one too many, which is harmless.
+	if r == '\ufe0f' {
+		return 1
+	}
 	if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
 		return 0
 	}
@@ -732,19 +766,24 @@ func fit(s string, n int) string {
 
 func pad(s string, n int) string { return s + strings.Repeat(" ", max(0, n-textWidth(s))) }
 
-// wrap breaks s into lines of at most n columns, at spaces where it can.
-func wrap(s string, n int) []string {
+// wrap breaks s into lines of at most n columns, at spaces where it can. seps[i]
+// is what was between lines[i-1] and lines[i].
+func wrap(s string, n int) (lines, seps []string) {
 	n = max(n, 10)
-	var lines []string
+	sep := ""
 	for textWidth(s) > n {
 		at := fitting(s, n)
 		if space := strings.LastIndexByte(s[:at], ' '); space > 0 {
 			at = space
 		}
-		lines = append(lines, s[:at])
+		lines, seps = append(lines, s[:at]), append(seps, sep)
+		sep = ""
+		if s[at] == ' ' {
+			sep = " "
+		}
 		s = strings.TrimLeft(s[at:], " ")
 	}
-	return append(lines, s)
+	return append(lines, s), append(seps, sep)
 }
 
 // shortSpan is a whole number of seconds or minutes, as 10s or 2m.

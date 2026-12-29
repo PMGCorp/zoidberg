@@ -120,6 +120,7 @@ type runReader struct {
 // reading is what one read gave: the list of runs, or the one asked for.
 type reading struct {
 	list    []watched
+	of      string // the ID of the run asked for, or "" for the list
 	one     *watched
 	isList  bool
 	at      time.Time
@@ -144,6 +145,7 @@ func (rd *runReader) read(ctx context.Context, of *runInfo) reading {
 			out.list = append(out.list, rd.watched(ctx, r))
 		}
 	} else {
+		out.of = of.ID
 		runs, err := readAudit(ctx, rd.st, auditLog{key: of.log, action: of.path},
 			runQuery{limit: 1, lines: true, keep: func(r *runInfo) bool { return r.ID == of.ID }},
 			stateRunID(ctx, rd.st.Dir(of.log)), &rd.warn)
