@@ -32,39 +32,40 @@ func TestCanaryWaitStoppedByASignal(t *testing.T) {
 		{name: "in the look, not done", inLook: true, sig: syscall.SIGINT, code: ExitInterrupted},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			var fleetCtx context.Context
-			old := fleetSignals
-			fleetSignals = func(ctx context.Context) (context.Context, func()) {
-				ctx, stop := old(ctx)
-				fleetCtx = ctx
-				return ctx, stop
-			}
-			t.Cleanup(func() { fleetSignals = old })
-			kill := func() {
+			// kill signals this process once and waits until ctx, the one the
+			// fleet reads here, has ended. A second signal would find no handler
+			// and kill the test program.
+			sent := false
+			kill := func(ctx context.Context) {
+				if sent {
+					return
+				}
+				sent = true
 				if err := syscall.Kill(os.Getpid(), tt.sig); err != nil {
 					t.Error(err)
 				}
 				select {
-				case <-fleetCtx.Done():
+				case <-ctx.Done():
 				case <-time.After(10 * time.Second):
 					t.Error("the signal never arrived")
 				}
 			}
 			w := newWaitTool()
 			looking := false
-			w.says = func(_ context.Context, _ *engine.Env) (bool, error) {
+			w.says = func(ctx context.Context, _ *engine.Env) (bool, error) {
 				if !looking || !tt.inLook {
 					return true, nil
 				}
-				kill()
+				kill(ctx)
 				if tt.fails {
 					return false, errors.New("signal: interrupt")
 				}
 				return false, nil
 			}
-			p := fakePauses(t, func(n int) {
+			var p *pauses
+			p = fakePauses(t, func(n int) {
 				if !tt.inLook {
-					kill()
+					kill(p.ctx)
 					return
 				}
 				looking = true

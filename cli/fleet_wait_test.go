@@ -85,13 +85,17 @@ func (w *waitTool) run(t *testing.T, ctx context.Context, cfg, state string, arg
 
 // pauses replaces the fleet's pause with one that only moves the clock on, and
 // calls at with the number of the pause, from 1.
-type pauses struct{ took []time.Duration }
+type pauses struct {
+	took []time.Duration
+	ctx  context.Context // the last pause's
+}
 
 func fakePauses(t *testing.T, at func(n int)) *pauses {
 	clock := newRecClock(t)
 	p := &pauses{}
 	old := fleetPause
-	fleetPause = func(_ context.Context, d time.Duration) {
+	fleetPause = func(ctx context.Context, d time.Duration) {
+		p.ctx = ctx
 		p.took = append(p.took, d)
 		clock.at = clock.at.Add(d)
 		if at != nil {
