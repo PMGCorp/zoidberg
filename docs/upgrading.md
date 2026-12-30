@@ -21,7 +21,7 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 This release only fixes. What each exit code means stays the same.
 
-**Changed:** taking a lock in a shared store now ends by itself when the store doesn't answer within half the lock's lifetime (1 minute with the defaults). The run exits 1 with "the store didn't answer", and says when the lock may be left. It waited until someone stopped it, and an answer that came after that minute ended the run as a lost lock (exit 4).
+**Changed:** taking a lock in a shared store now ends by itself when the store doesn't answer within half the lock's lifetime (1 minute with the defaults). The run exits 1 with "the store didn't answer", and says when the lock may be left. It waited until someone stopped it, and an answer that came after that minute ended the run as a lost lock (exit 4). In a fleet, a lock that isn't answered stops the rollout: the targets that haven't started are `not-started`.
 
 **Changed:** `--revert` that can't read the run's history exits 1, as `apply` does. It exited 2, the code for a wrong command line.
 
