@@ -784,7 +784,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			if o.apply != nil {
 				return planUnfit(name, err)
 			}
-			return withCode(ExitUsage, fmt.Errorf("%s: %w", name, err))
+			return withCode(revertCode(err), fmt.Errorf("%s: %w", name, err))
 		}
 		reverting.noteMarked(env.Prompt)
 		if len(reverting.steps) == 0 {
@@ -1046,7 +1046,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		case errors.Is(why, errRevertStale):
 			return withCode(ExitLocked, fmt.Errorf("%s: %w; run the revert again", name, why))
 		default:
-			return withCode(ExitUsage, fmt.Errorf("%s: %w", name, why))
+			return withCode(revertCode(why), fmt.Errorf("%s: %w", name, why))
 		}
 	}
 	if se, ok := errors.AsType[*engine.StepError](err); ok && resume && se.Phase != "ask" && !dryRun && reverting == nil && !o.undoOnFailure && ctx.Err() == nil {
@@ -1157,6 +1157,16 @@ func planUnfit(name string, why error) error {
 		return withCode(ExitFailed, fmt.Errorf("%s: %w; try again", name, why))
 	}
 	return refused("%s: %v; make a new plan", name, why)
+}
+
+// revertCode is how a revert without a plan ends when it is refused for err. A
+// history that couldn't be read says nothing against the command line: it fails,
+// as applying a plan does.
+func revertCode(err error) int {
+	if _, ok := errors.AsType[*unreadError](err); ok {
+		return ExitFailed
+	}
+	return ExitUsage
 }
 
 // inProgress is the error of a run that another one's lock stops.

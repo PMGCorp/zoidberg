@@ -345,3 +345,47 @@ func TestRevertOfAParkedRunSaysNothingOfResuming(t *testing.T) {
 		t.Errorf("err %v, undone %d\n%s%s", err, undo.applies, out, errOut)
 	}
 }
+
+// A revert without a plan that can't read the history fails as an apply does:
+// the command line was right.
+func TestARevertThatCantReadTheHistoryIsNotAWrongCommandLine(t *testing.T) {
+	blamed := 0
+	for n := 1; ; n++ {
+		s := withSharedStore(t)
+		undo := &fakeStep{name: "undo-first"}
+		tool := touchTool(Action{Name: "failover", Steps: []engine.Step{engine.Undo(&fakeStep{name: "first"}, undo)}})
+		dir := t.TempDir()
+		command := func(args ...string) (string, error) {
+			out, errOut, err := execute(t.Context(), dir, tool, strings.NewReader(""), args...)
+			return out + errOut, err
+		}
+		failover := []string{"postgres", "cluster", "failover"}
+		out, err := command(append(slices.Clone(failover), "--output", "json")...)
+		if err != nil {
+			t.Fatal(err, out)
+		}
+		id := runIDOf(t, out)
+
+		reads := 0
+		s.reading = func(context.Context, string) error {
+			if reads++; reads == n {
+				return errors.New("503 Service Unavailable")
+			}
+			return nil
+		}
+		out, err = command(append(slices.Clone(failover), "--revert", id)...)
+		if reads < n {
+			break
+		}
+		if err == nil || !strings.Contains(err.Error(), "couldn't read the history") {
+			continue // a read that nothing depends on, or that of something else
+		}
+		blamed++
+		if ExitCode(err) != ExitFailed {
+			t.Errorf("read %d: exit %d, %v\n%s", n, ExitCode(err), err, out)
+		}
+	}
+	if blamed < 1 {
+		t.Error("no read of the history stopped the revert")
+	}
+}
