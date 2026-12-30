@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
@@ -102,11 +103,23 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 	defer done()
 	rec := lockRecord{Who: s.who, Token: token(), Since: localNow().UTC()}
 	body := func() []byte { b, _ := json.Marshal(rec); return b }
+	// Taken before the first write, so no later than the start of the one that
+	// landed, in whichever round that is found out: the lease is timed from it.
+	start := time.Now()
+	wrote := false
+	// letGo is for the ways out after a write whose condition failed, where an
+	// earlier try of it may have been what took the lock.
+	letGo := func() string {
+		if !wrote {
+			return ""
+		}
+		return d.letGo(ctx, rec.Token, http.StatusPreconditionFailed)
+	}
 	for range 5 {
 		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("lock %s: %w", d, err)
+			return nil, fmt.Errorf("lock %s: %w%s", d, err, letGo())
 		}
-		start := time.Now()
+		wrote = true
 		etag, err := s.putOwn(wctx, d.lockKey(), body(), "", true)
 		if err == nil {
 			return d.acquired(ctx, wctx, rec, etag, start)
@@ -118,8 +131,11 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 		if errors.Is(err, store.ErrNotExist) {
 			continue // let go just now
 		}
-		if err != nil {
+		if errors.Is(err, errUnreadable) {
 			return nil, err
+		}
+		if err != nil {
+			return nil, fmt.Errorf("lock %s: %w%s", d, cmp.Or(ctx.Err(), err), letGo())
 		}
 		if cur.Token == rec.Token { // ours landed, and the answer didn't say
 			return d.acquired(ctx, wctx, rec, o.etag, start)
@@ -128,16 +144,18 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 			return nil, d.heldBy(cur, o)
 		}
 		// The holder stopped renewing: take over, if no one else just did.
-		start = time.Now()
 		etag, err = s.putOwn(wctx, d.lockKey(), body(), o.etag, false)
 		if err == nil {
 			return d.acquired(ctx, wctx, rec, etag, start)
+		}
+		if isNotFound(err) {
+			continue // the lapsed lock is gone, as when the read finds none
 		}
 		if !isConflict(err) {
 			return nil, d.writeFailed(ctx, rec.Token, err)
 		}
 	}
-	return nil, fmt.Errorf("%w: %s is being taken by others at this moment", store.ErrLocked, d)
+	return nil, fmt.Errorf("%w: %s is being taken by others at this moment%s", store.ErrLocked, d, letGo())
 }
 
 // outlive gives a context for the writes that take a lock: the end of ctx ends
@@ -168,26 +186,39 @@ func (s *s3Store) letGoContext(ctx context.Context) (context.Context, context.Ca
 }
 
 // writeFailed is the error of a write of the lock that failed, other than on
-// its condition. The store may have done it all the same: a lock with this
-// attempt's token is deleted, on the version read.
+// its condition. The store may have done it all the same, also when it then
+// refused a retry.
 func (d *dir) writeFailed(ctx context.Context, token string, err error) error {
-	answer := status(err)
-	if answer >= 400 && answer < 500 {
-		return fmt.Errorf("lock %s: %w", d, cmp.Or(ctx.Err(), err)) // refused: nothing was written
-	}
+	return fmt.Errorf("lock %s: %w%s", d, cmp.Or(ctx.Err(), err), d.letGo(ctx, token, status(err)))
+}
+
+// letGo deletes the lock with this attempt's token, if there is one, on the
+// version read. answer is the status of the last write, 0 for none. It gives
+// what to add to the error when the lock may be left all the same.
+func (d *dir) letGo(ctx context.Context, token string, answer int) string {
 	lctx, cancel := d.s.letGoContext(ctx)
 	defer cancel()
-	cur, o, rerr := d.readLock(lctx)
-	var left string
+	cur, o, err := d.readLock(lctx)
 	switch {
-	case rerr == nil && cur.Token == token:
-		left = d.drop(ctx, o.etag)
-	case rerr != nil && !errors.Is(rerr, store.ErrNotExist) && !errors.Is(rerr, errUnreadable):
-		left = d.mayBeLeft()
-	case answer == 0: // no answer: the write may still be on its way
-		left = d.mayBeLeft()
+	case err == nil && cur.Token == token:
+		return d.drop(ctx, o.etag)
+	case err != nil && !errors.Is(err, store.ErrNotExist) && !errors.Is(err, errUnreadable):
+		// Both refused: there is no right to the lock at all, and saying it may
+		// be left would send everyone with a wrong key to look for one. A write
+		// that landed just before the credentials ended is missed.
+		if denied(answer) && denied(status(err)) {
+			return ""
+		}
+	case answer != 0:
+		return ""
 	}
-	return fmt.Errorf("lock %s: %w%s", d, cmp.Or(ctx.Err(), err), left)
+	// The read failed, or there was no answer and the write may be on its way.
+	return d.mayBeLeft()
+}
+
+// denied says whether a status is what wrong or ended credentials get.
+func denied(code int) bool {
+	return code == http.StatusBadRequest || code == http.StatusUnauthorized || code == http.StatusForbidden
 }
 
 // drop deletes the lock object this attempt wrote, on the version it has. It
@@ -275,6 +306,11 @@ func (d *dir) acquired(ctx, wctx context.Context, rec lockRecord, etag string, s
 		err = fmt.Errorf("%w: the state of %s changed while it was being taken", store.ErrLocked, d)
 	} else if err != nil {
 		err = fmt.Errorf("lock %s: %w", d, err)
+	}
+	// An answer that took longer than a lease is trusted for: it is lost before
+	// it began, and is let go.
+	if err == nil && l.check() != nil {
+		err = fmt.Errorf("lock %s: %w: the store took too long to answer", d, store.ErrLost)
 	}
 	if ctx.Err() != nil {
 		err = fmt.Errorf("lock %s: %w", d, ctx.Err())
