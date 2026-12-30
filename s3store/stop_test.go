@@ -540,3 +540,15 @@ func TestALockWithOurTokenIsOurs(t *testing.T) {
 	}
 	l.Close()
 }
+
+// What outlive starts for a stopped run is over once its release returns.
+func TestOutliveLeavesNothingRunning(t *testing.T) {
+	s := &s3Store{}
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	_, release := s.outlive(ctx)
+	release()
+	if s.cutoff.Load() == 0 {
+		t.Error("release returned before the wait it started had begun")
+	}
+}
