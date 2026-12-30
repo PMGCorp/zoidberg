@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/store"
 )
 
 // The rollout flags of a fleet run: --canary, --max-failures, and --resume with
@@ -21,6 +23,14 @@ import (
 type storeError struct{ error }
 
 func (e *storeError) Unwrap() error { return e.error }
+
+// stopsFleet marks err as a storeError when it is of a store that didn't answer.
+func stopsFleet(err error) error {
+	if errors.Is(err, store.ErrNotAnswering) {
+		return &storeError{err}
+	}
+	return err
+}
 
 // countsAsFailure says whether a target that ended with code counts toward
 // --max-failures: every target that did not succeed, but one that the target's

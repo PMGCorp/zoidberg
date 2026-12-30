@@ -2,7 +2,6 @@ package s3store
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -93,19 +92,25 @@ func (s *s3Store) lapsed(o object) bool { return o.age() > s.ttl+s.grace }
 // Lock takes the lease: it creates the lock object, or takes over one that
 // lapsed. Only one of any number of runs can win either write.
 //
+// No request of it goes on past TTL/2, since a lease isn't trusted for longer:
+// a store that hasn't answered by then is store.ErrNotAnswering.
+//
 // When it fails it leaves no lock of its own, as far as the store answers in a
 // short while, and says so when one may be left. A write that was sent when ctx
 // ended may still land, so it isn't cut off there: it is waited for, and the
 // lock then let go.
 func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 	s := d.s
-	wctx, done := s.outlive(ctx)
-	defer done()
 	rec := lockRecord{Who: s.who, Token: token(), Since: localNow().UTC()}
 	body := func() []byte { b, _ := json.Marshal(rec); return b }
 	// Taken before the first write, so no later than the start of the one that
 	// landed, in whichever round that is found out: the lease is timed from it.
 	start := time.Now()
+	deadline := start.Add(s.ttl / 2)
+	wctx, done := s.outlive(ctx, deadline)
+	defer done()
+	rctx, cancel := context.WithDeadline(ctx, deadline) // for the reads
+	defer cancel()
 	wrote := false
 	// letGo is for the ways out after a write whose condition failed, where an
 	// earlier try of it may have been what took the lock.
@@ -116,7 +121,8 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 		return d.letGo(ctx, rec.Token, http.StatusPreconditionFailed)
 	}
 	for range 5 {
-		if err := ctx.Err(); err != nil {
+		if err := rctx.Err(); err != nil {
+			err = d.cause(ctx, rctx, err) // first: it shortens the wait below
 			return nil, fmt.Errorf("lock %s: %w%s", d, err, letGo())
 		}
 		wrote = true
@@ -125,9 +131,9 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 			return d.acquired(ctx, wctx, rec, etag, start)
 		}
 		if !isConflict(err) {
-			return nil, d.writeFailed(ctx, rec.Token, err)
+			return nil, d.writeFailed(ctx, wctx, rec.Token, err)
 		}
-		cur, o, err := d.readLock(ctx)
+		cur, o, err := d.readLock(rctx)
 		if errors.Is(err, store.ErrNotExist) {
 			continue // let go just now
 		}
@@ -135,7 +141,8 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 			return nil, err
 		}
 		if err != nil {
-			return nil, fmt.Errorf("lock %s: %w%s", d, cmp.Or(ctx.Err(), err), letGo())
+			err = d.cause(ctx, rctx, err)
+			return nil, fmt.Errorf("lock %s: %w%s", d, err, letGo())
 		}
 		if cur.Token == rec.Token { // ours landed, and the answer didn't say
 			return d.acquired(ctx, wctx, rec, o.etag, start)
@@ -152,7 +159,7 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 			continue // the lapsed lock is gone, as when the read finds none
 		}
 		if !isConflict(err) {
-			return nil, d.writeFailed(ctx, rec.Token, err)
+			return nil, d.writeFailed(ctx, wctx, rec.Token, err)
 		}
 	}
 	return nil, fmt.Errorf("%w: %s is being taken by others at this moment%s", store.ErrLocked, d, letGo())
@@ -160,10 +167,10 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 
 // outlive gives a context for the writes that take a lock: the end of ctx ends
 // it only a short while later, so that a write that was sent is answered. It
-// takes half of a stopped run's short wait; the rest is for letting go. The
-// function returned leaves nothing running.
-func (s *s3Store) outlive(ctx context.Context) (context.Context, context.CancelFunc) {
-	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+// takes half of a stopped run's short wait; the rest is for letting go. It
+// ends at deadline in any case. The function returned leaves nothing running.
+func (s *s3Store) outlive(ctx context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	done := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		defer close(done)
@@ -193,11 +200,27 @@ func (s *s3Store) letGoContext(ctx context.Context) (context.Context, context.Ca
 	return context.WithTimeout(context.WithoutCancel(ctx), wait)
 }
 
+// cause is what to say of a request for the lock that failed with err: ctx's
+// own end, or that the store didn't answer, when bounded, which the request was
+// made with, ran out of time.
+func (d *dir) cause(ctx, bounded context.Context, err error) error {
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(bounded.Err(), context.DeadlineExceeded):
+		d.s.failing.Store(true) // what is left to say waits only briefly
+		return fmt.Errorf("%w within %v", store.ErrNotAnswering, d.s.ttl/2)
+	}
+	return err
+}
+
 // writeFailed is the error of a write of the lock that failed, other than on
 // its condition. The store may have done it all the same, also when it then
 // refused a retry.
-func (d *dir) writeFailed(ctx context.Context, token string, err error) error {
-	return fmt.Errorf("lock %s: %w%s", d, cmp.Or(ctx.Err(), err), d.letGo(ctx, token, status(err)))
+func (d *dir) writeFailed(ctx, wctx context.Context, token string, err error) error {
+	answer := status(err)
+	err = d.cause(ctx, wctx, err) // first: it shortens the wait of letGo
+	return fmt.Errorf("lock %s: %w%s", d, err, d.letGo(ctx, token, answer))
 }
 
 // letGo deletes the lock with this attempt's token, if there is one, on the
@@ -328,11 +351,11 @@ func (d *dir) acquired(ctx, wctx context.Context, rec lockRecord, etag string, s
 	if isConflict(err) {
 		err = fmt.Errorf("%w: the state of %s changed while it was being taken", store.ErrLocked, d)
 	} else if err != nil {
-		err = fmt.Errorf("lock %s: %w", d, err)
+		err = fmt.Errorf("lock %s: %w", d, d.cause(ctx, wctx, err))
 	}
 	// An answer that took longer than a lease is trusted for: it is lost before
 	// it began, and is let go.
-	if err == nil && l.check() != nil {
+	if l.check() != nil && !errors.Is(err, store.ErrNotAnswering) {
 		err = fmt.Errorf("lock %s: %w: the store took too long to answer", d, store.ErrLost)
 	}
 	if ctx.Err() != nil {
