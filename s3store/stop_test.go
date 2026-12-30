@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PMGCorp/zoidberg/internal/lockleft"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -342,6 +343,9 @@ func TestEveryWayOutOfLockLetsItGo(t *testing.T) {
 			}
 			if says := strings.Contains(err.Error(), "its lock may be left"); says != tc.left || !strings.Contains(err.Error(), "s/r/a") {
 				t.Errorf("says it may be left: %t, want %t, and which lock: %v", says, tc.left, err)
+			}
+			if _, ok := errors.AsType[*lockleft.Error](err); ok != tc.left {
+				t.Errorf("the words are kept apart: %t, want %t: %v", ok, tc.left, err)
 			}
 			held := machine(t, srv, bucket, "other").Dir("s/r/a").Held(t.Context())
 			if tc.left != errors.Is(held, store.ErrLocked) {

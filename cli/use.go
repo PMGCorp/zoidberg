@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/lockleft"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -238,6 +239,9 @@ func lostErr(ctx context.Context, err error) error {
 	case err == nil || errors.Is(err, engine.ErrLockLost) || !errors.Is(context.Cause(ctx), engine.ErrLockLost):
 		return err
 	case errors.Is(err, context.Canceled):
+		if left, ok := errors.AsType[*lockleft.Error](err); ok {
+			return lockleft.Add(engine.ErrLockLost, left.Note) // another lock, taken at the time
+		}
 		return engine.ErrLockLost
 	}
 	return fmt.Errorf("%w (%w)", engine.ErrLockLost, err)
