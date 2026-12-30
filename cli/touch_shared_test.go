@@ -661,3 +661,38 @@ type checkApplies struct{ failingCheck }
 func (*checkApplies) Lint() []engine.Finding {
 	return []engine.Finding{{Rule: engine.RuleCheckIsApply}}
 }
+
+// A lock lost inside the undo's step, and then SIGTERM: the exit code and the
+// webhook's end message of the undo say the same.
+func TestASignalAfterALockLostInTheUndoIsWhatTheWebhookSays(t *testing.T) {
+	for _, signal := range []bool{false, true} {
+		code, result := ExitLocked, "locked"
+		if signal {
+			code, result = ExitTerminated, "terminated"
+		}
+		t.Run(result, func(t *testing.T) {
+			hook := newHookServer(t)
+			t.Setenv("TEST_RUN_WEBHOOK", hook.URL)
+			s := withSharedStore(t)
+			lost := make(chan struct{})
+			s.lost[thingsDir+"/target-a/database"] = lost
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			undo := &loseOn{name: "undo-first", lost: lost}
+			if signal {
+				undo.then = func() { cancel(signalError{syscall.SIGTERM}) }
+			}
+			failover := Action{Name: "failover", Touches: []Touch{database},
+				Steps: []engine.Step{engine.Undo(&fakeStep{name: "first"}, undo), &fakeStep{name: "broken", applyErr: errors.New("broken")}}}
+			cfg := writeConfig(t, `{"targets": {"a": {"webhook": "env:TEST_RUN_WEBHOOK"}}}`)
+			_, errOut, err := execute(ctx, t.TempDir(), touchTool(failover), strings.NewReader(""), "--config", cfg, "--target", "a", "postgres", "cluster", "failover", "--undo-on-failure")
+			if ExitCode(err) != code {
+				t.Errorf("exit %d, want %d: %v\n%s", ExitCode(err), code, err, errOut)
+			}
+			bodies := hook.bodies()
+			if len(bodies) == 0 || !strings.Contains(bodies[len(bodies)-1], `"result":"`+result+`"`) {
+				t.Errorf("the undo's end message, want %q: %q", result, bodies)
+			}
+		})
+	}
+}

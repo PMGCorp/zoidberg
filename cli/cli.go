@@ -1076,7 +1076,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			// its own events.
 			left := halfDone(steps, planEvents, err)
 			var whole bool
-			whole, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, err, func() *webhook {
+			whole, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, err, codeOf, func() *webhook {
 				return newWebhook(g.tool, strings.Join(path, " "), tgt, values, reason, change, forwardID, false, outside, standard, env.Prompt)
 			})
 			undone = whole && !left
