@@ -76,6 +76,9 @@ func TestWebhookRedirects(t *testing.T) {
 					t.Errorf("%d %s: no warning for the %s message:\n%s", code, name, event, errOut)
 				}
 			}
+			if code != 300 && code != 304 && !strings.Contains(errOut, "redirect") {
+				t.Errorf("%d %s: not called a redirect:\n%s", code, name, errOut)
+			}
 			if status := fmt.Sprintf("%d %s", code, http.StatusText(code)); (code == 300 || code == 304) &&
 				(!strings.Contains(errOut, "message: "+status+";") || strings.Contains(errOut, "redirect")) {
 				t.Errorf("%d %s: want the status alone:\n%s", code, name, errOut)
