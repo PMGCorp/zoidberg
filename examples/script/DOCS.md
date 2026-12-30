@@ -100,7 +100,7 @@ Steps, as built for the command above:
    apply: examples/script/steps/write-greeting.sh apply
    ```
 
-   Undone, when a run is reverted, by `write-greeting`:
+   Undone, when a run is reverted:
 
    ```
    check: examples/script/steps/write-greeting.sh check-undone
@@ -115,7 +115,7 @@ Steps, as built for the command above:
    secret: API_TOKEN from env:GREET_TOKEN
    ```
 
-   Undone, when a run is reverted, by `upload`:
+   Undone, when a run is reverted:
 
    ```
    check: examples/script/steps/upload.sh check-undone

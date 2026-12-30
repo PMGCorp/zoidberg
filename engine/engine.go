@@ -1106,7 +1106,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			if err == nil && !done && !env.DryRun && !asks {
 				if verifyOnly {
 					why = words
-					phase, err = "verify", why.after(errNotDoneAfterApply)
+					phase, err = "verify", why.after(notDone(s))
 				} else {
 					phase = "apply"
 					if err = s.Apply(ctx, env); err == nil {
@@ -1118,7 +1118,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 							var said expectation
 							if again, said, err = env.check(context.WithValue(ctx, recheckKey{}, true), s); err == nil && !again {
 								why = said
-								err = why.after(errNotDoneAfterApply)
+								err = why.after(notDone(s))
 							}
 							if err != nil && !errors.Is(err, errNotDoneAfterApply) {
 								err = fmt.Errorf("applied, but checking it again failed: %w", err)

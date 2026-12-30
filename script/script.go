@@ -95,14 +95,16 @@ func (s *Step) Doc() string { return s.doc("check", "apply") }
 
 // doc is Doc for the words the script is run with as check and apply.
 func (s *Step) doc(check, apply string) string {
-	argv := func(word string) string {
-		return shellquote.Join(slices.Concat([]string{s.Path}, s.Args, []string{word})...)
-	}
-	lines := []string{"check: " + argv(check), "apply: " + argv(apply)}
+	lines := []string{"check: " + s.argv(check), "apply: " + s.argv(apply)}
 	for _, name := range slices.Sorted(maps.Keys(s.Secrets)) {
 		lines = append(lines, "secret: "+name+" from "+s.Secrets[name])
 	}
 	return strings.Join(lines, "\n")
+}
+
+// argv is the command line the script is run with for word.
+func (s *Step) argv(word string) string {
+	return shellquote.Join(slices.Concat([]string{s.Path}, s.Args, []string{word})...)
 }
 
 func (s *Step) Check(ctx context.Context, env *engine.Env) (bool, error) {
@@ -141,6 +143,10 @@ type undoStep struct{ s *Step }
 func (u undoStep) Name() string { return u.s.StepName }
 
 func (u undoStep) Doc() string { return u.s.doc("check-undone", "undo") }
+
+// CheckName is for the runner's error when the undo ran and left something:
+// the undo has the step's own name, so the error says which command looked.
+func (u undoStep) CheckName() string { return u.s.argv("check-undone") }
 
 func (u undoStep) Check(ctx context.Context, env *engine.Env) (bool, error) {
 	code, err := u.s.run(ctx, env, "check-undone")
