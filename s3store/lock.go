@@ -2,6 +2,7 @@ package s3store
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -90,18 +91,28 @@ func (s *s3Store) lapsed(o object) bool { return o.age() > s.ttl+s.grace }
 
 // Lock takes the lease: it creates the lock object, or takes over one that
 // lapsed. Only one of any number of runs can win either write.
+//
+// When it fails it leaves no lock of its own, as far as the store answers in a
+// short while, and says so when one may be left. A write that was sent when ctx
+// ended may still land, so it isn't cut off there: it is waited for, and the
+// lock then let go.
 func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 	s := d.s
+	wctx, done := s.outlive(ctx)
+	defer done()
 	rec := lockRecord{Who: s.who, Token: token(), Since: localNow().UTC()}
 	body := func() []byte { b, _ := json.Marshal(rec); return b }
 	for range 5 {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("lock %s: %w", d, err)
+		}
 		start := time.Now()
-		etag, err := s.putOwn(ctx, d.lockKey(), body(), "", true)
+		etag, err := s.putOwn(wctx, d.lockKey(), body(), "", true)
 		if err == nil {
-			return d.acquired(ctx, rec, etag, start)
+			return d.acquired(ctx, wctx, rec, etag, start)
 		}
 		if !isConflict(err) {
-			return nil, fmt.Errorf("lock %s: %w", d, err)
+			return nil, d.writeFailed(ctx, rec.Token, err)
 		}
 		cur, o, err := d.readLock(ctx)
 		if errors.Is(err, store.ErrNotExist) {
@@ -110,20 +121,91 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 		if err != nil {
 			return nil, err
 		}
+		if cur.Token == rec.Token { // ours landed, and the answer didn't say
+			return d.acquired(ctx, wctx, rec, o.etag, start)
+		}
 		if !s.lapsed(o) {
 			return nil, d.heldBy(cur, o)
 		}
 		// The holder stopped renewing: take over, if no one else just did.
 		start = time.Now()
-		etag, err = s.putOwn(ctx, d.lockKey(), body(), o.etag, false)
+		etag, err = s.putOwn(wctx, d.lockKey(), body(), o.etag, false)
 		if err == nil {
-			return d.acquired(ctx, rec, etag, start)
+			return d.acquired(ctx, wctx, rec, etag, start)
 		}
 		if !isConflict(err) {
-			return nil, fmt.Errorf("lock %s: %w", d, err)
+			return nil, d.writeFailed(ctx, rec.Token, err)
 		}
 	}
 	return nil, fmt.Errorf("%w: %s is being taken by others at this moment", store.ErrLocked, d)
+}
+
+// outlive gives a context for the writes that take a lock: the end of ctx ends
+// it only a short while later, so that a write that was sent is answered. It
+// takes half of a stopped run's short wait; the rest is for letting go.
+func (s *s3Store) outlive(ctx context.Context) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() {
+		t := time.NewTimer(s.shortWait() / 2)
+		defer t.Stop()
+		select {
+		case <-t.C:
+			cancel()
+		case <-out.Done():
+		}
+	})
+	return out, func() { stop(); cancel() }
+}
+
+// letGoContext is the context that lets go of a lock that won't be used, which
+// ctx, already over when the run was stopped, can't be.
+func (s *s3Store) letGoContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	wait := failedTimeout
+	if ctx.Err() != nil || s.failing.Load() {
+		wait = s.shortWait()
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), wait)
+}
+
+// writeFailed is the error of a write of the lock that failed, other than on
+// its condition. The store may have done it all the same: a lock with this
+// attempt's token is deleted, on the version read.
+func (d *dir) writeFailed(ctx context.Context, token string, err error) error {
+	answer := status(err)
+	if answer >= 400 && answer < 500 {
+		return fmt.Errorf("lock %s: %w", d, cmp.Or(ctx.Err(), err)) // refused: nothing was written
+	}
+	lctx, cancel := d.s.letGoContext(ctx)
+	defer cancel()
+	cur, o, rerr := d.readLock(lctx)
+	var left string
+	switch {
+	case rerr == nil && cur.Token == token:
+		left = d.drop(ctx, o.etag)
+	case rerr != nil && !errors.Is(rerr, store.ErrNotExist) && !errors.Is(rerr, errUnreadable):
+		left = d.mayBeLeft()
+	case answer == 0: // no answer: the write may still be on its way
+		left = d.mayBeLeft()
+	}
+	return fmt.Errorf("lock %s: %w%s", d, cmp.Or(ctx.Err(), err), left)
+}
+
+// drop deletes the lock object this attempt wrote, on the version it has. It
+// gives what to add to the error when the lock may be left all the same.
+func (d *dir) drop(ctx context.Context, etag string) string {
+	lctx, cancel := d.s.letGoContext(ctx)
+	defer cancel()
+	switch err := d.s.del(lctx, d.lockKey(), etag); {
+	case err == nil:
+		d.s.cutoff.Store(0) // the store answers: the history lines get their wait
+	case !isNotFound(err) && !isConflict(err):
+		return d.mayBeLeft()
+	}
+	return ""
+}
+
+func (d *dir) mayBeLeft() string {
+	return fmt.Sprintf("; its lock may be left: it lapses by itself after %v", d.s.ttl+d.s.grace)
 }
 
 // Held says whether a lease that hasn't lapsed is on the Dir.
@@ -173,19 +255,20 @@ func (d *dir) LoadState(ctx context.Context) ([]byte, error) {
 }
 
 // acquired fences whoever held the lock before, then starts the renewals.
-func (d *dir) acquired(ctx context.Context, rec lockRecord, etag string, start time.Time) (store.Lease, error) {
+// Its writes are made with wctx, which outlives ctx by a little.
+func (d *dir) acquired(ctx, wctx context.Context, rec lockRecord, etag string, start time.Time) (store.Lease, error) {
 	l := &lease{d: d, token: rec.Token, rec: rec, etag: etag, lost: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{})}
 	l.ctx, l.cancel = context.WithCancel(context.Background())
 	l.setDeadline(start)
 	l.timer = time.AfterFunc(l.margin()-time.Since(start), l.lose)
-	obj, err := d.s.getObject(ctx, d.stateKey())
+	obj, err := d.s.getObject(wctx, d.stateKey())
 	switch {
 	case errors.Is(err, store.ErrNotExist):
-		l.stateETag, err = d.s.putOwn(ctx, d.stateKey(), wrapState(l.token, nil), "", true)
+		l.stateETag, err = d.s.putOwn(wctx, d.stateKey(), wrapState(l.token, nil), "", true)
 	case err == nil:
 		var data []byte
 		if data, err = unwrapState(obj.data); err == nil {
-			l.stateETag, err = d.s.putOwn(ctx, d.stateKey(), wrapState(l.token, data), obj.etag, false)
+			l.stateETag, err = d.s.putOwn(wctx, d.stateKey(), wrapState(l.token, data), obj.etag, false)
 		}
 	}
 	if isConflict(err) {
@@ -193,9 +276,15 @@ func (d *dir) acquired(ctx context.Context, rec lockRecord, etag string, start t
 	} else if err != nil {
 		err = fmt.Errorf("lock %s: %w", d, err)
 	}
+	if ctx.Err() != nil {
+		err = fmt.Errorf("lock %s: %w", d, ctx.Err())
+	}
 	if err != nil {
 		l.timer.Stop()
-		d.s.del(context.WithoutCancel(ctx), d.lockKey(), etag)
+		l.cancel()
+		if left := d.drop(ctx, etag); left != "" {
+			err = fmt.Errorf("%w%s", err, left)
+		}
 		return nil, err
 	}
 	go l.renewLoop()

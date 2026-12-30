@@ -19,6 +19,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**Changed:** a run stopped by Ctrl-C or SIGTERM while it takes a lock in a shared store no longer leaves the lock behind. It waits up to 3 seconds for the store's answer and lets the lock go. When the store doesn't answer, the error says the lock may be left, and for how long.
+
 **Changed:** a revert reads the run's history again once it holds the lock. When the run went on or ended while the revert was starting, it now undoes nothing and exits 4 (`locked`): run it again. It undid only what it had first read, and exited 0. When another run changed the same things in that moment, it is refused as it would be a moment later, and a plan of a revert is refused (exit 8). The same holds for `--undo-on-failure`, whose exit code stays the failure's own.
 
 **Changed:** a target's webhook that answers with a 301, 302 or 303 redirect no longer counts as sent: the run warns, and the redirect is not followed. It was followed as a GET without the message. Give the target the URL the receiver redirects to. A 307 or 308 to the same host is followed, as before.
