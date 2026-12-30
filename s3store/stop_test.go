@@ -322,6 +322,9 @@ func TestEveryWayOutOfLockLetsItGo(t *testing.T) {
 		{"the read after a failed write fails", func(context.CancelFunc) (act, act) {
 			return then(500, "InternalError"), always(500, "InternalError")
 		}, true},
+		{"the read after a failed write is refused", func(context.CancelFunc) (act, act) {
+			return then(500, "InternalError"), always(403, "AccessDenied")
+		}, true},
 		{"throttled after a write that landed", func(context.CancelFunc) (act, act) {
 			return then(429, "TooManyRequests"), always(429, "TooManyRequests")
 		}, true},
