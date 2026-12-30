@@ -32,6 +32,7 @@ func TestDiagramEachKindOfStep(t *testing.T) {
 		engine.Limit(namedStep("slow"), engine.Limits{Timeout: 5 * time.Minute, Attempts: 3, Wait: 10 * time.Second}),
 		engine.Undo(namedStep("write"), namedStep("unwrite")),
 		&engine.Manual{StepName: "page", Instruction: "Page them.", Undo: &engine.Manual{StepName: "unpage", Instruction: "Undo it."}},
+		engine.Undo(namedStep("upload"), namedStep("upload")),
 	}
 	want := "```mermaid\n" +
 		"flowchart TD\n" +
@@ -42,6 +43,7 @@ func TestDiagramEachKindOfStep(t *testing.T) {
 		"    s4[\"4. slow<br/>times out after 5m<br/>tried up to 3 times, 10s apart, doubling\"]\n    s3 --> s4\n" +
 		"    s5[\"5. write<br/>undo: unwrite\"]\n    s4 --> s5\n" +
 		"    s6[/\"6. page<br/>by hand<br/>undo: by hand\"/]\n    s5 --> s6\n" +
+		"    s7[\"7. upload<br/>has an undo\"]\n    s6 --> s7\n" +
 		"```\n\n"
 	got := diagram(steps, []Param{{Name: "host"}, {Name: "port"}})
 	if got != want {

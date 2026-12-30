@@ -97,7 +97,12 @@ func diagram(steps []engine.Step, params []Param) string {
 		case *engine.Manual:
 			lines = append(lines, "undo: by hand")
 		default:
-			lines = append(lines, "undo: "+printable.Line(u.Name()))
+			// A script's undo has the step's own name, which says nothing.
+			if u.Name() == s.Name() {
+				lines = append(lines, "has an undo")
+			} else {
+				lines = append(lines, "undo: "+printable.Line(u.Name()))
+			}
 		}
 		label := make([]string, len(lines))
 		for j, l := range lines {
@@ -174,7 +179,8 @@ func kindOf(s engine.Step) stepKind {
 // has one.
 const diagramLegend = "Each action starts with a diagram of its steps, in the order they run. A rectangle is a step the run does " +
 	"itself, a slanted box is one a person does by hand, and a diamond is a confirmation: the run asks before it goes on. " +
-	"A line `undo:` names what `--revert` runs for the step; a line with a time or a number of tries is the step's limit. " +
+	"A line `undo:` names what `--revert` runs for the step, and `has an undo` marks a step that undoes itself; " +
+	"a line with a time or a number of tries is the step's limit. " +
 	"A step whose check says it is already done is skipped when the action runs, so the diagram shows the order and not what one run does."
 
 // quote is a whole label, quoted and escaped.
