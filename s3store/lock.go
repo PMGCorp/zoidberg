@@ -160,10 +160,13 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 
 // outlive gives a context for the writes that take a lock: the end of ctx ends
 // it only a short while later, so that a write that was sent is answered. It
-// takes half of a stopped run's short wait; the rest is for letting go.
+// takes half of a stopped run's short wait; the rest is for letting go. The
+// function returned leaves nothing running.
 func (s *s3Store) outlive(ctx context.Context) (context.Context, context.CancelFunc) {
 	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	done := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
 		t := time.NewTimer(s.shortWait() / 2)
 		defer t.Stop()
 		select {
@@ -172,7 +175,12 @@ func (s *s3Store) outlive(ctx context.Context) (context.Context, context.CancelF
 		case <-out.Done():
 		}
 	})
-	return out, func() { stop(); cancel() }
+	return out, func() {
+		cancel()
+		if !stop() { // it has started
+			<-done
+		}
+	}
 }
 
 // letGoContext is the context that lets go of a lock that won't be used, which
