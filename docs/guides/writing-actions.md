@@ -81,7 +81,9 @@ approved plan did not say would change. With `--output json` and in the history 
 
 - Call it before returning, done or not. It counts only when that check returns `false` with no
   error; the next check starts empty, so an old value never stands beside a new result. An error
-  still means "can't tell" (rule 4) and has no words, and neither has a check that a `Timeout` ended.
+  still means "can't tell" (rule 4) and has no words, also the one a check returns because a
+  `Timeout` ended it. A check that ignores the `Timeout` and answers `false` with no error keeps its
+  words.
 - A check that calls another step's check with the same `env` gets that one's words too: call
   `env.Expected` after it, with two empty values to say nothing.
 - An empty `found` reads "found nothing". An empty `expected` leaves only "found 2".

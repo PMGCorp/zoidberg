@@ -1453,7 +1453,7 @@ func describe(ctx context.Context, env *Env, s Step) string {
 // cutText is text cut to maxChangeLines lines of at most maxChangeLine bytes.
 func cutText(text string) string {
 	text = strings.TrimRight(text, "\n")
-	if text == "" {
+	if strings.TrimSpace(text) == "" {
 		return ""
 	}
 	lines := strings.Split(text, "\n")

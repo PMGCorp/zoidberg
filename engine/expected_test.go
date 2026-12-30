@@ -64,6 +64,22 @@ func sayRun(t *testing.T, r *Runner, env *Env) ([]Event, string, error) {
 	return events, out.String(), err
 }
 
+// A long value is cut before an escape that would cross the limit, not in it.
+func TestTheCutOfAValueKeepsEscapesWhole(t *testing.T) {
+	long := strings.Repeat("a", maxChangeLine-2)
+	for _, c := range []struct{ value, want string }{
+		{long + "\x1b[31m", long + " [...]"},
+		{long + "\u202eb", long + " [...]"},
+		{long + "bc", long + "bc"},
+		{long + "bcd", long + "bc [...]"},
+		{long + "bé", long + "b [...]"},
+	} {
+		if got := (&Env{}).shown(c.value); got != c.want {
+			t.Errorf("%q: %q, want %q", c.value[len(long):], got[len(long):], c.want[len(long):])
+		}
+	}
+}
+
 // saidResults are the step results, as "step result words".
 func saidResults(events []Event) []string {
 	var out []string
@@ -387,6 +403,7 @@ func TestADryRunSaysWords(t *testing.T) {
 		never("plain", "2"),
 		describedSay{never("described", "2"), "+ replicas", nil},
 		describedSay{never("silent", "2"), "", nil},
+		describedSay{never("blank", "2"), "  \n\t", nil},
 		describedSay{never("broken", "2"), "", errors.New("no access")},
 		Limit(never("waits", "2"), Limits{Poll: time.Second, Within: time.Minute}),
 		Limit(never("parks", "2"), Limits{Poll: time.Hour, Within: 2 * time.Hour, Park: true}),
@@ -401,6 +418,7 @@ func TestADryRunSaysWords(t *testing.T) {
 		"would-apply plain\n    " + words + "\n",
 		"would-apply described\n    + replicas\n",
 		"would-apply silent\n    " + words + "\n",
+		"would-apply blank\n    " + words + "\n",
 		"would-apply broken\n    can't say what would change: no access\n",
 		"would-wait  waits (" + words + "; would check every 1s for up to 1m)\n",
 		"would-park  parks (" + words + "; would park until Mon 2026-03-02 10:00 UTC)\n",
