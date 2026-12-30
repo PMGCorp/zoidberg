@@ -22,7 +22,7 @@ const (
 	ExitFailed        = 1   // a step failed or was refused, or the run couldn't keep its state; lint found something; rehearse found a break
 	ExitUsage         = 2   // a wrong command line, or a --resume that can't continue
 	ExitNeedsPerson   = 3   // a manual step or gate needed an answer, and the run couldn't ask
-	ExitLocked        = 4   // another run of the same action is in progress
+	ExitLocked        = 4   // another run of the same action is in progress, or holds what this one locks; the lock was lost; or a revert found the history changed
 	ExitWouldChange   = 5   // with --dry-run --exit-code, or check: a step would change something
 	ExitCouldntCheck  = 6   // check couldn't check an action (a check failed, or a run of it, or one that holds what it changes, is in progress), or checked none; lint could build none; rehearse ran none
 	ExitOutsideWindow = 7   // the target's maintenance window is closed, and --outside-window wasn't given

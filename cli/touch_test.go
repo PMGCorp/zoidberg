@@ -492,14 +492,14 @@ func TestDocsSayWhatAnActionLocks(t *testing.T) {
 	for _, want := range []string{
 		"Locks the host that `--host` names, the database: while it runs",
 		"Locks the database, the zone (one for all targets), the host that `postgres cluster stop`'s `--host` names: while it runs",
-		"| 4 | Another run of the same action holds the lock, or a run holds something this one locks. |",
+		"| 4 | Another run of the same action holds the lock, or a run holds something this one locks; this run lost a lock it held; or a revert found the history changed as it started. |",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("docs lack %q:\n%s", want, out)
 		}
 	}
 	out, err = run(t, t.TempDir(), touchTool(act("a", &fakeStep{name: "a"})), "docs")
-	if err != nil || strings.Contains(out, "Locks ") || !strings.Contains(out, "| 4 | Another run of the same action holds the lock. |") {
+	if err != nil || strings.Contains(out, "Locks ") || !strings.Contains(out, "| 4 | Another run of the same action holds the lock, this run lost its lock, or a revert found the history changed as it started. |") {
 		t.Errorf("a tool that declares nothing: %v\n%s", err, out)
 	}
 }

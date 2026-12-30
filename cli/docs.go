@@ -90,9 +90,9 @@ func markdown(tool string, systems []System) string {
 	} {
 		p("| %s | %s |\n", f[0], f[1])
 	}
-	locked := "Another run of the same action holds the lock."
+	locked := "Another run of the same action holds the lock, this run lost its lock, or a revert found the history changed as it started."
 	if anyTouches(systems) {
-		locked = "Another run of the same action holds the lock, or a run holds something this one locks."
+		locked = "Another run of the same action holds the lock, or a run holds something this one locks; this run lost a lock it held; or a revert found the history changed as it started."
 	}
 	p("\n| Exit code | Meaning |\n|---|---|\n")
 	for _, c := range []struct {

@@ -96,7 +96,7 @@ const wantDocs = "# tool\n\n" +
 	"| 1 | A step failed or was refused, or the run couldn't keep its state. `--resume` continues the run. |\n" +
 	"| 2 | A wrong command line, or a `--resume` that can't continue. |\n" +
 	"| 3 | A step needed a person, and the run couldn't ask. |\n" +
-	"| 4 | Another run of the same action holds the lock. |\n" +
+	"| 4 | Another run of the same action holds the lock, this run lost its lock, or a revert found the history changed as it started. |\n" +
 	"| 5 | A dry run with `--exit-code`, or `check`, found a step that would change something. |\n" +
 	"| 6 | `check` couldn't check an action (a check failed, or a run of it, or one that holds what it changes, is in progress), or checked none. |\n" +
 	"| 7 | The target's maintenance window is closed, and `--outside-window` wasn't given. |\n" +
