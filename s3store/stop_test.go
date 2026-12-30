@@ -390,7 +390,9 @@ func TestALockFoundLaterIsTimedFromItsWrite(t *testing.T) {
 
 			var wrote time.Time
 			c := testConfig(srv.Endpoint, bucket)
-			c.TTL = ttl
+			// A Renew longer than the slow answer, so that the deadline seen is the
+			// take's and not that of a renewal made at once after it.
+			c.TTL, c.Renew = ttl, ttl/4
 			c.HTTPClient = onLock(func(r *http.Request, _ int, send func() (*http.Response, error)) (*http.Response, error) {
 				if r.Header.Get("If-Match") == "" || !wrote.IsZero() {
 					return send()

@@ -358,13 +358,32 @@ func (d *dir) acquired(ctx, wctx context.Context, rec lockRecord, etag string, s
 	if l.check() != nil && !errors.Is(err, store.ErrNotAnswering) {
 		err = fmt.Errorf("lock %s: %w: the store took too long to answer", d, store.ErrLost)
 	}
+	// A take that used up a Renew or more has the first renewal due already. It
+	// is made now: a run that can't keep its lock ends before its first step.
+	renewFailed, answer := false, 0
+	if err == nil && ctx.Err() == nil && time.Since(start) >= d.s.renew {
+		if rerr := l.renewOnce(wctx); rerr != nil {
+			renewFailed, answer = true, status(rerr)
+			if isConflict(rerr) || isNotFound(rerr) {
+				err = fmt.Errorf("lock %s: %w: it was replaced or unlocked while it was being taken", d, store.ErrLost)
+			} else {
+				err = fmt.Errorf("lock %s: %w", d, d.cause(ctx, wctx, rerr))
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		err = fmt.Errorf("lock %s: %w", d, ctx.Err())
 	}
 	if err != nil {
 		l.timer.Stop()
 		l.cancel()
-		if left := d.drop(ctx, etag); left != "" {
+		var left string
+		if renewFailed { // the version the lock has now isn't known
+			left = d.letGo(ctx, l.token, answer)
+		} else {
+			left = d.drop(ctx, l.etag)
+		}
+		if left != "" {
 			err = fmt.Errorf("%w%s", err, left)
 		}
 		return nil, err
@@ -441,14 +460,37 @@ func (l *lease) check() error {
 	return nil
 }
 
-// renewLoop writes the lock object again every Renew. A renewal that finds
-// another holder's lock loses the lease; one that can't be done leaves
-// it to run out, which the timer notices whatever the request is doing.
+// renewOnce writes the lock object again, which starts the lease's time anew
+// from when the write began.
+func (l *lease) renewOnce(ctx context.Context) error {
+	start := time.Now()
+	l.mu.Lock()
+	rec, etag := l.rec, l.etag
+	l.mu.Unlock()
+	rec.Seq++
+	body, _ := json.Marshal(rec)
+	etag, err := l.d.s.putOwn(ctx, l.d.lockKey(), body, etag, false)
+	if err != nil {
+		return err
+	}
+	l.setDeadline(start)
+	l.mu.Lock()
+	l.rec, l.etag = rec, etag
+	l.mu.Unlock()
+	l.timer.Reset(l.margin() - time.Since(start))
+	return nil
+}
+
+// renewLoop writes the lock object again every Renew, the first time a Renew
+// after the last write that succeeded began. A renewal that finds another
+// holder's lock loses the lease; one that can't be done leaves it to run out,
+// which the timer notices whatever the request is doing.
 func (l *lease) renewLoop() {
 	defer close(l.done)
-	t := time.NewTicker(l.d.s.renew)
+	mono, _ := l.deadline()
+	t := time.NewTicker(max(time.Until(mono.Add(l.d.s.renew-l.margin())), time.Nanosecond))
 	defer t.Stop()
-	for {
+	for first := true; ; first = false {
 		select {
 		case <-l.stop:
 			return
@@ -456,24 +498,14 @@ func (l *lease) renewLoop() {
 			return
 		case <-t.C:
 		}
-		start := time.Now()
+		if first {
+			t.Reset(l.d.s.renew)
+		}
 		mono, _ := l.deadline()
-		l.mu.Lock()
-		rec, etag := l.rec, l.etag
-		l.mu.Unlock()
-		rec.Seq++
 		ctx, cancel := context.WithDeadline(l.ctx, mono)
-		body, _ := json.Marshal(rec)
-		newETag, err := l.d.s.putOwn(ctx, l.d.lockKey(), body, etag, false)
+		err := l.renewOnce(ctx)
 		cancel()
-		switch {
-		case err == nil:
-			l.setDeadline(start)
-			l.mu.Lock()
-			l.rec, l.etag = rec, newETag
-			l.mu.Unlock()
-			l.timer.Reset(l.margin() - time.Since(start))
-		case isConflict(err), isNotFound(err): // replaced, or unlocked
+		if isConflict(err) || isNotFound(err) { // replaced, or unlocked
 			l.lose()
 			return
 		}

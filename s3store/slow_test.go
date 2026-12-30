@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -131,6 +132,66 @@ func TestLockEndsOnASilentStore(t *testing.T) {
 			}
 			if got := strings.Contains(err.Error(), "may be left"); got != c.left {
 				t.Errorf("says it may be left: %v, want %v: %v", got, c.left, err)
+			}
+		})
+	}
+}
+
+// A take that used up most of the time a lease is trusted for keeps its lock,
+// and one whose lock then can't be renewed is refused before the run starts.
+func TestASlowTakeKeepsItsLock(t *testing.T) {
+	for _, c := range []struct {
+		slow    string // the write that is answered late
+		refused bool   // the renewal that follows it
+	}{
+		{"/lock", false},
+		{"/state.json", false},
+		{"/lock", true},
+	} {
+		t.Run(fmt.Sprintf("%s, renewal refused %t", strings.TrimPrefix(c.slow, "/"), c.refused), func(t *testing.T) {
+			srv, bucket := setup(t)
+			cfg := testConfig(srv.Endpoint, bucket)
+			done := false
+			cfg.HTTPClient = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+				if c.refused && r.Method == http.MethodPut && r.Header.Get("If-Match") != "" && strings.HasSuffix(r.URL.Path, "/lock") {
+					return storeAnswer(r, 403, "AccessDenied"), nil
+				}
+				resp, err := http.DefaultTransport.RoundTrip(r)
+				if !done && r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, c.slow) {
+					done = true
+					time.Sleep(testTTL/2 - testRenew/2) // the take ends shortly before the deadline
+				}
+				return resp, err
+			})}
+			st, err := New(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l, err := st.Dir("s/r/a").Lock(t.Context())
+			if c.refused {
+				if err == nil {
+					l.Close()
+					t.Fatal("the lock was taken")
+				}
+				if !strings.Contains(err.Error(), "AccessDenied") || strings.Contains(err.Error(), "may be left") {
+					t.Error(err)
+				}
+				if err := machine(t, srv, bucket, "other").Dir("s/r/a").Held(t.Context()); err != nil {
+					t.Errorf("a lock is left: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer l.Close()
+			select {
+			case <-l.Lost():
+				t.Fatal("the lock was lost")
+			case <-time.After(testTTL):
+			}
+			if err := l.SaveState(t.Context(), []byte("{}")); err != nil {
+				t.Error(err)
 			}
 		})
 	}
