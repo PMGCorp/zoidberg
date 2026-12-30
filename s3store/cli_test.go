@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -890,5 +891,58 @@ func TestRunsShowsAnswersAtTheirOwnQuestions(t *testing.T) {
 	want := []string{"started by", "awaiting one", "confirmed one", "applied one", "awaiting two", "confirmed two", "applied two", "ended ok"}
 	if !slices.Equal(got, want) {
 		t.Errorf("runs show: %q, want %q\n%s", got, want, steps)
+	}
+}
+
+// Ctrl-C while a run takes its lock, or the lock of a thing, leaves neither: the
+// next run starts at once.
+func TestCtrlCWhileTakingALockLeavesNone(t *testing.T) {
+	for _, nth := range []int32{1, 2} {
+		t.Run(fmt.Sprint("lock ", nth), func(t *testing.T) {
+			sh := newShared(t, `{"prod": {}}`)
+			sh.tool.touches = true // the run takes its own lock, then the database's
+			var writes atomic.Int32
+			var later sync.WaitGroup // a write that lands after its request was given up
+			s3store.SetHTTPClient(t.Cleanup, &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+				if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/lock") && writes.Add(1) == nth {
+					self, err := os.FindProcess(os.Getpid())
+					if err == nil {
+						err = self.Signal(os.Interrupt)
+					}
+					if err != nil {
+						t.Error(err)
+					}
+					// The server has the request all the same: it lands after the signal.
+					body, err := io.ReadAll(r.Body)
+					if err != nil {
+						return nil, err
+					}
+					send := func() (*http.Response, error) {
+						sent := r.Clone(context.WithoutCancel(r.Context()))
+						sent.Body = io.NopCloser(bytes.NewReader(body))
+						return http.DefaultTransport.RoundTrip(sent)
+					}
+					select {
+					case <-r.Context().Done():
+						later.Go(func() {
+							time.Sleep(100 * time.Millisecond)
+							if resp, err := send(); err == nil {
+								resp.Body.Close()
+							}
+						})
+						return nil, r.Context().Err()
+					case <-time.After(200 * time.Millisecond):
+						return send()
+					}
+				}
+				return http.DefaultTransport.RoundTrip(r)
+			})})
+			_, errOut, err := sh.machine("alice").run("--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship")
+			later.Wait()
+			if exitCode(err) != 130 {
+				t.Fatalf("alice's run: exit %d, %v\n%s", exitCode(err), err, errOut)
+			}
+			sh.machine("bob").mustRun("--target", "prod", "s", "r", "ship", "--reason", "CHG-2 ship")
+		})
 	}
 }
