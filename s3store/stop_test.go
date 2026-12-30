@@ -552,3 +552,10 @@ func TestOutliveLeavesNothingRunning(t *testing.T) {
 		t.Error("release returned before the wait it started had begun")
 	}
 }
+
+// The function that releases outlive's context can be called twice.
+func TestOutliveIsReleasedTwice(t *testing.T) {
+	_, release := (&s3Store{}).outlive(t.Context())
+	release()
+	release()
+}
