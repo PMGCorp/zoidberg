@@ -17,6 +17,14 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+This release only fixes. What each exit code means stays the same.
+
+**Changed:** taking a lock in a shared store now ends by itself when the store doesn't answer within half the lock's lifetime (1 minute with the defaults). The run exits 1 with "the store didn't answer", and says when the lock may be left. It waited until someone stopped it, and an answer that came after that minute ended the run as a lost lock (exit 4).
+
+**Changed:** `--revert` that can't read the run's history exits 1, as `apply` does. It exited 2, the code for a wrong command line.
+
 ## v0.30.1
 
 This release only fixes. Some commands now end with another exit code than before, where the old one was wrong. What each code means stays the same, and the entries below say which commands changed. A script that acts on these exit codes should be checked against them.
