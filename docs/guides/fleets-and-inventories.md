@@ -224,10 +224,12 @@ What counts as a failure, side by side:
 A refused target is still listed as refused in the summary and makes the exit code; it only doesn't
 count toward the limit.
 
-**A state store that stops answering** (the shared one) stops the fleet whatever the flags: each target
-opens the store itself, and one that finds it not answering (after the store's 30 seconds for its first
-request) ends as `usage`, and the targets that haven't started, which share the store and would wait the same
-30 seconds each, are `not-started`: `the state store failed for web-3 (...), and the other targets use it`.
+**A state store that stops answering** (the shared one) stops the fleet whatever the flags, since the
+targets share it. Each target opens the store itself, and one that finds it not answering then (after the
+store's 30 seconds for its first request) ends as `usage`. One whose lock the store doesn't answer (after
+half the lock's lifetime, 1 minute with the defaults) ends as `failed`. Either way the targets that haven't
+started, which would wait as long each, are `not-started`:
+`the state store failed for web-3 (...), and the other targets use it`.
 Only a store that doesn't answer does this, not every error of opening it (a wrong setting is the same
 for all, and said once, before anything starts). Ctrl-C ends the command at once.
 
