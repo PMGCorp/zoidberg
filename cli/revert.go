@@ -58,7 +58,7 @@ func resolveRun(ctx context.Context, audit store.Audit, run string) (string, err
 		return "", fmt.Errorf("no run %q", run)
 	}
 	if err != nil {
-		return "", err
+		return "", &unreadError{err}
 	}
 	switch len(ids) {
 	case 0:
@@ -69,12 +69,22 @@ func resolveRun(ctx context.Context, audit store.Audit, run string) (string, err
 	return "", fmt.Errorf("%q is the start of %d runs' IDs; give more of it", run, len(ids))
 }
 
+// unreadError is a history that couldn't be read, which says nothing of what
+// is in it.
+type unreadError struct{ err error }
+
+func (e *unreadError) Error() string { return "couldn't read the history: " + e.err.Error() }
+func (e *unreadError) Unwrap() error { return e.err }
+
 // revertOf finds what run changed in the action's audit log in dir and returns
 // the steps that undo it, from the action's own steps. It returns nil steps
 // when the run changed nothing. o has the version and target of the run.
 func revertOf(ctx context.Context, dir store.Dir, run string, steps []engine.Step, o engine.Options) (*revert, error) {
 	audit := dir.Audit()
 	id, err := resolveRun(ctx, audit, run)
+	if _, ok := errors.AsType[*unreadError](err); ok {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w in this action's history for this target and these values (runs lists them)", err)
 	}
@@ -96,8 +106,11 @@ func revertOf(ctx context.Context, dir store.Dir, run string, steps []engine.Ste
 		}
 	}
 	changes, err := engine.ChangesOf(ctx, audit, id)
-	if err != nil {
+	if errors.Is(err, engine.ErrRunNotFound) {
 		return nil, err
+	}
+	if err != nil {
+		return nil, &unreadError{err}
 	}
 	if changes.Reverts != "" {
 		return nil, fmt.Errorf("run %s was itself a revert of run %s: to do it again, run the action", id, changes.Reverts)

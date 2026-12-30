@@ -785,7 +785,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		}
 		if reverting, err = revertOf(cmd.Context(), dir, o.revert, steps, was); err != nil {
 			if o.apply != nil {
-				return refused("%s: %v; make a new plan", name, err) // a plan of a revert that no longer fits
+				return planUnfit(name, err)
 			}
 			return withCode(ExitUsage, fmt.Errorf("%s: %w", name, err))
 		}
@@ -869,7 +869,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		// A copy of the plan has no mark of the first apply, but the history
 		// has, whichever machine it was applied from.
 		if run, by, err := planRun(cmd.Context(), dir.Audit(), o.apply.id()); err != nil {
-			return withCode(ExitFailed, err)
+			return planUnfit(name, &unreadError{err})
 		} else if run != "" {
 			who := ""
 			if by != "" {
@@ -1047,7 +1047,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if checked != nil && checked.refused != nil {
 		switch why := checked.refused; {
 		case o.apply != nil:
-			return refused("%s: %v; make a new plan", name, why)
+			return planUnfit(name, why)
 		case errors.Is(why, errRevertStale):
 			return withCode(ExitLocked, fmt.Errorf("%s: %w; run the revert again", name, why))
 		default:
@@ -1153,6 +1153,15 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		err = &parkedError{msg: parkedMessage(name, parked), p: parked}
 	}
 	return withCode(code, err)
+}
+
+// planUnfit is why a plan of name can't be applied. A history that couldn't be
+// read says nothing of the plan, which is then tried again as it is.
+func planUnfit(name string, why error) error {
+	if _, ok := errors.AsType[*unreadError](why); ok {
+		return withCode(ExitFailed, fmt.Errorf("%s: %w; try again", name, why))
+	}
+	return refused("%s: %v; make a new plan", name, why)
 }
 
 // inProgress is the error of a run that another one's lock stops.
