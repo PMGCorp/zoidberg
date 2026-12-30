@@ -242,8 +242,13 @@ func TestARunThatDidNotFinishIsSaidToTheNext(t *testing.T) {
 		t.Run("gone after "+tt.name, func(t *testing.T) {
 			dir, systems, broken := setup(t)
 			broken.applyErr = nil
-			if out, err := run(t, dir, systems, tt.args(t, dir)...); err != nil {
+			out, err := run(t, dir, systems, tt.args(t, dir)...)
+			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
+			}
+			// A resume and a revert leave out the note about their own run.
+			if strings.Contains(out, note) || strings.Contains(out, "did not finish") {
+				t.Errorf("told of itself:\n%s", out)
 			}
 			if out := upgrade(t, dir, systems); strings.Contains(out, "note:") {
 				t.Errorf("still said:\n%s", out)

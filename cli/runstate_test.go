@@ -78,6 +78,11 @@ func TestRunNow(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			r := &runInfo{Result: tt.result, Resumable: tt.resumable, Lines: tt.lines, FailedStep: tt.failed}
 			n := r.now(tt.lock, tt.steps)
+			// Only the newest run can hold the lock: an older one, killed, is
+			// not "still running" while another holds it.
+			if held := tt.lock == lockHeld && tt.name != "another run holds the lock"; n.held != held {
+				t.Errorf("held = %t, want %t", n.held, held)
+			}
 			if got := n.text(at.Add(100 * time.Second)); got != tt.want {
 				t.Errorf("now = %q\nwant  %q", got, tt.want)
 			}

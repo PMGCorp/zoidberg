@@ -160,6 +160,9 @@ func TestTookWords(t *testing.T) {
 			if err := json.Unmarshal([]byte(out), &r); err != nil {
 				t.Fatal(err)
 			}
+			if strings.Contains(c.lines[0].rest, "refused") && r.ElapsedSeconds != 0 {
+				t.Errorf("a refused run has elapsed_seconds %v", r.ElapsedSeconds)
+			}
 			r.hasStart = !strings.Contains(c.lines[0].rest, "refused")
 			if got := r.tookWords(c.running); got != c.want {
 				t.Errorf("took %q, want %q", got, c.want)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
 )
@@ -231,6 +232,10 @@ func TestRevertStoppedWhileTheHistoryIsReadAgain(t *testing.T) {
 				if !stopped || undo.applies != 0 || ExitCode(err) != tc.code {
 					t.Errorf("stopped %t, undone %d, exit %d, want %d: %v\n%s", stopped, undo.applies, ExitCode(err), tc.code, err, out)
 				}
+				// The revert's lock is let go: the next one needs no --unlock.
+				if err := s.Dir("postgres/cluster/failover").Held(t.Context()); err != nil {
+					t.Error("the lock is still held:", err)
+				}
 			})
 		}
 	}
@@ -290,5 +295,53 @@ func TestAPlanIsNotBlamedForAHistoryThatCantBeRead(t *testing.T) {
 	}
 	if blamed < 2 {
 		t.Errorf("only %d reads stopped the plan; the first and the one under the lock should", blamed)
+	}
+}
+
+// --undo-on-failure finds the history changed as its undo starts, here by a
+// resume of the failed run that was quicker: it says how to undo the run.
+func TestUndoOnFailureAsTheRunIsResumed(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.c.applyErr = errors.New("boom")
+	// The note comes after the history is read and before the lock.
+	got, err := c.runUntil("c failed in that run", func() {
+		c.tool.c.applyErr = nil
+		c.mustRun("--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship", "--resume")
+	}, "--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship", "--undo-on-failure")
+	wantCode(t, err, ExitFailed, "changed while this revert was starting, so nothing was undone; undo the run with --revert ")
+	if c.undone() != 0 {
+		t.Errorf("undone %d steps:\n%s", c.undone(), got)
+	}
+}
+
+// "can't be resumed afterwards" is said of the run whose state the revert
+// replaces: not once a later run has replaced it.
+func TestRevertOfARunWhoseStateIsGone(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.c.applyErr = errors.New("boom")
+	id := c.ship()
+	c.ship() // changes nothing, and fails as the first did
+	out, errOut, err := c.undo(id)
+	if err != nil || c.undone() != 2 || strings.Contains(out+errOut, cantResume) {
+		t.Errorf("err %v, undone %d\n%s%s", err, c.undone(), out, errOut)
+	}
+}
+
+// Nor of a parked run, which stays parked.
+func TestRevertOfAParkedRunSaysNothingOfResuming(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	undo := &fakeStep{name: "undo-first"}
+	systems := touchTool(Action{Name: "failover", Steps: []engine.Step{
+		engine.Undo(&fakeStep{name: "first"}, undo),
+		engine.Limit(&fakeStep{name: "soak", noEffect: true}, engine.Limits{Poll: time.Hour, Within: 48 * time.Hour, Park: true}),
+	}})
+	dir := t.TempDir()
+	out, err := run(t, dir, systems, "postgres", "cluster", "failover", "--output", "json")
+	if ExitCode(err) != ExitParked {
+		t.Fatalf("not parked: %v\n%s", err, out)
+	}
+	out, errOut, err := execute(t.Context(), dir, systems, strings.NewReader(""), "postgres", "cluster", "failover", "--revert", runIDOf(t, out))
+	if err != nil || undo.applies != 1 || strings.Contains(out+errOut, cantResume) {
+		t.Errorf("err %v, undone %d\n%s%s", err, undo.applies, out, errOut)
 	}
 }
