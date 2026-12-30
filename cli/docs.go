@@ -400,7 +400,11 @@ func undoDocs(b *strings.Builder, indent string, s engine.Step) {
 		if !strings.HasSuffix(b.String(), "\n\n") {
 			b.WriteString("\n")
 		}
-		line := indent + "Undone, when a run is reverted, by `" + printable.Line(u.Name()) + "`"
+		line := indent + "Undone, when a run is reverted"
+		// A script's undo has the step's own name, which says nothing.
+		if u.Name() != s.Name() {
+			line += ", by `" + printable.Line(u.Name()) + "`"
+		}
 		if d, ok := u.(engine.Documented); ok && d.Doc() != "" {
 			b.WriteString(line + ":\n")
 			block(b, indent, d.Doc())

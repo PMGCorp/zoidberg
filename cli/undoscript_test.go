@@ -58,3 +58,29 @@ esac
 		t.Errorf("seen:\n%s\nwant\n%s", seen, want)
 	}
 }
+
+// A script's undo runs under the step's name, so the docs don't say the step is
+// undone by itself. An undo with its own name is still named.
+func TestDocsOfAScriptUndo(t *testing.T) {
+	systems := []System{{Name: "notes", Resources: []Resource{{Name: "site", Actions: []Action{{
+		Name: "publish",
+		Build: func(Values) ([]engine.Step, error) {
+			s := &script.Step{StepName: "make", Path: "make.sh"}
+			other := &script.Step{StepName: "other", Path: "other.sh"}
+			clean := &script.Step{StepName: "clean", Path: "clean.sh"}
+			return []engine.Step{engine.Undo(s, s.UndoStep()), engine.Undo(other, clean)}, nil
+		},
+	}}}}}}
+	out, err := run(t, t.TempDir(), systems, "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Undone, when a run is reverted:\n",
+		"Undone, when a run is reverted, by `clean`:\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+}

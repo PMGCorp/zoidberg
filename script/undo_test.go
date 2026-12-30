@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/secret"
@@ -231,11 +232,25 @@ func TestCheckUndone(t *testing.T) {
 }
 
 func TestUndoThatLeavesSomething(t *testing.T) {
-	_, step := undoable(t, strings.Replace(made, `rm -f "$m"`, `:`, 1))
+	s, step := undoable(t, strings.Replace(made, `rm -f "$m"`, `:`, 1))
 	h := newHistory(t, step)
 	id := h.forward()
 	out, err := h.revert(id, false)
-	if err == nil || !strings.Contains(err.Error(), "applied, but its check still says not done") || !h.has("made") {
+	// The undo runs under the step's name, so the error says what looked, also
+	// for an undo with limits of its own.
+	want := "applied, but its check still says not done (" + s.argv("check-undone") + ")"
+	if err == nil || !strings.Contains(err.Error(), want) || !h.has("made") {
+		t.Fatalf("revert: %v\n%s", err, out)
+	}
+}
+
+func TestALimitedUndoThatLeavesSomething(t *testing.T) {
+	s, _ := undoable(t, strings.Replace(made, `rm -f "$m"`, `:`, 1))
+	h := newHistory(t, engine.Undo(s, engine.Limit(s.UndoStep(), engine.Limits{Attempts: 2, Wait: time.Millisecond})))
+	id := h.forward()
+	out, err := h.revert(id, false)
+	want := "(" + s.argv("check-undone") + ")"
+	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("revert: %v\n%s", err, out)
 	}
 }

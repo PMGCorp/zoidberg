@@ -3,12 +3,35 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 )
 
 // errNotDoneAfterApply is what a step fails with when its Check, run again
 // after its Apply returned nil, still says the work is not done.
 var errNotDoneAfterApply = errors.New("applied, but its check still says not done")
+
+// checkNamer is a step whose check is worth naming when it still says not done
+// after the step was applied: a script's undo, which runs under the name of the
+// step it undoes, so the step's name doesn't say what looked.
+type checkNamer interface{ CheckName() string }
+
+// notDone is errNotDoneAfterApply, naming s's check when s names it.
+func notDone(s Step) error {
+	for {
+		switch v := s.(type) {
+		case *wrapped:
+			s = v.Step
+		case named:
+			s = v.Step
+		default:
+			if c, ok := s.(checkNamer); ok {
+				return fmt.Errorf("%w (%s)", errNotDoneAfterApply, c.CheckName())
+			}
+			return errNotDoneAfterApply
+		}
+	}
+}
 
 // verifies says the runner runs s's Check again after its Apply: it does,
 // unless the step's limits say not to (NoVerify) or the step has no check to
