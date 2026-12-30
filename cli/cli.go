@@ -1038,7 +1038,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if errors.Is(err, context.Canceled) {
 		err = lostErr(ctx, err) // lost while the engine took the run's own lock
 	}
-	err = stopsFleet(err)
+	if _, ok := errors.AsType[*engine.StepError](err); !ok {
+		err = stopsFleet(err) // a step's own error may be of another store
+	}
 	if checked != nil && checked.refused != nil {
 		switch why := checked.refused; {
 		case o.apply != nil:

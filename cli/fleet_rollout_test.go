@@ -528,6 +528,24 @@ func TestFleetStoreThatDoesNotAnswerALockStopsTheFleet(t *testing.T) {
 	}
 }
 
+// A step may use a store of its own: that one not answering fails its target,
+// and the others still run.
+func TestFleetStepsOwnSilentStoreDoesNotStopTheFleet(t *testing.T) {
+	cfg := writeConfig(t, `{"targets": {"a": {}, "b": {}, "c": {}, "d": {}}}`)
+	ft := newFleetTool()
+	ft.apply = func(_ context.Context, target string) error {
+		if target == "a" {
+			return fmt.Errorf("the other bucket: %w", store.ErrNotAnswering)
+		}
+		return nil
+	}
+	out, _, err := fleetRun(t, ft, cfg, t.TempDir(), nil, "--targets", "*")
+	rows := summaryRows(t, out)
+	if ft.total() != 4 || ExitCode(err) != ExitFailed || rows["a"][0] != "failed" || rows["d"][0] != "ok" {
+		t.Errorf("ran %v, exit %d (%v)\n%s", ft.applied, ExitCode(err), err, out)
+	}
+}
+
 // fleetID is the ID a fleet run's summary ends with.
 func fleetID(t *testing.T, out string) string {
 	t.Helper()
