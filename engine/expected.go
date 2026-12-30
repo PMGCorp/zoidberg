@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/PMGCorp/zoidberg/internal/expected"
 	"github.com/PMGCorp/zoidberg/internal/printable"
@@ -67,5 +68,21 @@ func (e *Env) check(ctx context.Context, s Step) (bool, expectation, error) {
 // white space around it, on one line and cut. The credentials go first, while
 // the value is as the check gave it: a cut one would not be found.
 func (e *Env) shown(v string) string {
-	return cutText(printable.Line(strings.TrimSpace(e.redacted(v))))
+	return cutEscaped(strings.TrimSpace(e.redacted(v)))
+}
+
+// cutEscaped is v on one line, as printable.Line has it, cut to maxChangeLine
+// bytes between two characters, so never inside an escape.
+func cutEscaped(v string) string {
+	var b strings.Builder
+	for len(v) > 0 {
+		_, size := utf8.DecodeRuneInString(v)
+		next := printable.Line(v[:size])
+		if b.Len()+len(next) > maxChangeLine {
+			return b.String() + " [...]"
+		}
+		b.WriteString(next)
+		v = v[size:]
+	}
+	return b.String()
 }
