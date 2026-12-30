@@ -9,7 +9,7 @@ ended. To start one from a schedule or an alert, see [Running from a schedule or
 | 1 | A step failed or was refused. | Read the error and fix the cause, then `--resume`. |
 | 2 | A wrong command line: an unknown flag, a parameter value that fails its check, or `--resume` with nothing to resume or with changed steps. | Fix the command. |
 | 3 | A manual step or gate needed a person, and the run couldn't ask. | Have a person run it, or give the step a `Done`. |
-| 4 | Another run of the same action, with the same parameters (`SameRun` ones aside), is in progress. | Try again later. |
+| 4 | Another run of the same action, with the same parameters (`SameRun` ones aside), is in progress; or this run lost its lock; or a revert found the history changed as it started. | Try again later. A run that lost its lock: `--resume`. |
 | 129, 130, 143 | SIGHUP, SIGINT or SIGTERM stopped the run. | `--resume`. |
 
 Codes 5 to 10 are for drift, a failed check, a closed maintenance window, a refused plan or rule, and a
