@@ -235,3 +235,60 @@ func TestRevertStoppedWhileTheHistoryIsReadAgain(t *testing.T) {
 		}
 	}
 }
+
+// A history that can't be read when the plan of a revert is applied is said to
+// be that: the plan is fine, and applying it again works.
+func TestAPlanIsNotBlamedForAHistoryThatCantBeRead(t *testing.T) {
+	blamed := 0
+	for n := 1; ; n++ {
+		s := withSharedStore(t)
+		undo := &fakeStep{name: "undo-first"}
+		tool := touchTool(Action{Name: "failover", Steps: []engine.Step{engine.Undo(&fakeStep{name: "first"}, undo)}})
+		dir := t.TempDir()
+		command := func(args ...string) (string, error) {
+			out, errOut, err := execute(t.Context(), dir, tool, strings.NewReader(""), args...)
+			return out + errOut, err
+		}
+		must := func(args ...string) string {
+			out, err := command(args...)
+			if err != nil {
+				t.Fatal(err, out)
+			}
+			return out
+		}
+		failover := []string{"postgres", "cluster", "failover"}
+		id := runIDOf(t, must(append(slices.Clone(failover), "--output", "json")...))
+		file := filepath.Join(t.TempDir(), "undo.plan")
+		as(t, "alice")
+		must(append(slices.Clone(failover), "--revert", id, "--plan", file)...)
+		as(t, "bob")
+		must("plan", "approve", file)
+
+		reads := 0
+		s.reading = func(context.Context, string) error {
+			if reads++; reads == n {
+				return errors.New("503 Service Unavailable")
+			}
+			return nil
+		}
+		out, err := command("apply", file)
+		if reads < n {
+			break
+		}
+		if err == nil {
+			continue // a read that nothing depends on
+		}
+		blamed++
+		if ExitCode(err) != ExitFailed || !strings.Contains(err.Error(), "couldn't read the history: 503") || !strings.HasSuffix(err.Error(), "; try again") || strings.Contains(err.Error(), "new plan") {
+			t.Errorf("read %d: exit %d, %v\n%s", n, ExitCode(err), err, out)
+		}
+		s.reading = nil
+		must("apply", file)
+		if undo.applies != 1 {
+			t.Errorf("read %d: undone %d times", n, undo.applies)
+		}
+	}
+	if blamed < 2 {
+		t.Errorf("only %d reads stopped the plan; the first and the one under the lock should", blamed)
+	}
+}
