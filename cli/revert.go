@@ -263,7 +263,7 @@ func notUndone(events []engine.Event) []string {
 // as a revert of it, which runs after the failed run ended and is a run of its
 // own. It returns the failure, with what went wrong undoing it if something did;
 // whole says that every step the run changed was undone.
-func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, failure error, hook func() *webhook) (whole bool, err error) {
+func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, failure error, code func(context.Context, error) int, hook func() *webhook) (whole bool, err error) {
 	rv, err := revertOf(ctx, o.Dir, id, steps, o)
 	if err != nil {
 		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", err))
@@ -295,7 +295,7 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 	if errors.Is(err, context.Canceled) {
 		err = lostErr(ctx, err) // lost while the engine took the run's own lock again
 	}
-	wh.end(ctx, withCode(runCode(ctx, err), err))
+	wh.end(ctx, withCode(code(ctx, err), err))
 	if errors.Is(dir.refused, errRevertStale) {
 		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w; undo the run with --revert %s", dir.refused, id))
 	}

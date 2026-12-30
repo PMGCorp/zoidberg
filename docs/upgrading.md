@@ -19,6 +19,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**Changed:** when SIGTERM or SIGHUP follows a lost lock inside an `--undo-on-failure` undo, the undo's end message on the webhook says `terminated` or `hangup`, as the exit code does. It said `locked`.
+
 **Changed:** a run stopped by Ctrl-C or SIGTERM while it takes a lock in a shared store no longer leaves the lock behind. It waits up to 3 seconds for the store's answer and lets the lock go. When the store doesn't answer, the error says the lock may be left, and for how long.
 
 **Changed:** a revert reads the run's history again once it holds the lock. When the run went on or ended while the revert was starting, it now undoes nothing and exits 4 (`locked`): run it again. It undid only what it had first read, and exited 0. When another run changed the same things in that moment, it is refused as it would be a moment later, and a plan of a revert is refused (exit 8). The same holds for `--undo-on-failure`, whose exit code stays the failure's own.
