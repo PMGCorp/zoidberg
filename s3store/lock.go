@@ -175,12 +175,12 @@ func (s *s3Store) outlive(ctx context.Context) (context.Context, context.CancelF
 		case <-out.Done():
 		}
 	})
-	return out, func() {
+	return out, sync.OnceFunc(func() {
 		cancel()
 		if !stop() { // it has started
 			<-done
 		}
-	}
+	})
 }
 
 // letGoContext is the context that lets go of a lock that won't be used, which
@@ -300,14 +300,29 @@ func (d *dir) acquired(ctx, wctx context.Context, rec lockRecord, etag string, s
 	l.ctx, l.cancel = context.WithCancel(context.Background())
 	l.setDeadline(start)
 	l.timer = time.AfterFunc(l.margin()-time.Since(start), l.lose)
-	obj, err := d.s.getObject(wctx, d.stateKey())
+	// Neither the read nor the write is made for a lease that is already too old
+	// to trust: another run may have taken the lock over since, and the write
+	// would fence it out.
+	var obj object
+	err := l.check()
+	if err == nil {
+		obj, err = d.s.getObject(wctx, d.stateKey())
+	}
+	fence := func(data []byte, etag string, mustNotExist bool) error {
+		if err := l.check(); err != nil {
+			return err
+		}
+		var err error
+		l.stateETag, err = d.s.putOwn(wctx, d.stateKey(), wrapState(l.token, data), etag, mustNotExist)
+		return err
+	}
 	switch {
 	case errors.Is(err, store.ErrNotExist):
-		l.stateETag, err = d.s.putOwn(wctx, d.stateKey(), wrapState(l.token, nil), "", true)
+		err = fence(nil, "", true)
 	case err == nil:
 		var data []byte
 		if data, err = unwrapState(obj.data); err == nil {
-			l.stateETag, err = d.s.putOwn(wctx, d.stateKey(), wrapState(l.token, data), obj.etag, false)
+			err = fence(data, obj.etag, false)
 		}
 	}
 	if isConflict(err) {
