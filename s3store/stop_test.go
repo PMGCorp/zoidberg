@@ -365,7 +365,8 @@ func TestEveryWayOutOfLockLetsItGo(t *testing.T) {
 }
 
 // A lock found to be ours a round after it was written is trusted from no later
-// than that write, and not at all when the answer took longer than that.
+// than that write. A write not answered for longer than that is given up, and
+// the lock let go.
 func TestALockFoundLaterIsTimedFromItsWrite(t *testing.T) {
 	const ttl = 6 * time.Second
 	for _, tc := range []struct {
@@ -399,7 +400,9 @@ func TestALockFoundLaterIsTimedFromItsWrite(t *testing.T) {
 				time.Sleep(tc.slow)
 				return nil, errors.New("connection reset")
 			}, func() func(*http.Request, int, func() (*http.Response, error)) (*http.Response, error) {
-				refused := false // the read of the write's own retry
+				// The read of the write's own retry, which a write that is given
+				// up doesn't have.
+				refused := !tc.taken
 				return func(r *http.Request, _ int, send func() (*http.Response, error)) (*http.Response, error) {
 					if !wrote.IsZero() && !refused {
 						refused = true
@@ -414,8 +417,8 @@ func TestALockFoundLaterIsTimedFromItsWrite(t *testing.T) {
 			}
 			got, err := st.Dir("s/r/a").Lock(t.Context())
 			if !tc.taken {
-				if !errors.Is(err, store.ErrLost) {
-					t.Errorf("want a lost lock: %v", err)
+				if !errors.Is(err, store.ErrNotAnswering) || strings.Contains(err.Error(), "may be left") {
+					t.Errorf("want a store that didn't answer, and no lock left: %v", err)
 				}
 				if err := other.Held(t.Context()); err != nil {
 					t.Errorf("a lock is left: %v", err)
@@ -546,7 +549,7 @@ func TestOutliveLeavesNothingRunning(t *testing.T) {
 	s := &s3Store{}
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
-	_, release := s.outlive(ctx)
+	_, release := s.outlive(ctx, time.Now().Add(time.Minute))
 	release()
 	if s.cutoff.Load() == 0 {
 		t.Error("release returned before the wait it started had begun")
@@ -555,7 +558,7 @@ func TestOutliveLeavesNothingRunning(t *testing.T) {
 
 // The function that releases outlive's context can be called twice.
 func TestOutliveIsReleasedTwice(t *testing.T) {
-	_, release := (&s3Store{}).outlive(t.Context())
+	_, release := (&s3Store{}).outlive(t.Context(), time.Now().Add(time.Minute))
 	release()
 	release()
 }

@@ -418,7 +418,24 @@ var (
 	flakyMu   sync.Mutex
 	flakyDir  string
 	flakyFail error // opens fail with this, when set
+	flakyLock error // and taking a lock with this
 )
+
+type flakyStore struct{ store.Store }
+
+func (s flakyStore) Dir(key string) store.Dir { return flakyLocked{s.Store.Dir(key)} }
+
+type flakyLocked struct{ store.Dir }
+
+func (d flakyLocked) Lock(ctx context.Context) (store.Lease, error) {
+	flakyMu.Lock()
+	err := flakyLock
+	flakyMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return d.Dir.Lock(ctx)
+}
 
 func registerFlakyStore() {
 	flakyOnce.Do(func() {
@@ -428,7 +445,7 @@ func registerFlakyStore() {
 			if flakyFail != nil {
 				return nil, flakyFail
 			}
-			return store.Local(flakyDir), nil
+			return flakyStore{store.Local(flakyDir)}, nil
 		})
 	})
 }
@@ -486,6 +503,28 @@ func TestFleetStoreThatDoesNotAnswerStopsTheFleet(t *testing.T) {
 		} else if notStarted != 0 || rows["b"][0] != "usage" || rows["c"][0] != "usage" || rows["d"][0] != "usage" {
 			t.Errorf("%s: %d not started, %v\n%s", tt.name, notStarted, rows, out)
 		}
+	}
+}
+
+// So does one that stops answering when the run's own lock is taken.
+func TestFleetStoreThatDoesNotAnswerALockStopsTheFleet(t *testing.T) {
+	registerFlakyStore()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	cfg := writeConfig(t, `{"state": {"flakystore": {}}, "targets": {"a": {}, "b": {}, "c": {}, "d": {}}}`)
+	setFlaky(t, t.TempDir(), nil)
+	setLock := func(err error) { flakyMu.Lock(); flakyLock = err; flakyMu.Unlock() }
+	t.Cleanup(func() { setLock(nil) })
+	ft := newFleetTool()
+	ft.apply = func(_ context.Context, target string) error {
+		if target == "a" {
+			setLock(fmt.Errorf("lock s3://b/k/: %w within 1m0s", store.ErrNotAnswering))
+		}
+		return nil
+	}
+	out, _, err := fleetRun(t, ft, cfg, "", nil, "--targets", "*")
+	rows := summaryRows(t, out)
+	if ft.total() != 1 || ExitCode(err) != ExitFailed || rows["b"][0] != "failed" || rows["c"][0] != "not-started" || rows["d"][0] != "not-started" {
+		t.Errorf("ran %v, exit %d (%v)\n%s", ft.applied, ExitCode(err), err, out)
 	}
 }
 

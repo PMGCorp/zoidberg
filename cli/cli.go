@@ -669,10 +669,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	}
 	st, err := g.openStore(cmd.Context())
 	if err != nil {
-		if errors.Is(err, store.ErrNotAnswering) {
-			err = &storeError{err} // a fleet stops here: the other targets share the store
-		}
-		return withCode(ExitUsage, err)
+		return withCode(ExitUsage, stopsFleet(err))
 	}
 	dir := st.Dir(actionKey(path, tgt, run))
 	// What the target's rules and settings say about starting: the rules' stops
@@ -984,10 +981,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			skip := func(u thingUse) bool { return u.Key == me.Key && (resume || reverting != nil) }
 			l, lerr := lockThings(lockedCtx, st, g, things, me, skip, func(x store.Lease) { watchLost(lockedCtx, cancelLost, x) }, env.Prompt)
 			if lerr != nil {
-				lerr = lostErr(lockedCtx, lerr)
-				if errors.Is(lerr, store.ErrNotAnswering) {
-					lerr = &storeError{lerr} // a fleet stops here
-				}
+				lerr = stopsFleet(lostErr(lockedCtx, lerr))
 				return withCode(codeOf(lockedCtx, lerr), lerr)
 			}
 			locks, ctx = l, lockedCtx
@@ -1006,7 +1000,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		held, usesCtx, cancelUses, err := lockUses(ctx, st, tgt, act, strings.Join(path, " "), steps)
 		defer cancelUses(nil)
 		if err != nil {
-			err = lostErr(usesCtx, err)
+			err = stopsFleet(lostErr(usesCtx, err))
 			return withCode(codeOf(usesCtx, err), err)
 		}
 		defer held.Close()
@@ -1044,6 +1038,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if errors.Is(err, context.Canceled) {
 		err = lostErr(ctx, err) // lost while the engine took the run's own lock
 	}
+	err = stopsFleet(err)
 	if checked != nil && checked.refused != nil {
 		switch why := checked.refused; {
 		case o.apply != nil:
