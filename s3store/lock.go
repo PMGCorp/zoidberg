@@ -13,6 +13,7 @@ import (
 
 	"encoding/json/v2"
 
+	"github.com/PMGCorp/zoidberg/internal/lockleft"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -123,7 +124,7 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 	for range 5 {
 		if err := rctx.Err(); err != nil {
 			err = d.cause(ctx, rctx, err) // first: it shortens the wait below
-			return nil, fmt.Errorf("lock %s: %w%s", d, err, letGo())
+			return nil, lockleft.Add(fmt.Errorf("lock %s: %w", d, err), letGo())
 		}
 		wrote = true
 		etag, err := s.putOwn(wctx, d.lockKey(), body(), "", true)
@@ -142,7 +143,7 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 		}
 		if err != nil {
 			err = d.cause(ctx, rctx, err)
-			return nil, fmt.Errorf("lock %s: %w%s", d, err, letGo())
+			return nil, lockleft.Add(fmt.Errorf("lock %s: %w", d, err), letGo())
 		}
 		if cur.Token == rec.Token { // ours landed, and the answer didn't say
 			return d.acquired(ctx, wctx, rec, o.etag, start)
@@ -162,7 +163,7 @@ func (d *dir) Lock(ctx context.Context) (store.Lease, error) {
 			return nil, d.writeFailed(ctx, wctx, rec.Token, err)
 		}
 	}
-	return nil, fmt.Errorf("%w: %s is being taken by others at this moment%s", store.ErrLocked, d, letGo())
+	return nil, lockleft.Add(fmt.Errorf("%w: %s is being taken by others at this moment", store.ErrLocked, d), letGo())
 }
 
 // outlive gives a context for the writes that take a lock: the end of ctx ends
@@ -220,7 +221,7 @@ func (d *dir) cause(ctx, bounded context.Context, err error) error {
 func (d *dir) writeFailed(ctx, wctx context.Context, token string, err error) error {
 	answer := status(err)
 	err = d.cause(ctx, wctx, err) // first: it shortens the wait of letGo
-	return fmt.Errorf("lock %s: %w%s", d, err, d.letGo(ctx, token, answer))
+	return lockleft.Add(fmt.Errorf("lock %s: %w", d, err), d.letGo(ctx, token, answer))
 }
 
 // letGo deletes the lock with this attempt's token, if there is one, on the
@@ -377,16 +378,13 @@ func (d *dir) acquired(ctx, wctx context.Context, rec lockRecord, etag string, s
 	if err != nil {
 		l.timer.Stop()
 		l.cancel()
-		var left string
+		var note string
 		if renewFailed { // the version the lock has now isn't known
-			left = d.letGo(ctx, l.token, answer)
+			note = d.letGo(ctx, l.token, answer)
 		} else {
-			left = d.drop(ctx, l.etag)
+			note = d.drop(ctx, l.etag)
 		}
-		if left != "" {
-			err = fmt.Errorf("%w%s", err, left)
-		}
-		return nil, err
+		return nil, lockleft.Add(err, note)
 	}
 	go l.renewLoop()
 	return l, nil
