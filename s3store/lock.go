@@ -248,6 +248,27 @@ func (d *dir) letGo(ctx context.Context, token string, answer int) string {
 	return d.mayBeLeft()
 }
 
+// letGoTaken is letGo for a lock that was taken, whose renewal then failed. The
+// renewal may still land, but only on the version it was made for, so a lock
+// that is gone or another's stays so.
+func (d *dir) letGoTaken(ctx context.Context, token string) string {
+	lctx, cancel := d.s.letGoContext(ctx)
+	defer cancel()
+	cur, o, err := d.readLock(lctx)
+	switch {
+	case errors.Is(err, store.ErrNotExist), errors.Is(err, errUnreadable), err == nil && cur.Token != token:
+		return ""
+	case err != nil:
+		return d.mayBeLeft()
+	}
+	// A conflict is most likely the renewal, landed since the read.
+	if err := d.s.del(lctx, d.lockKey(), o.etag); err != nil && !isNotFound(err) {
+		return d.mayBeLeft()
+	}
+	d.s.cutoff.Store(0)
+	return ""
+}
+
 // denied says whether a status is what wrong or ended credentials get.
 func denied(code int) bool {
 	return code == http.StatusBadRequest || code == http.StatusUnauthorized || code == http.StatusForbidden
@@ -361,15 +382,17 @@ func (d *dir) acquired(ctx, wctx context.Context, rec lockRecord, etag string, s
 	}
 	// A take that used up a Renew or more has the first renewal due already. It
 	// is made now: a run that can't keep its lock ends before its first step.
-	renewFailed, answer := false, 0
+	renewFailed := false
 	if err == nil && ctx.Err() == nil && time.Since(start) >= d.s.renew {
 		if rerr := l.renewOnce(wctx); rerr != nil {
-			renewFailed, answer = true, status(rerr)
+			renewFailed = true
 			if isConflict(rerr) || isNotFound(rerr) {
 				err = fmt.Errorf("lock %s: %w: it was replaced or unlocked while it was being taken", d, store.ErrLost)
 			} else {
 				err = fmt.Errorf("lock %s: %w", d, d.cause(ctx, wctx, rerr))
 			}
+		} else if l.check() != nil {
+			err = fmt.Errorf("lock %s: %w: the store took too long to answer", d, store.ErrLost)
 		}
 	}
 	if ctx.Err() != nil {
@@ -380,7 +403,7 @@ func (d *dir) acquired(ctx, wctx context.Context, rec lockRecord, etag string, s
 		l.cancel()
 		var note string
 		if renewFailed { // the version the lock has now isn't known
-			note = d.letGo(ctx, l.token, answer)
+			note = d.letGoTaken(ctx, l.token)
 		} else {
 			note = d.drop(ctx, l.etag)
 		}
