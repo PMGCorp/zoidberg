@@ -17,7 +17,9 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.30.1
+
+This release only fixes. Some commands now end with another exit code than before, where the old one was wrong. What each code means stays the same, and the entries below say which commands changed. A script that acts on these exit codes should be checked against them.
 
 **Changed:** `apply` that can't read the run's history says so and to try again, and exits 1. For a plan of a revert it said to make a new plan and exited 8.
 
