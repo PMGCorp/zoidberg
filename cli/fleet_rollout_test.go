@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -417,21 +418,25 @@ var (
 	flakyOnce sync.Once
 	flakyMu   sync.Mutex
 	flakyDir  string
-	flakyFail error // opens fail with this, when set
-	flakyLock error // and taking a lock with this
+	flakyFail error  // opens fail with this, when set
+	flakyLock error  // and taking a lock with this
+	flakyKey  string // of a directory whose key has this; empty for every one
 )
 
 type flakyStore struct{ store.Store }
 
-func (s flakyStore) Dir(key string) store.Dir { return flakyLocked{s.Store.Dir(key)} }
+func (s flakyStore) Dir(key string) store.Dir { return flakyLocked{s.Store.Dir(key), key} }
 
-type flakyLocked struct{ store.Dir }
+type flakyLocked struct {
+	store.Dir
+	key string
+}
 
 func (d flakyLocked) Lock(ctx context.Context) (store.Lease, error) {
 	flakyMu.Lock()
-	err := flakyLock
+	err, key := flakyLock, flakyKey
 	flakyMu.Unlock()
-	if err != nil {
+	if err != nil && strings.Contains(d.key, key) {
 		return nil, err
 	}
 	return d.Dir.Lock(ctx)
@@ -543,6 +548,51 @@ func TestFleetStepsOwnSilentStoreDoesNotStopTheFleet(t *testing.T) {
 	rows := summaryRows(t, out)
 	if ft.total() != 4 || ExitCode(err) != ExitFailed || rows["a"][0] != "failed" || rows["d"][0] != "ok" {
 		t.Errorf("ran %v, exit %d (%v)\n%s", ft.applied, ExitCode(err), err, out)
+	}
+}
+
+// And one that stops answering at the lock of a thing the run touches, or of an
+// action it uses: both are taken before the run's own.
+func TestFleetStoreThatDoesNotAnswerAnotherLockStopsTheFleet(t *testing.T) {
+	registerFlakyStore()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	cfg := writeConfig(t, `{"state": {"flakystore": {}}, "targets": {"a": {}, "b": {}, "c": {}, "d": {}}}`)
+	setLock := func(key string, err error) {
+		flakyMu.Lock()
+		flakyKey, flakyLock = key, err
+		flakyMu.Unlock()
+	}
+	t.Cleanup(func() { setLock("", nil) })
+	for _, tt := range []struct {
+		name, key string
+		ship      func(ft *fleetTool) []Action // ship last
+	}{
+		{"a thing's", thingsDir + "/", func(ft *fleetTool) []Action {
+			return []Action{{Name: "ship", Touches: []Touch{database}, Steps: []engine.Step{fleetStep{ft}}}}
+		}},
+		{"a used action's", "/inner/", func(ft *fleetTool) []Action {
+			inner := Use{Path: "s r inner", Action: func() Action { return Action{Name: "inner", Steps: []engine.Step{fleetStep{ft}}} }}
+			return []Action{inner.Action(), {Name: "ship", Uses: []Use{inner}, Build: func(v Values) ([]engine.Step, error) {
+				return inner.Steps(v, "in", Values{})
+			}}}
+		}},
+	} {
+		setLock("", nil)
+		setFlaky(t, t.TempDir(), nil)
+		ft := newFleetTool()
+		ft.apply = func(_ context.Context, target string) error {
+			if target == "a" {
+				setLock(tt.key, fmt.Errorf("lock s3://b/k/: %w within 1m0s", store.ErrNotAnswering))
+			}
+			return nil
+		}
+		systems := []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: tt.ship(ft)}}}}
+		as(t, "alice")
+		out, _, err := execute(t.Context(), "", systems, strings.NewReader(""), "--config", cfg, "s", "r", "ship", "--targets", "*")
+		rows := summaryRows(t, out)
+		if ft.total() != 1 || ExitCode(err) != ExitFailed || rows["b"][0] != "failed" || rows["c"][0] != "not-started" || rows["d"][0] != "not-started" {
+			t.Errorf("%s lock: ran %v, exit %d (%v)\n%s", tt.name, ft.applied, ExitCode(err), err, out)
+		}
 	}
 }
 
