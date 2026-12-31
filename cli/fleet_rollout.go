@@ -238,7 +238,7 @@ func resolveFleet(ctx context.Context, g *globals, path []string, act Action, cf
 			}
 		}
 		switch {
-		case len(mine) > 0 && mine[0].Result == "ok":
+		case len(mine) > 0 && ranThrough(mine[0].Result):
 			plan[t.name] = fleetTargetPlan{left: mine[0]}
 		case len(mine) > 0 && mine[0].Resumable:
 			if keys := changedKeys(mine[0].Params, values); len(keys) > 0 {

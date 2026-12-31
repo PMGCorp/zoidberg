@@ -131,12 +131,12 @@ Every action takes these, besides its own parameters. A parameter can't have one
 | `runs --fleet` | Only the runs of this fleet run, by ID or the start of one. |
 | `runs --limit` | Show at most this many runs. 20 when left out; 0 shows all. |
 | `runs --output` | `text`, or `json` for one JSON object per run. |
-| `runs --result` | Only runs with this result: `ok`, `failed` or `unfinished`. |
+| `runs --result` | Only runs with this result: `ok`, `failed`, `parked`, `unfinished` or `not-undone`. |
 | `runs --target` | Only runs against this target. |
 | `runs export --action` | Only runs of this action, or of the actions under a system or resource. |
 | `runs export --change` | Only runs made under this change ticket, as it was given: any invocation of a run counts. |
 | `runs export --output` | `csv` (the default), or `json` for one JSON object per run. |
-| `runs export --result` | Only runs with this result: `ok`, `failed`, `parked`, `abandoned`, `unfinished`, `refused` or `unlocked`; another value is refused. |
+| `runs export --result` | Only runs with this result: `ok`, `failed`, `parked`, `abandoned`, `unfinished`, `refused`, `unlocked` or `not-undone`; another value is refused. |
 | `runs export --since` | The start of the period. Needed: a date (midnight in your time zone), an RFC 3339 time, how long before `--until` (`90d`, `2w`), or `all`. |
 | `runs export --target` | Only runs against this target. |
 | `runs export --until` | The end of the period, not included: a date, an RFC 3339 time, how long ago, or `now` (the default). |

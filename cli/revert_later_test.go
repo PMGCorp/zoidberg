@@ -171,3 +171,49 @@ func TestRevertAfterALaterRunUndoneOnFailure(t *testing.T) {
 		t.Errorf("after the failed run was undone: %v\n%s", err, errOut)
 	}
 }
+
+// A revert that left a step as it was isn't listed as plain ok, and the run it
+// reverted still counts as reverted, as it did.
+func TestRevertWithAStepNotUndoneIsNotPlainOK(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.noUndoC = true
+	r1 := c.ship()
+	out, _, err := c.undo(r1, "--output", "json")
+	wantCode(t, err, ExitFailed, "no undo is declared for c")
+	id := runIDOf(t, out)
+
+	for _, args := range [][]string{
+		{"runs"}, {"runs", "show", id}, {"runs", "show", id, "--output", "markdown"},
+		{"runs", "--result", "not-undone"}, {"runs", "export", "--since", "all"},
+	} {
+		if got := c.mustRun(args...); !strings.Contains(got, "not-undone") {
+			t.Errorf("%v:\n%s", args, got)
+		}
+	}
+	for _, args := range [][]string{{"runs", "--output", "json"}, {"runs", "show", id, "--output", "json"}} {
+		if got := c.mustRun(args...); !strings.Contains(got, `"result":"not-undone"`) {
+			t.Errorf("%v:\n%s", args, got)
+		}
+	}
+	if got := c.mustRun("runs", "--result", "ok"); strings.Contains(got, id[:8]) {
+		t.Errorf("listed as ok:\n%s", got)
+	}
+	if got := c.mustRun("runs", "show", id); strings.Contains(got, "not started") || strings.Contains(got, "--resume") {
+		t.Errorf("it ran through:\n%s", got)
+	}
+}
+
+// rot still takes a failed run as reverted when its revert left a step not undone.
+func TestRotAfterARevertWithAStepNotUndone(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.noUndoA = true
+	c.tool.c.applyErr = errors.New("boom")
+	r1 := c.ship()
+	if got := c.mustRun("rot", "--output", "json", "--all"); !strings.Contains(got, r1) {
+		t.Fatalf("the failed run isn't named:\n%s", got)
+	}
+	c.undo(r1)
+	if got := c.mustRun("rot", "--output", "json", "--all"); strings.Contains(got, r1) {
+		t.Errorf("the reverted run is still named:\n%s", got)
+	}
+}

@@ -115,7 +115,7 @@ func rotReport(ctx context.Context, st store.Store, cfg *config, items []checkIt
 			return false
 		}
 		if r.Reverts != "" {
-			if r.Result == "ok" {
+			if ranThrough(r.Result) {
 				reverted[r.Reverts] = true
 			}
 			return false // a revert proves nothing about the process

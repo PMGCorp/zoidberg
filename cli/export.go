@@ -109,7 +109,7 @@ func csvCell(s string) string {
 
 // exportResults are the results a run can have: how its last invocation ended, or one of the
 // records that stand for themselves (refused, unlocked) or have no end (unfinished).
-var exportResults = []string{"ok", "failed", "parked", "abandoned", "unfinished", "refused", "unlocked"}
+var exportResults = []string{"ok", "failed", "parked", "abandoned", "unfinished", "refused", "unlocked", "not-undone"}
 
 // logTarget is the target of the audit log whose key in the store this is, or "".
 func logTarget(key string) string {

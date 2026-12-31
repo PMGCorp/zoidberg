@@ -38,8 +38,8 @@ continue it with: guide site release deploy --notice=5 --version=1.4.0 --resume
 - **`runs`** shows when each run started, the action, the target, the result and the step it
   failed at, who started it, the start of its ID, its values and its first `--reason`.
   `--action` keeps the runs of one action, or of all actions under a system or resource
-  (`--action "site release"`); `--target` and `--result` (`ok`, `failed` or `unfinished`)
-  filter too, and `--limit` (20 by default, 0 for all) caps the list. `--change CHG-1234` keeps the
+  (`--action "site release"`); `--target` and `--result` (`ok`, `failed`, `unfinished` or
+  `not-undone`) filter too, and `--limit` (20 by default, 0 for all) caps the list. `--change CHG-1234` keeps the
   runs made under that [change ticket](targets.md#reasons-and-webhooks), as it was given: a run counts if any of its
   invocations did, and the REASON column starts with `[CHG-1234]` for a run that has one.
 - **`runs show RUN`** takes an ID, or enough of its start to name one run. It shows each
@@ -51,6 +51,8 @@ continue it with: guide site release deploy --notice=5 --version=1.4.0 --resume
   ran. When the run's state still holds it, it ends with
   the command that continues it: the run's values as flags, except those its target sets,
   and the `--state-dir` and `--config` that `runs` was given.
+- **A revert is `not-undone`** when it ran to its end and left a step as it was, because the step has no undo: it
+  exited 1. `runs show` names each such step. In JSON and in the export, `result` is `not-undone`.
 - **A run is `unfinished`** when its last invocation started and wrote no end: it is still
   running, or it was killed (`runs show` says which). A log written by an old version of zoidberg, before audit logs had start and end lines, lists with
   the user blank, and with no result unless a step failed.
@@ -352,7 +354,7 @@ mytool runs export --since all --change CHG-1234 --output json
   written: check the exit code before an audit file is handed over. A half-written line, the front of a record cut short, which is what a crash or
   a full disk leaves, is not damage: the export warns on stderr, naming the file and the line, skips it and exits 0 when
   nothing else is wrong. The run it belonged to may read as unfinished, so look at the warning when a run you expect is not there. `--result` takes one of `ok`, `failed`, `parked`,
-  `abandoned`, `unfinished`, `refused` or `unlocked`; another word is refused, so a typo isn't an empty file.
+  `abandoned`, `unfinished`, `refused`, `unlocked` or `not-undone`; another word is refused, so a typo isn't an empty file.
 - **Not covered:** each step (`runs show`), the values, a PDF, and a signature or checksum of the file
   (`sha256sum` it, and keep the sum with it).
 
