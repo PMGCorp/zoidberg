@@ -46,7 +46,7 @@ func (t *trickle) Read(p []byte) (int, error) {
 func (t *trickle) Close() error { return nil }
 
 // A request is given up only when the store is silent: one that keeps moving,
-// in either direction, may take as long as it needs.
+// as far as the client sees it move, may take longer than the limit.
 func TestOnlySilenceEndsARequest(t *testing.T) {
 	const limit, pause, bytesOf = 500 * time.Millisecond, 100 * time.Millisecond, 8
 	SetRequestTimeout(t.Cleanup, limit)
@@ -134,6 +134,87 @@ func TestOnlySilenceEndsARequest(t *testing.T) {
 				t.Errorf("said %q, told %d times", err, told)
 			}
 		})
+	}
+}
+
+// The end of an upload drains from buffers where nothing is seen to move, so
+// the answer is waited for longer by the size of what was sent, up to what the
+// buffers can hold.
+func TestTheAnswerToAnUploadIsWaitedForByItsSize(t *testing.T) {
+	const limit = 300 * time.Millisecond
+	SetRequestTimeout(t.Cleanup, limit)
+	oldRate, oldHeld := slowUpload, uploadBuffered
+	slowUpload, uploadBuffered = 10_000, 10_000 // a second more at most
+	t.Cleanup(func() { slowUpload, uploadBuffered = oldRate, oldHeld })
+	for _, c := range []struct {
+		name  string
+		size  int
+		drain time.Duration // from the last byte handed over to the answer
+		gave  string        // what a request that is given up says
+	}{
+		{name: "still draining", size: 10_000, drain: limit + 500*time.Millisecond},
+		{name: "silent", size: 10_000, drain: time.Hour, gave: "the store didn't answer within 1.3s"},
+		{name: "more than the buffers hold", size: 1 << 20, drain: time.Hour, gave: "the store didn't answer within 1.3s"},
+		{name: "a small body", size: 8, drain: time.Hour, gave: "the store didn't answer within 300ms"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			client := silenceClient{doer(func(r *http.Request) (*http.Response, error) {
+				// The buffers take the whole body at once.
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					return nil, err
+				}
+				select {
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				case <-time.After(c.drain):
+					return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+				}
+			}), func() {}}
+			r, err := http.NewRequestWithContext(t.Context(), http.MethodPut, "http://example.invalid/", bytes.NewReader(make([]byte, c.size)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := client.Do(r)
+			if err == nil {
+				resp.Body.Close()
+			}
+			switch {
+			case c.gave == "" && err != nil:
+				t.Fatal(err)
+			case c.gave != "" && (!errors.Is(err, store.ErrNotAnswering) || err.Error() != c.gave):
+				t.Errorf("%v, want %q", err, c.gave)
+			}
+		})
+	}
+}
+
+// Once an upload is answered, a read of the answer has the plain limit again,
+// and says so.
+func TestAnAnswerThatStopsAfterAnUpload(t *testing.T) {
+	SetRequestTimeout(t.Cleanup, 300*time.Millisecond)
+	oldRate := slowUpload
+	slowUpload = 10_000
+	t.Cleanup(func() { slowUpload = oldRate })
+	client := silenceClient{doer(func(r *http.Request) (*http.Response, error) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			return nil, err
+		}
+		body, w := io.Pipe()
+		context.AfterFunc(r.Context(), func() { w.CloseWithError(r.Context().Err()) })
+		return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+	}), func() {}}
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodPut, "http://example.invalid/", bytes.NewReader(make([]byte, 10_000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	const want = "the store didn't answer within 300ms"
+	if _, err := resp.Body.Read(make([]byte, 1)); !errors.Is(err, store.ErrNotAnswering) || err.Error() != want {
+		t.Errorf("%v, want %q", err, want)
 	}
 }
 

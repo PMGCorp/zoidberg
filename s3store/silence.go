@@ -16,10 +16,17 @@ import (
 
 // requestTimeout is how long a request may wait on the store with no byte sent
 // or received before it is given up. It is for each try of each request, and a
-// transfer that keeps moving doesn't run into it. The end of an upload is the
-// exception: it waits in the system's buffers, out of sight, and has to get
-// through and be answered within it.
+// transfer that keeps moving doesn't run into it.
 var requestTimeout = time.Minute
+
+// What of a request's body may still be on its way once it is handed over: it
+// waits in buffers, out of sight, and nothing moves here while they drain. So
+// the wait for the answer is longer by the time that the body, up to
+// uploadBuffered of it, takes at slowUpload bytes a second.
+var (
+	slowUpload     = 4 << 10
+	uploadBuffered = 2 << 20
+)
 
 // silenceClient gives up on a request the store has gone silent on. The SDK
 // sets no limit of its own, so such a request would wait until the run was
@@ -44,26 +51,37 @@ func (silentError) CanceledError() bool { return true }
 
 func (s silenceClient) Do(r *http.Request) (*http.Response, error) {
 	limit := requestTimeout
-	gaveUp := silentError{limit}
 	ctx, cancel := context.WithCancelCause(r.Context())
-	timer := time.AfterFunc(limit, func() { cancel(gaveUp) })
+	var mu sync.Mutex // guards wait, handed and sending
+	wait, handed, sending := limit, 0, true
+	timer := time.AfterFunc(limit, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		cancel(silentError{wait})
+	})
 	// failed is err, unless it is of the request having been given up here: the
 	// end of the caller's own context stays what it was.
 	failed := func(err error) error {
-		if err == nil || errors.Is(err, io.EOF) || !errors.Is(context.Cause(ctx), gaveUp) {
+		gaveUp, ok := errors.AsType[silentError](context.Cause(ctx))
+		if err == nil || errors.Is(err, io.EOF) || !ok {
 			return err
 		}
 		s.silent()
 		return gaveUp
 	}
-	var mu sync.Mutex // so no late read of the request's body starts the timer again
-	sending := true
-	sent := func() {
+	// sent is told of each piece of the body the transport takes. A read of it
+	// after the answer doesn't start the timer again.
+	sent := func(n int) {
 		mu.Lock()
 		defer mu.Unlock()
-		if sending {
-			timer.Reset(limit)
+		if !sending {
+			return
 		}
+		handed = min(handed+n, uploadBuffered)
+		drain := time.Duration(handed) * time.Second / time.Duration(slowUpload)
+		// In steps, so a small body leaves the limit what it says it is.
+		wait = limit + drain.Truncate(limit/60)
+		timer.Reset(wait)
 	}
 	r = r.WithContext(ctx)
 	if r.Body != nil && r.Body != http.NoBody {
@@ -72,7 +90,9 @@ func (s silenceClient) Do(r *http.Request) (*http.Response, error) {
 	resp, err := s.c.Do(r)
 	mu.Lock()
 	sending = false
-	timer.Stop()
+	if timer.Stop() {
+		wait = limit // of each read of the answer from here on
+	}
 	mu.Unlock()
 	if err != nil {
 		err = failed(err)
@@ -86,12 +106,13 @@ func (s silenceClient) Do(r *http.Request) (*http.Response, error) {
 // sentBody is a request's body: each piece the transport takes is progress.
 type sentBody struct {
 	io.ReadCloser
-	moved func()
+	moved func(n int)
 }
 
 func (b sentBody) Read(p []byte) (int, error) {
-	b.moved()
-	return b.ReadCloser.Read(p)
+	n, err := b.ReadCloser.Read(p)
+	b.moved(n)
+	return n, err
 }
 
 // answerBody is a response's body. The time runs only while a read waits for
