@@ -322,3 +322,53 @@ func TestCloseSaysWhenTheLockMayBeLeft(t *testing.T) {
 		})
 	}
 }
+
+// A renewal gives the lease its time from when the write began: the store may
+// have dated the lock then, however long the answer took.
+func TestARenewalIsTimedFromItsStart(t *testing.T) {
+	const slow = 600 * time.Millisecond
+	var delay atomic.Bool
+	srv, bucket := setup(t)
+	cfg := testConfig(srv.Endpoint, bucket)
+	cfg.TTL, cfg.Renew = 20*time.Second, 5*time.Second // none comes by itself
+	cfg.HTTPClient = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		if delay.Load() {
+			time.Sleep(slow) // the answer is slow to come
+		}
+		return resp, err
+	})}
+	st, err := New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := st.Dir("s/r/a").Lock(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	lease := l.(*lease)
+	lease.stopRenewing()
+	delay.Store(true)
+	start := time.Now()
+	if err := lease.renewOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	delay.Store(false)
+	mono, wall := lease.deadline()
+	for _, end := range []time.Time{mono, wall} {
+		if got := end.Sub(start); got > lease.margin()+slow/2 {
+			t.Errorf("trusted until %v after the write began, want %v", got, lease.margin())
+		}
+	}
+}
+
+// A machine that slept finds its lease over by the wall clock, though the
+// other clock, which stood still, says there is time left.
+func TestALeaseEndsByTheWallClockToo(t *testing.T) {
+	l := &lease{d: &dir{s: &s3Store{}}, lost: make(chan struct{})}
+	l.monoEnd, l.wallEnd = time.Now().Add(time.Hour), time.Now().Round(0).Add(-time.Second)
+	if err := l.check(); !errors.Is(err, store.ErrLost) {
+		t.Errorf("%v, want store.ErrLost", err)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -418,5 +419,27 @@ func TestAnotherScriptAsTheUndo(t *testing.T) {
 	}
 	if got := fake.Calls(); !slices.Equal(got[0], []string{"back.sh", "check"}) || !slices.Equal(got[1], []string{"back.sh", "apply"}) {
 		t.Errorf("calls = %q", got)
+	}
+}
+
+// check-undone changes nothing, so an output file it got wrong is an error
+// that is tried again, unlike one of an apply or an undo.
+func TestABadOutputFileAfterCheckUndoneIsTriedAgain(t *testing.T) {
+	count := filepath.Join(t.TempDir(), "checks")
+	path := writeScript(t, `[ "$1" = check-undone ] || exit 0
+echo x >>`+strconv.Quote(count)+`
+printf yes >"$ZOIDBERG_UNDONE_FILE"
+echo nonsense >"$ZOIDBERG_OUTPUT_FILE"
+`)
+	s := &Step{StepName: "s", Path: path}
+	if _, err := runKept(t, engine.Limit(s.UndoStep(), engine.Limits{Attempts: 3, Wait: time.Millisecond})); err == nil {
+		t.Fatal("want the run to fail")
+	}
+	data, err := os.ReadFile(count)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "x"); n != 3 {
+		t.Errorf("checked %d times, want 3", n)
 	}
 }
