@@ -3,14 +3,18 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
 )
@@ -25,7 +29,7 @@ type newerWorld struct {
 	now    map[string]string // the version of each service
 	undos  int
 	broken bool // the undo of a rollback fails
-	flaky  bool // the second step of roll-and-check fails
+	flaky  bool // the second step of roll-and-check and of two-steps fails
 	// without leaves deploy out, and untouched leaves out its Touches, as an
 	// older or a newer version of the tool would.
 	without, untouched bool
@@ -47,7 +51,7 @@ func newNewerWorld(t *testing.T) *newerWorld {
 type version struct {
 	name, service, want string
 	w                   *newerWorld
-	undo                bool
+	undo, flaky         bool
 }
 
 func (v version) Name() string { return v.name }
@@ -55,6 +59,9 @@ func (v version) Check(context.Context, *engine.Env) (bool, error) {
 	return v.w.now[v.service] == v.want, nil
 }
 func (v version) Apply(context.Context, *engine.Env) error {
+	if v.flaky && v.w.flaky {
+		return errors.New("the second change failed")
+	}
 	if v.undo {
 		if v.w.broken {
 			return errors.New("the undo is broken")
@@ -109,16 +116,37 @@ func (w *newerWorld) systems() []System {
 		{Name: "roll-and-check", Params: params, Touches: w.service(), Build: func(v Values) ([]engine.Step, error) {
 			return []engine.Step{w.set("roll-back", v["service"], v["good"], "v42"), &smoke{w: w}}, nil
 		}},
+		{Name: "two-steps", Params: params, Touches: w.service(), Build: func(v Values) ([]engine.Step, error) {
+			second := version{name: "second", service: "extra " + v["service"], want: v["good"], w: w, flaky: true}
+			back := version{name: "back-second", service: "extra " + v["service"], w: w, undo: true}
+			return []engine.Step{w.set("first", v["service"], v["good"], "v42"), engine.Undo(second, back)}, nil
+		}},
+		// stamp changes the service and can't take it back.
+		{Name: "stamp", Params: params, Touches: w.service(), Build: func(v Values) ([]engine.Step, error) {
+			return []engine.Step{version{name: "stamp", service: v["service"], want: v["good"], w: w}}, nil
+		}},
 		{Name: "label", Params: params, Build: func(v Values) ([]engine.Step, error) {
 			return []engine.Step{w.set("label", "label "+v["service"], v["good"], "")}, nil
 		}},
 	}
 	if !w.without {
 		use := Use{Path: "s r deploy", Action: w.deploy}
-		actions = append(actions, w.deploy(), Action{Name: "release", Uses: []Use{use}, Params: params,
-			Build: func(v Values) ([]engine.Step, error) {
-				return use.Steps(v, "it", Values{"service": v["service"], "version": v["good"]})
-			}})
+		// composite uses u, unless good is "own": then it only labels.
+		composite := func(name string, u Use, touches []Touch, with func(v Values) Values) Action {
+			return Action{Name: name, Uses: []Use{u}, Params: params, Touches: touches, Build: func(v Values) ([]engine.Step, error) {
+				if v["good"] == "own" {
+					return []engine.Step{w.set("own", "own "+v["service"], "yes", "")}, nil
+				}
+				return u.Steps(v, "it", with(v))
+			}}
+		}
+		deployed := func(v Values) Values { return Values{"service": v["service"], "version": v["good"]} }
+		release := composite("release", use, nil, deployed)
+		// middle is between outer and deploy, so no line has its values.
+		middle := func() Action { return composite("middle", use, w.service(), deployed) }
+		outer := composite("outer", Use{Path: "s r middle", Action: middle}, nil,
+			func(v Values) Values { return Values{"service": v["service"], "good": v["good"]} })
+		actions = append(actions, w.deploy(), release, middle(), outer)
 	}
 	return []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: actions}}}}
 }
@@ -524,7 +552,7 @@ func TestUndoOnFailureDoesNotTakeAwayANewerChange(t *testing.T) {
 	sent = nil
 
 	out, errOut, err := w.exec("", append(forward, "--resume", "--undo-on-failure")...)
-	wantCode(t, err, ExitFailed, "nothing was undone: run "+r2[:8]+" changed since what run "+id[:8]+" touched; to undo it anyway: --revert "+id)
+	wantCode(t, err, ExitFailed, "nothing was undone: run "+r2[:8]+" changed since what run "+id[:8]+" touched; resume it, or undo it anyway with --revert "+id+", not both")
 	if w.undos != 0 || w.now["checkout"] != "v40" {
 		t.Errorf("%d undos, checkout %s", w.undos, w.now["checkout"])
 	}
@@ -541,5 +569,278 @@ func TestUndoOnFailureDoesNotTakeAwayANewerChange(t *testing.T) {
 	w.flaky = false
 	if out, errOut, err := w.exec("", append(forward, "--resume")...); err != nil {
 		t.Errorf("resume: %v\n%s\n%s", err, out, errOut)
+	}
+}
+
+// logOf is the audit log with lines of run id, and its text.
+func logOf(t *testing.T, dir, id string) (path, text string) {
+	t.Helper()
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Name() == "audit.jsonl" {
+			if data, err := os.ReadFile(p); err == nil && strings.Contains(string(data), id) {
+				path, text = p, string(data)
+			}
+		}
+		return nil
+	})
+	if path == "" {
+		t.Fatalf("no audit log with run %s", id)
+	}
+	return path, text
+}
+
+// The clock of the newest run in a log may be behind: the log is read all the
+// same when an older run in it could be newer than the one undone.
+func TestARevertReadsALogWhoseNewestRunHasASlowClock(t *testing.T) {
+	w := newNewerWorld(t)
+	r1 := w.rollback("checkout", "v41")
+	r2 := w.rollback("checkout", "v40")
+	r3 := w.rollback("checkout", "v40") // found done
+	path, text := logOf(t, w.dir, r3)
+	slow := `"time":"` + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano) + `"`
+	lines := strings.SplitAfter(text, "\n")
+	for i, l := range lines {
+		if strings.Contains(l, r3) {
+			lines[i] = regexp.MustCompile(`"time":"[^"]*"`).ReplaceAllString(l, slow)
+		}
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.asks(r1, []string{"run " + r2[:8]}, "--non-interactive")
+}
+
+// A used action the run has no line of didn't run, so it touched nothing.
+func TestARevertIsQuietAboutAUseThatDidNotRun(t *testing.T) {
+	for _, action := range []string{"release", "outer"} {
+		t.Run(action, func(t *testing.T) {
+			w := newNewerWorld(t)
+			r1 := w.rollback("checkout", "v41")
+			w.ran("s", "r", action, "--service", "search", "--good", "own")
+			w.quiet(r1)
+		})
+	}
+}
+
+// A used action that ran, with its values not in the history, may have touched
+// the same thing. A process between two uses never has its values there.
+func TestARevertAsksAboutAUseWithoutLoggedValues(t *testing.T) {
+	const unknown = "shares service (value unknown, so it may be the same one)"
+	t.Run("the line has no values", func(t *testing.T) {
+		w := newNewerWorld(t)
+		r1 := w.rollback("checkout", "v41")
+		r2 := w.ran("s", "r", "release", "--service", "search", "--good", "v40")
+		path, text := logOf(t, w.dir, r2)
+		text = regexp.MustCompile(`,"scope_params":\{[^}]*\}`).ReplaceAllString(text, "")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.asks(r1, []string{"run " + r2[:8], unknown}, "--non-interactive")
+	})
+	t.Run("two levels", func(t *testing.T) {
+		w := newNewerWorld(t)
+		r1 := w.rollback("checkout", "v41")
+		r2 := w.ran("s", "r", "outer", "--service", "search", "--good", "v40")
+		w.asks(r1, []string{"run " + r2[:8], unknown}, "--non-interactive")
+	})
+	// What is shared for certain isn't also listed as unknown.
+	t.Run("already shared", func(t *testing.T) {
+		w := newNewerWorld(t)
+		r1 := w.rollback("checkout", "v41")
+		w.ran("s", "r", "outer", "--service", "checkout", "--good", "v40")
+		out, errOut, err := w.revert(r1, "--non-interactive")
+		if got := out + errOut; ExitCode(err) != ExitNeedsPerson || !strings.Contains(got, "shares service checkout\n") || strings.Contains(got, "value unknown") {
+			t.Errorf("%v\n%s", err, got)
+		}
+	})
+}
+
+// The gate's name stays short, and a name covers no run it wasn't made of.
+func TestTheGateNameOfNewerRuns(t *testing.T) {
+	runs := func(n int) newerRuns {
+		var found newerRuns
+		for i := range n {
+			found.runs = append(found.runs, newerRun{id: fmt.Sprintf("%08x-0000-0000-0000-000000000000", i)})
+		}
+		return found
+	}
+	for _, n := range []int{1, 3, 4, 500} {
+		found := runs(n)
+		name := found.gateName()
+		if len(name) > 60 {
+			t.Errorf("%d runs: %d characters: %s", n, len(name), name)
+		}
+		if !found.coveredBy([]string{"other", name}) {
+			t.Errorf("%d runs: not covered by its own name %s", n, name)
+		}
+		// One more run, and the old name no longer does.
+		if runs(n + 1).coveredBy([]string{name}) {
+			t.Errorf("%d runs cover %d", n, n+1)
+		}
+		// Fewer are covered only when the name lists them.
+		if n > 1 {
+			fewer := newerRuns{runs: found.runs[1:]}
+			if got := fewer.coveredBy([]string{name}); got != (n <= listedRuns) {
+				t.Errorf("%d of %d runs covered: %v", n-1, n, got)
+			}
+		}
+	}
+	// The same count and the same first two, another set.
+	other := runs(5)
+	other.runs[4].id = "ffffffff-0000-0000-0000-000000000000"
+	if other.coveredBy([]string{runs(5).gateName()}) {
+		t.Error("another set is covered")
+	}
+}
+
+// With more newer runs than are listed, a resume and an applied plan still ask
+// only about what is new.
+func TestARevertWithManyNewerRunsAsksOnce(t *testing.T) {
+	w := newNewerWorld(t)
+	r1 := w.rollback("checkout", "v41")
+	for _, v := range []string{"v40", "v39", "v38", "v37", "v36"} {
+		w.rollback("checkout", v)
+	}
+	w.broken = true
+	if _, errOut, err := w.revert(r1, "--yes"); ExitCode(err) != ExitFailed {
+		t.Fatalf("the revert: %v\n%s", err, errOut)
+	}
+	w.broken = false
+	w.quiet(r1, "--resume")
+
+	w = newNewerWorld(t)
+	r1 = w.rollback("checkout", "v41")
+	for _, v := range []string{"v40", "v39", "v38", "v37"} {
+		w.rollback("checkout", v)
+	}
+	plan := filepath.Join(t.TempDir(), "plan.json")
+	as(t, "alice")
+	if _, errOut, err := w.revert(r1, "--plan", plan); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	as(t, "bob")
+	if _, errOut, err := w.exec("", "plan", "approve", plan); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if _, errOut, err := w.exec("", "apply", plan, "--yes"); err != nil || w.now["checkout"] != "v42" {
+		t.Errorf("apply: %v, checkout %s\n%s", err, w.now["checkout"], errOut)
+	}
+}
+
+// Four runs: three named, one counted.
+func TestARevertCountsOneMoreNewerRun(t *testing.T) {
+	w := newNewerWorld(t)
+	r1 := w.rollback("checkout", "v41")
+	for _, v := range []string{"v40", "v39", "v38", "v37"} {
+		w.rollback("checkout", v)
+	}
+	w.asks(r1, []string{"and 1 more"}, "--non-interactive")
+}
+
+// The reverted run changed something again, on a resume, after the newer run:
+// that run is still newer than the first change.
+func TestARevertCountsFromTheRunsFirstChange(t *testing.T) {
+	w := newNewerWorld(t)
+	args := []string{"s", "r", "two-steps", "--service", "checkout", "--good", "v41"}
+	w.flaky = true
+	out, _, err := w.exec("", append(args, "--output", "json")...)
+	wantCode(t, err, ExitFailed, "the second change failed")
+	r1 := runIDOf(t, out)
+	r2 := w.rollback("checkout", "v40")
+	w.flaky = false
+	w.ran(append(args, "--resume")...)
+	out, errOut, err := w.exec("", append(args, "--revert", r1, "--non-interactive")...)
+	if ExitCode(err) != ExitNeedsPerson || !strings.Contains(out+errOut, "run "+r2[:8]) || w.undos != 0 {
+		t.Errorf("%v, %d undos\n%s\n%s", err, w.undos, out, errOut)
+	}
+}
+
+// The newer run changed something before the reverted run, and again after it.
+func TestARevertCountsTheNewerRunsLastChange(t *testing.T) {
+	w := newNewerWorld(t)
+	args := []string{"s", "r", "two-steps", "--service", "checkout", "--good", "v40"}
+	w.flaky = true
+	out, _, err := w.exec("", append(args, "--output", "json")...)
+	wantCode(t, err, ExitFailed, "the second change failed")
+	r2 := runIDOf(t, out)
+	r1 := w.rollback("checkout", "v41")
+	w.flaky = false
+	w.ran(append(args, "--resume")...)
+	w.asks(r1, []string{"run " + r2[:8]}, "--non-interactive")
+}
+
+// A revert that has nothing to undo takes nothing away, so it asks nothing.
+func TestARevertWithNoUndoToRunDoesNotAsk(t *testing.T) {
+	w := newNewerWorld(t)
+	args := []string{"s", "r", "stamp", "--service", "checkout", "--good", "v41"}
+	r1 := w.ran(args...)
+	w.rollback("checkout", "v40")
+	out, errOut, err := w.exec("", append(args, "--revert", r1, "--non-interactive")...)
+	if ExitCode(err) == ExitNeedsPerson || strings.Contains(out+errOut, "Newer changes") {
+		t.Errorf("%v\n%s\n%s", err, out, errOut)
+	}
+}
+
+// A store that can't list all its logs may be hiding a newer run.
+func TestARevertStopsWhenTheLogsCannotAllBeListed(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a directory can't be made unreadable")
+	}
+	w := newNewerWorld(t)
+	r1 := w.rollback("checkout", "v41")
+	r2 := w.ran("s", "r", "deploy", "--service", "checkout", "--version", "v40")
+	log, _ := logOf(t, w.dir, r2)
+	above := filepath.Dir(filepath.Dir(log))
+	if err := os.Chmod(above, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(above, 0o700) })
+	_, errOut, err := w.revert(r1, "--yes")
+	if err == nil || !strings.Contains(err.Error(), "history") || w.undos != 0 {
+		t.Errorf("%v, %d undos\n%s", err, w.undos, errOut)
+	}
+}
+
+// unreadable puts a directory where the log of run id is, so it can't be read.
+func unreadable(t *testing.T, dir, id string) {
+	t.Helper()
+	log, _ := logOf(t, dir, id)
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), log); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A history that stops being readable before the look under the lock stops
+// the revert.
+func TestARevertStopsWhenTheSecondLookFails(t *testing.T) {
+	w := newNewerWorld(t)
+	r1 := w.rollback("checkout", "v41")
+	r2 := w.ran("s", "r", "deploy", "--service", "checkout", "--version", "v40")
+	said := &onFirst{text: "Newer changes", do: func() { unreadable(t, w.dir, r2) }}
+	root := New("tool", w.systems()...)
+	root.SetOut(io.Discard)
+	root.SetErr(said)
+	root.SetArgs([]string{"--state-dir", w.dir, "--config", w.cfg, "s", "r", "rollback", "--service", "checkout", "--good", "v41", "--revert", r1, "--yes"})
+	err := root.ExecuteContext(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "history") || w.undos != 0 || !said.done {
+		t.Errorf("%v, %d undos", err, w.undos)
+	}
+}
+
+// --undo-on-failure can't tell what is newer from a history it can't read.
+func TestUndoOnFailureStopsOnAHistoryItCannotRead(t *testing.T) {
+	w := newNewerWorld(t)
+	args := []string{"s", "r", "roll-and-check", "--service", "checkout", "--good", "v41", "--yes"}
+	w.flaky = true
+	_, _, err := w.exec("", args...)
+	wantCode(t, err, ExitFailed, "smoke test failed")
+	r2 := w.ran("s", "r", "deploy", "--service", "checkout", "--version", "v40")
+	unreadable(t, w.dir, r2)
+	_, errOut, err := w.exec("", append(args, "--resume", "--undo-on-failure")...)
+	if ExitCode(err) != ExitFailed || !strings.Contains(err.Error(), "nothing was undone") || w.undos != 0 {
+		t.Errorf("%v, %d undos\n%s", err, w.undos, errOut)
 	}
 }

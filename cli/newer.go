@@ -3,11 +3,14 @@ package cli
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"encoding/json/v2"
@@ -24,13 +27,20 @@ import (
 // undoing the earlier run would take that away too. The things the actions
 // declare with Touches are what ties the logs together.
 
-// newerGate starts the name of the gate that asks about them; the short IDs of
-// the runs follow, so that a resume that passed it asks again only about a run
-// it didn't name.
+// newerGate starts the name of the gate that asks about them, so that a resume
+// that passed it asks again only about a run it didn't cover: see gateName.
 const newerGate = "newer changes "
 
 // listedRuns is how many runs the question names; it counts the rest.
 const listedRuns = 3
+
+// clockSlack is how far behind the clock of a log's newest run may be, when an
+// older run in it changed something after the reverted run did.
+const clockSlack = 24 * time.Hour
+
+// lookReaders is how many logs a look reads at a time: on a shared store each
+// is several requests.
+const lookReaders = 8
 
 // A newerRun is a run with other values, or of another action, whose change to
 // a thing the reverted run touched is still there.
@@ -79,6 +89,7 @@ func (o revertOrigin) look(ctx context.Context, g *globals, st store.Store) (new
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return found, &unreadError{err}
 	}
+	var others []*otherLog
 	for _, key := range keys {
 		parts, target, ok := keyParts(key)
 		if !ok || key == o.key {
@@ -89,25 +100,29 @@ func (o revertOrigin) look(ctx context.Context, g *globals, st store.Store) (new
 		if !o.couldShare(g, name, it.act, known, target) {
 			continue
 		}
-		audit := st.Dir(key).Audit()
-		if last := lastTime(ctx, audit); !last.IsZero() && !last.After(since) {
+		others = append(others, &otherLog{name: name, target: target, act: it.act, known: known, audit: st.Dir(key).Audit()})
+	}
+	readOthers(ctx, others, since)
+	if err := ctx.Err(); err != nil {
+		return found, &unreadError{err}
+	}
+	// In the order of the keys, so that what is found, and which error is
+	// given, don't depend on which read ended first.
+	for _, l := range others {
+		if l.err != nil {
+			return found, &unreadError{l.err}
+		}
+		if len(l.runs) > 0 && !l.known {
+			found.notes = append(found.notes, fmt.Sprintf("the history of %s, an action this tool no longer has, wasn't looked at: what its newer runs changed can't be told", printable.Line(l.name)))
 			continue
 		}
-		runs, err := readNewer(ctx, audit, since)
-		if err != nil {
-			return found, &unreadError{err}
-		}
-		if len(runs) > 0 && !known {
-			found.notes = append(found.notes, fmt.Sprintf("the history of %s, an action this tool no longer has, wasn't looked at: what its newer runs changed can't be told", printable.Line(name)))
-			continue
-		}
-		for _, r := range runs {
-			shares, unsure, err := o.shared(name, it.act, target, r)
+		for _, r := range l.runs {
+			shares, unsure, err := o.shared(l.name, l.act, l.target, r)
 			if err != nil {
 				return found, err
 			}
 			if len(shares)+len(unsure) > 0 {
-				found.runs = append(found.runs, newerRun{id: r.id, action: name, by: r.by, at: r.at, values: r.values, shares: shares, unsure: unsure})
+				found.runs = append(found.runs, newerRun{id: r.id, action: l.name, by: r.by, at: r.at, values: r.values, shares: shares, unsure: unsure})
 			}
 		}
 	}
@@ -115,6 +130,41 @@ func (o revertOrigin) look(ctx context.Context, g *globals, st store.Store) (new
 	slices.Sort(found.notes)
 	found.notes = slices.Compact(found.notes)
 	return found, nil
+}
+
+// An otherLog is a log that could hold a newer run, and what reading it gave.
+type otherLog struct {
+	name, target string
+	act          Action
+	known        bool
+	audit        store.Audit
+	runs         []loggedRun
+	err          error
+}
+
+// readOthers reads the logs, several at a time. After one that can't be read,
+// or a cancel, no more are started; those already started are waited for, so
+// that the first failure in the list's order is always among them.
+func readOthers(ctx context.Context, logs []*otherLog, since time.Time) {
+	var wg sync.WaitGroup
+	var failed atomic.Bool
+	slots := make(chan struct{}, lookReaders)
+	for _, l := range logs {
+		slots <- struct{}{}
+		if failed.Load() || ctx.Err() != nil {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			if last := lastTime(ctx, l.audit); !last.IsZero() && !last.After(since.Add(-clockSlack)) {
+				return
+			}
+			if l.runs, l.err = readNewer(ctx, l.audit, since); l.err != nil {
+				failed.Store(true)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // couldShare says whether a log of this action and target could hold a run that
@@ -148,6 +198,8 @@ type loggedRun struct {
 	values Values
 	// uses are the values each used process was given, by its command path.
 	uses []engine.ScopeUse
+	// ran holds the command path of each used process a line is of.
+	ran map[string]bool
 }
 
 // readNewer gives the runs in audit with a change after since that no revert
@@ -167,11 +219,14 @@ func readNewer(ctx context.Context, audit store.Audit, since time.Time) ([]logge
 		}
 		r := runs[line.RunID]
 		if r == nil {
-			r = &loggedRun{id: line.RunID, by: line.User}
+			r = &loggedRun{id: line.RunID, by: line.User, ran: map[string]bool{}}
 			runs[line.RunID] = r
 		}
 		if r.values == nil && line.Params != nil {
 			r.values = line.Params
+		}
+		if line.ScopePath != "" {
+			r.ran[line.ScopePath] = true
 		}
 		if line.ScopePath != "" && line.ScopeParams != nil {
 			r.uses = append(r.uses, engine.ScopeUse{Process: line.ScopePath, Params: line.ScopeParams})
@@ -201,13 +256,17 @@ func (o revertOrigin) shared(name string, act Action, targetName string, r logge
 		return nil, nil, err
 	}
 	tgt := targetNamed(targetName)
+	named := map[string]bool{} // what kinds of thing are shared for certain
 	add := func(a Action, values map[string]string) {
 		for _, t := range a.Touches {
 			th, ok := thingOf(tgt, a, t, values)
 			switch {
 			case ok:
-				if i := slices.IndexFunc(o.things, func(x thing) bool { return x.key == th.key }); i >= 0 && !slices.Contains(shares, th.label) {
-					shares = append(shares, th.label)
+				if slices.ContainsFunc(o.things, func(x thing) bool { return x.key == th.key }) {
+					named[t.What] = true
+					if !slices.Contains(shares, th.label) {
+						shares = append(shares, th.label)
+					}
 				}
 			case o.has(thingKey(tgt, t)) && !slices.Contains(unsure, t.What):
 				unsure = append(unsure, t.What)
@@ -223,10 +282,20 @@ func (o revertOrigin) shared(name string, act Action, targetName string, r logge
 				add(u.act, s.Params)
 			}
 		}
-		if !given {
+		if given {
+			continue
+		}
+		// No values logged: it ran without any, or only what it uses did (a
+		// line names the innermost use), or it didn't run.
+		inner, err := usedActions(u.path, u.act)
+		if err != nil {
+			return nil, nil, err
+		}
+		if r.ran[u.path] || slices.ContainsFunc(inner, func(x usedAction) bool { return r.ran[x.path] }) {
 			add(u.act, nil)
 		}
 	}
+	unsure = slices.DeleteFunc(unsure, func(what string) bool { return named[what] })
 	return shares, unsure, nil
 }
 
@@ -285,19 +354,41 @@ func (n newerRuns) ids() []string {
 // gate is the step that asks about n before run id is undone. It stays out of
 // the revert's fingerprint.
 func (n newerRuns) gate(id string) *engine.Gate {
-	gate := &engine.Gate{StepName: newerGate + strings.Join(n.ids(), "+"), Summary: n.question(id)}
+	gate := &engine.Gate{StepName: n.gateName(), Summary: n.question(id)}
 	stepkind.Aside(gate)
 	return gate
 }
 
-// coveredBy says whether gates, by name, asked about every run in n.
+// gateName is short however many runs there are: their short IDs, or, for more
+// than are listed, two of them, how many more, and a sum of the whole set.
+func (n newerRuns) gateName() string {
+	ids := n.ids()
+	if len(ids) <= listedRuns {
+		return newerGate + strings.Join(ids, "+")
+	}
+	full := make([]string, len(n.runs))
+	for i, r := range n.runs {
+		full[i] = r.id
+	}
+	slices.Sort(full)
+	sum := sha256.Sum256([]byte(strings.Join(full, " ")))
+	return fmt.Sprintf("%s%s+%s+%d more %x", newerGate, ids[0], ids[1], len(ids)-2, sum[:6])
+}
+
+// coveredBy says whether gates, by name, asked about every run in n. A name
+// covers the runs whose IDs it lists, and one that counts the rest covers those
+// only as the very set it was made of.
 func (n newerRuns) coveredBy(gates []string) bool {
-	return !slices.ContainsFunc(n.ids(), func(id string) bool {
-		return !slices.ContainsFunc(gates, func(name string) bool {
-			ids, ok := strings.CutPrefix(name, newerGate)
-			return ok && slices.Contains(strings.Split(ids, "+"), id)
-		})
-	})
+	if slices.Contains(gates, n.gateName()) {
+		return true
+	}
+	var asked []string
+	for _, name := range gates {
+		if list, ok := strings.CutPrefix(name, newerGate); ok {
+			asked = append(asked, strings.Split(list, "+")...)
+		}
+	}
+	return !slices.ContainsFunc(n.ids(), func(id string) bool { return !slices.Contains(asked, id) })
 }
 
 // passedSteps are the steps that the revert of run id whose state dir holds has
