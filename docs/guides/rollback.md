@@ -133,8 +133,8 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
 
   It can't see runs that keep their state in another store, actions without `Touches` (theirs or the reverted
   one's), changes made by hand or by another tool, what a revert of an older run changed, runs on a target that
-  has since been renamed, or a newer step that failed or was found done. Which run is newer goes by the clocks
-  of the machines that ran them.
+  has since been renamed, runs of a composite that no longer uses the action at all, or a newer step that failed
+  or was found done. Which run is newer goes by the clocks of the machines that ran them.
 - **With approved plans.** A target that needs a plan needs one for a revert as well: `--revert RUN
   --plan FILE` saves the revert as a plan, `plan show` says which run it undoes, `plan approve` and `apply FILE`
   work as for any plan, and `apply` undoes that run and nothing else. A plain `--revert` is refused with
