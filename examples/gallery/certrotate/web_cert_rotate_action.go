@@ -71,7 +71,10 @@ func webCertRotate() cli.Action {
 				// A second step, not part of the first: if certbot succeeds and the
 				// reload fails, the check of renew-cert passes next time, and only
 				// this step's check, the certificate nginx serves, sees that nginx
-				// still serves the old one.
+				// still serves the old one. The reload returns before the new workers
+				// have taken over, so an old one may answer the first look: the second
+				// try looks again a few seconds later, without a second reload. A
+				// reload that fails is tried once more.
 				engine.Limit(engine.Purpose(&sshexec.Step{
 					StepName: "reload-nginx",
 					// Done when nginx serves, for this site, the certificate that is on
@@ -81,7 +84,7 @@ func webCertRotate() cli.Action {
 						"sh", site, pem, v["listen"]),
 					ApplyCommand: sshexec.Quote("sudo", "-n", "sh", "-c", "nginx -t && systemctl reload nginx"),
 					Exec:         host,
-				}, "nginx serves the new certificate"), engine.Limits{Timeout: time.Minute}),
+				}, "nginx serves the new certificate"), engine.Limits{Timeout: time.Minute, Attempts: 2, Wait: 3 * time.Second}),
 			}, nil
 		},
 	}

@@ -81,7 +81,7 @@ flowchart TD
     p --> s1
     s2["2. renew-cert<br/>times out after 5m"]
     s1 --> s2
-    s3["3. reload-nginx<br/>times out after 1m"]
+    s3["3. reload-nginx<br/>times out after 1m<br/>tried up to 2 times, 3s apart"]
     s2 --> s3
 ```
 
@@ -126,7 +126,7 @@ Steps, as built for the command above:
    apply: 'sudo' '-n' 'sh' '-c' 'certbot renew --cert-name "$1" && openssl x509 -noout -checkend "$2" -in "$3"' 'sh' '<cert-name>' '2592000' '/etc/letsencrypt/live/<cert-name>/fullchain.pem'
    ```
 
-3. `reload-nginx`: nginx serves the new certificate (times out after 1m)
+3. `reload-nginx`: nginx serves the new certificate (times out after 1m; tried up to 2 times, 3s apart)
 
    ```
    on: deploy@<host>

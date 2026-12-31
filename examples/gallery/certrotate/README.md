@@ -20,7 +20,7 @@ nothing real).
 |---|---|---|
 | `confirm-rotation` | a person says yes (asked on every run, in every environment) | |
 | `renew-cert` | `sudo -n openssl x509 -checkend` says the certificate on disk stays valid for `min-days` more | which CA issued it; whether another host needs the same certificate |
-| `reload-nginx` | the SHA-256 fingerprint of the certificate nginx serves for `site` (`openssl s_client -servername`) is the fingerprint of the file on disk (read with `sudo -n`) | a load balancer or CDN in front, which serves its own; a server that doesn't answer TLS at `listen` (default `127.0.0.1:443`): then the check never passes and every run reloads, so set `listen` |
+| `reload-nginx` | the SHA-256 fingerprint of the certificate nginx serves for `site` (`openssl s_client -servername`) is the fingerprint of the file on disk (read with `sudo -n`). An old worker may still answer right after the reload, so the step looks a second time a few seconds later | a load balancer or CDN in front, which serves its own; a server that doesn't answer TLS at `listen` (default `127.0.0.1:443`): then the check never passes: the run reloads, looks twice, then fails, and `--resume` or a new run reloads again, so set `listen` |
 
 Renewing and reloading are two steps with their own checks. If certbot succeeds and the reload
 fails, a rerun, or `--resume`, renews nothing and reloads: a single step that did both would see the
