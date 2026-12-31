@@ -427,7 +427,7 @@ func (s *Step) lint() []engine.Finding {
 		found = append(found, engine.Finding{Rule: engine.RuleCheckMethod, Message: "the check uses " + m + ", but checks must not change anything: use GET or HEAD, or set UnsafeCheck for an API that only answers a read to that method"})
 	}
 	if a.Prepare == nil && c.method() == a.method() && c.URL == a.URL && bytes.Equal(c.Body, a.Body) && maps.Equal(c.Header, a.Header) {
-		found = append(found, engine.Finding{Rule: engine.RuleCheckIsApply, Message: "CheckRequest is the same request as ApplyRequest, so the check makes the change"})
+		found = append(found, engine.Finding{Rule: engine.RuleCheckIsApply, Message: "CheckRequest is the same request as ApplyRequest: where that changes something, the check makes the change, so give it one that only reads; a step that only looks can silence this with a LintIgnore"})
 	}
 	return found
 }

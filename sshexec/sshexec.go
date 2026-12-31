@@ -544,7 +544,7 @@ func (s *Step) lint() []engine.Finding {
 	case strings.TrimSpace(s.CheckCommand) == "":
 		return []engine.Finding{{Rule: engine.RuleNoCheck, Message: "CheckCommand is empty, so the apply runs on every run and a dry run can't tell whether it would change anything"}}
 	case strings.TrimSpace(s.CheckCommand) == strings.TrimSpace(s.ApplyCommand):
-		return []engine.Finding{{Rule: engine.RuleCheckIsApply, Message: "CheckCommand is the same command as ApplyCommand, so the check makes the change"}}
+		return []engine.Finding{{Rule: engine.RuleCheckIsApply, Message: "CheckCommand is the same command as ApplyCommand: where that changes something, the check makes the change, so give it one that only reads; a step that only looks can silence this with a LintIgnore"}}
 	}
 	return nil
 }

@@ -389,7 +389,7 @@ func (s *Step) lint() []engine.Finding {
 	case len(s.CheckArgv) == 0:
 		return []engine.Finding{{Rule: engine.RuleNoCheck, Message: "CheckArgv is empty, so the apply runs on every run and a dry run can't tell whether it would change anything"}}
 	case slices.Equal(s.CheckArgv, s.ApplyArgv):
-		return []engine.Finding{{Rule: engine.RuleCheckIsApply, Message: "CheckArgv is the same command as ApplyArgv, so the check makes the change"}}
+		return []engine.Finding{{Rule: engine.RuleCheckIsApply, Message: "CheckArgv is the same command as ApplyArgv: where that changes something, the check makes the change, so give it one that only reads; a step that only looks can silence this with a LintIgnore"}}
 	}
 	return nil
 }

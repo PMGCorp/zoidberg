@@ -132,7 +132,7 @@ func (s *Step) lint() []engine.Finding {
 	case check == "":
 		return []engine.Finding{{Rule: engine.RuleNoCheck, Message: "CheckQuery is empty, so the apply runs on every run and a dry run can't tell whether it would change anything"}}
 	case check == apply && (len(s.CheckQuery.Args) == 0 && len(s.ApplyQuery.Args) == 0 || reflect.DeepEqual(s.CheckQuery.Args, s.ApplyQuery.Args)):
-		return []engine.Finding{{Rule: engine.RuleCheckIsApply, Message: "CheckQuery is the same statement as ApplyQuery, so the check makes the change"}}
+		return []engine.Finding{{Rule: engine.RuleCheckIsApply, Message: "CheckQuery is the same statement as ApplyQuery: where that changes something, the check makes the change, so give it one that only reads; a step that only looks can silence this with a LintIgnore"}}
 	}
 	return nil
 }
