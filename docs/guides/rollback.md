@@ -94,8 +94,9 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   names the last one the log shows finished. While the run is still going, a dry run says it is in progress,
   and a revert stops at the lock.
 - **A revert is a run.** It takes the action's lock, keeps its state, writes the audit log, and shows in `runs`
-  and `runs show`, which say which run it undoes and which runs undid a run (and the [change
-  record](run-history.md#run-history) has an `Undoes` and an `Undone by` row). The target's window, `require_reason`,
+  and `runs show`, which say which run it undoes and which runs undid a run; a revert that didn't end `ok` is
+  listed as `revert tried`, with how it ended (the [change record](run-history.md#run-history) has `Undoes`,
+  `Undone by` and `Revert tried` rows). The target's window, `require_reason`,
   `confirm` and webhook apply as for any change. A revert that stops part-way is continued with
   `--revert RUN --resume`, which asks the manual undos again and skips the undos already done. A plain
   `--resume` refuses to continue a revert, and says how. Reverting twice finds everything undone and

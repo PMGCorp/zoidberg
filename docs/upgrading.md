@@ -33,7 +33,7 @@ This release only fixes. What each exit code means stays the same.
 
 **Changed:** `--revert` of a run is no longer refused for good after a later run of the same steps. A later run stands in the way only while its change is still there in a step the revert would undo: not for a change a revert has undone since, nor for a step with no undo. The refusal names the newest run in the way, and says when another has to be reverted first.
 
-**Changed:** a revert that left a step not undone, which exits 1, is no longer listed as `ok`. `runs`, `runs show`, `runs watch` and `runs export` give its result as `not-undone`, also for runs recorded before, so a script that picks `result == "ok"` no longer gets it, and `--result not-undone` lists them. The run it reverted still counts as reverted, and the webhook said `failed` before and still does.
+**Changed:** a revert that left a step not undone, which exits 1, is no longer listed as `ok`. `runs`, `runs show`, `runs watch` and `runs export` give its result as `not-undone`, also for runs recorded before, so a script that picks `result == "ok"` no longer gets it, and `--result not-undone` lists them. The webhook said `failed` before and still does. `runs show` of the run it reverted says `undone by` only for a revert that ended `ok`: one that failed or ended `not-undone` is listed as `revert tried`, with how it ended, also in the change record. `reverted_by` in the JSON still names them all.
 
 **Changed:** a dry run that says `would-skip` for a step after one that would apply now adds a `note:` on stderr naming those steps: they were judged before the ones above ran, so the run may do them. Once for a fleet. Exit codes and stdout are unchanged.
 

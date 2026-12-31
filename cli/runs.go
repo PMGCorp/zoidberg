@@ -173,8 +173,8 @@ type runInfo struct {
 	OutsideWindow bool `json:"outside_window,omitzero"`
 	// Plan is the approved plan the run carried out, when it did.
 	Plan *engine.PlanRef `json:"plan,omitempty"`
-	// Reverts is the run this run undid, when it is a revert; RevertedBy are
-	// the runs that undid this one, which runs show finds.
+	// Reverts is the run this run reverts, when it is a revert; RevertedBy are
+	// the runs that reverted this one, however they ended, which runs show finds.
 	Reverts    string   `json:"reverts,omitempty"`
 	RevertedBy []string `json:"reverted_by,omitempty"`
 	// Fleet is the fleet run this run was one target of (--targets), if any.
@@ -195,6 +195,8 @@ type runInfo struct {
 	// fleetTargets are the targets the run's fleet selected, when its lines say.
 	fleetTargets []string
 	hasStart     bool
+	// revertResults is how each run in RevertedBy ended.
+	revertResults []string
 	// unreadable says why a parked run's state can't resume it (runs due).
 	unreadable string
 }
@@ -867,7 +869,20 @@ func runsCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// markReverted notes the runs that undid r, from the history of its action.
+// reverted splits the runs that reverted r into those that undid it, which
+// ended ok, and the others, each with how it ended. name writes a run's ID.
+func (r *runInfo) reverted(name func(id string) string) (undone, tried []string) {
+	for i, id := range r.RevertedBy {
+		if result := r.revertResults[i]; result == "ok" {
+			undone = append(undone, "run "+name(id))
+		} else {
+			tried = append(tried, "run "+name(id)+" ("+dash(result)+")")
+		}
+	}
+	return undone, tried
+}
+
+// markReverted notes the runs that reverted r, from the history of its action.
 func markReverted(ctx context.Context, g *globals, output string, r *runInfo, warn io.Writer) error {
 	undoing, err := loadRuns(ctx, g, output, runQuery{action: r.Action, target: r.Target, keep: func(x *runInfo) bool { return x.Reverts == r.ID }}, warn)
 	if err != nil {
@@ -875,6 +890,7 @@ func markReverted(ctx context.Context, g *globals, output string, r *runInfo, wa
 	}
 	for _, u := range slices.Backward(undoing) { // oldest first
 		r.RevertedBy = append(r.RevertedBy, u.ID)
+		r.revertResults = append(r.revertResults, u.Result)
 	}
 	return nil
 }
@@ -979,8 +995,12 @@ func runShowCmd(g *globals) *cobra.Command {
 			if r.Fleet != "" {
 				fmt.Fprintf(w, "fleet\t%s\n", printable.Line(r.Fleet))
 			}
-			if len(r.RevertedBy) > 0 {
-				fmt.Fprintf(w, "undone by\t%s\n", printable.Line("run "+strings.Join(r.RevertedBy, ", run ")))
+			undone, tried := r.reverted(func(id string) string { return id })
+			if len(undone) > 0 {
+				fmt.Fprintf(w, "undone by\t%s\n", printable.Line(strings.Join(undone, ", ")))
+			}
+			if len(tried) > 0 {
+				fmt.Fprintf(w, "revert tried\t%s\n", printable.Line(strings.Join(tried, ", ")))
 			}
 			fmt.Fprintf(w, "result\t%s\n", printable.Line(r.resultText()))
 			if text := n.text(time.Now()); text != "" {
