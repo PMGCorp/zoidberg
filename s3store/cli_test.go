@@ -1026,23 +1026,41 @@ func TestFleetStopsOnAStateThatIsNotAnswered(t *testing.T) {
 }
 
 // A listing of runs ends at the first log the store doesn't answer for, not
-// after a wait for each.
+// after a wait for each, and an export says which logs its file lacks.
 func TestRunsAndExportEndOnASilentLog(t *testing.T) {
 	sh := newShared(t, `{"a": {}, "b": {}, "c": {}}`)
+	// The logs are read in the order of their targets: a's answers.
 	quiet := quietAfter(t, func(r *http.Request) bool {
-		return r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/audit/")
+		return r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/audit/") && !strings.Contains(r.URL.Path, "/target-a/")
 	})
 	alice := sh.machine("alice")
 	alice.mustRun("s", "r", "ship", "--targets", "*", "--reason", "CHG-3 roll")
-	for _, args := range [][]string{{"runs"}, {"runs", "export", "--since", "all"}} {
+	const lacks = "error: this file is not complete: 2 audit logs couldn't be read in full, so runs of it are not in this file: s r ship on b, s r ship on c (not tried)\n"
+	for _, c := range []struct {
+		args []string
+		rows string // of a, which was answered; none for runs
+	}{
+		{args: []string{"runs"}},
+		{args: []string{"runs", "export", "--since", "all"}, rows: "CHG-3 roll"},
+		{args: []string{"runs", "export", "--since", "all", "--output", "json"}, rows: "CHG-3 roll"},
+	} {
 		quiet.Store(true)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		start := time.Now()
-		out, errOut, err := alice.runIn(ctx, nil, args...)
+		out, errOut, err := alice.runIn(ctx, nil, c.args...)
 		cancel()
 		quiet.Store(false)
 		if !errors.Is(err, store.ErrNotAnswering) || time.Since(start) > 2500*time.Millisecond {
-			t.Errorf("%v after %v: %v\n%s%s", args, time.Since(start), err, out, errOut)
+			t.Errorf("%v after %v: %v\n%s%s", c.args, time.Since(start), err, out, errOut)
+		}
+		if c.rows == "" {
+			continue
+		}
+		if exitCode(err) != cli.ExitFailed || !strings.Contains(errOut, lacks) {
+			t.Errorf("%v: exit %d\n%s", c.args, exitCode(err), errOut)
+		}
+		if strings.Count(out, c.rows) != 1 {
+			t.Errorf("%v: want a's run and no other:\n%s", c.args, out)
 		}
 	}
 }

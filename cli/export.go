@@ -221,11 +221,14 @@ history keeps attempts.`,
 				w.Flush()
 				err = errors.Join(err, w.Error())
 			}
-			if err == nil && len(skipped) > 0 {
+			if len(skipped) > 0 && (err == nil || errors.Is(err, store.ErrNotAnswering)) {
 				// What could be read is written; the file must not look whole when it isn't.
 				fmt.Fprintf(errOut, "error: this file is not complete: %s couldn't be read in full, so runs of it are not in this file: %s\n",
 					plural(len(skipped), "audit log"), strings.Join(skipped, ", "))
-				return withCode(ExitFailed, fmt.Errorf("%s couldn't be read in full", plural(len(skipped), "audit log")))
+				if err == nil {
+					err = fmt.Errorf("%s couldn't be read in full", plural(len(skipped), "audit log"))
+				}
+				return withCode(ExitFailed, err)
 			}
 			return err
 		},
@@ -243,19 +246,28 @@ history keeps attempts.`,
 
 // eachLog reads the audit logs one at a time, and gives emit each log's runs, newest first, before it reads
 // the next: the runs of every log are never held at once.
-// A log that can't be read is named in skipped, and the others are still read.
+// A log that can't be read is named in skipped, and the others are still read, unless the store didn't
+// answer: then this log and those not tried are named, and that is the error.
 func eachLog(ctx context.Context, st store.Store, logs []auditLog, q runQuery, warn io.Writer, skipped *[]string, emit func([]*runInfo) error) error {
-	for _, l := range logs {
+	named := func(l auditLog) string {
+		return strings.Join(l.action, " ") + " on " + cmp.Or(logTarget(l.key), "no target")
+	}
+	for i, l := range logs {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		damaged, name := 0, strings.Join(l.action, " ")+" on "+cmp.Or(logTarget(l.key), "no target")
+		damaged, name := 0, named(l)
 		lq := q
 		lq.skipped = func() { damaged++ }
 		runs, err := readAudit(ctx, st, l, lq, stateRunID(ctx, st.Dir(l.key)), warn)
 		switch {
 		case errors.Is(err, store.ErrNotAnswering):
-			return err // the logs after this one would be waited for as long
+			// The logs after this one would be waited for as long.
+			*skipped = append(*skipped, name)
+			for _, rest := range logs[i+1:] {
+				*skipped = append(*skipped, named(rest)+" (not tried)")
+			}
+			return err
 		case err != nil && !errors.Is(err, fs.ErrNotExist): // a log removed since it was found has no runs
 			warnUnreadable(warn, err) // one unreadable file hides only its own runs
 			*skipped = append(*skipped, name)
