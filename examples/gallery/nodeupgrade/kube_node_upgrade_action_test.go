@@ -484,3 +484,13 @@ func TestCheckSkew(t *testing.T) {
 		}
 	}
 }
+
+// A first dry run, with nothing done yet, goes through and changes nothing.
+func TestADryRunOfAFirstRunGoesThrough(t *testing.T) {
+	c := newCluster()
+	res := upgrade(t, c).DryRun(values)
+	res.AssertOK()
+	if c.unschedulable || c.marked || c.pkg != "1.30.1-1.1" {
+		t.Errorf("a dry run changed something")
+	}
+}

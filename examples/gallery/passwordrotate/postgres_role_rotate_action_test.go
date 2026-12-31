@@ -630,3 +630,13 @@ func TestLoginAnswers(t *testing.T) {
 		})
 	}
 }
+
+// A first dry run, with nothing done yet, goes through and changes nothing.
+func TestADryRunOfAFirstRunGoesThrough(t *testing.T) {
+	w := newWorld()
+	res := rotation(t, w).DryRun(values)
+	res.AssertOK()
+	if len(w.log) != 0 {
+		t.Errorf("a dry run changed something")
+	}
+}

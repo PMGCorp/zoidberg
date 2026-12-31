@@ -44,6 +44,10 @@ between the steps is not the one the report names.
 
 **A resume or a rerun goes on with the dump already restored.** `check-backup` looks first for a dump the scratch database was restored from, so a newer dump that landed since is not loaded into a database that already holds the first one.
 
+**A first dry run can't verify.** `--dry-run` restores nothing, so until the scratch database holds the
+dump, `verify-restore` is shown as `unknown`. `drop-scratch-db` is shown as `would-skip` while the database
+doesn't exist yet: a real run does drop it.
+
 **A rerun after a finished drill changes nothing.** The report is what says the drill is finished: the
 steps that need the scratch database, which is gone by then, are done when the report exists.
 

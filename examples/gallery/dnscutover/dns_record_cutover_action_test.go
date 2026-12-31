@@ -406,3 +406,13 @@ func TestAnswers(t *testing.T) {
 		t.Error("a failing dig was not an error")
 	}
 }
+
+// A first dry run, with nothing done yet, goes through and changes nothing.
+func TestADryRunOfAFirstRunGoesThrough(t *testing.T) {
+	w := newWorld()
+	res := cutover(t, w).DryRun(values)
+	res.AssertOK()
+	if len(w.patches) != 0 {
+		t.Errorf("a dry run changed something")
+	}
+}

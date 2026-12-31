@@ -560,3 +560,13 @@ func TestFailoverRefusesValuesThatCouldBecomeCommands(t *testing.T) {
 		}
 	}
 }
+
+// A first dry run, with nothing done yet, goes through and changes nothing.
+func TestADryRunOfAFirstRunGoesThrough(t *testing.T) {
+	p := newPG()
+	res := failover(t, p).DryRun(values)
+	res.AssertOK()
+	if p.promotions+p.edits+p.restarts != 0 {
+		t.Errorf("a dry run changed something")
+	}
+}

@@ -226,7 +226,20 @@ func backupRestoreDrill() cli.Action {
 					name: "verify-restore",
 					doc: "check: in " + id + ", " + v["table"] + " has at least " + v["min-rows"] + " rows and its newest " + v["newest-column"] + " is younger than " + v["max-data-age-hours"] + "h, or the drill is finished\n" +
 						"apply: none, the run fails when the data isn't there",
-					check: orFinished(func(ctx context.Context, _ *engine.Env) (bool, error) {
+					check: orFinished(func(ctx context.Context, env *engine.Env) (bool, error) {
+						// A dry run restores nothing: with no restored database there is
+						// nothing to look at, which isn't the same as bad data.
+						if env.DryRun {
+							dump, err := env.Output("check-backup", "dump")
+							if err != nil {
+								return false, err
+							}
+							if restored, err := admin.Exists(ctx, qRestoredFrom, id, dump); err != nil {
+								return false, err
+							} else if !restored {
+								return false, notYet(id + " doesn't hold the restored dump")
+							}
+						}
 						ok, err := drill.Exists(ctx, "SELECT 1 FROM (SELECT count(*) AS n, max("+sqlexec.Ident(v["newest-column"])+") AS newest FROM "+sqlexec.Ident(strings.Split(v["table"], ".")...)+") t WHERE t.n >= $1 AND t.newest > now() - make_interval(hours => $2::int)", minRows, dataHours)
 						if err != nil {
 							return false, err
@@ -271,6 +284,13 @@ func backupRestoreDrill() cli.Action {
 		},
 	}
 }
+
+// notYet is what a check says in a dry run when what it looks at is made by an
+// earlier step: the dry run shows the step as unknown.
+type notYet string
+
+func (e notYet) Error() string        { return string(e) }
+func (e notYet) Is(target error) bool { return target == engine.ErrNoOutput }
 
 // ranOK reads the result of a command that is a test: it ran and said yes, it
 // ran and said no (an exit status), or it could not run, which is an error.

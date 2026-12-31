@@ -487,3 +487,13 @@ func TestOnboardCommandsAndStatements(t *testing.T) {
 		t.Errorf("the grant was %v", w.statements)
 	}
 }
+
+// A first dry run, with nothing done yet, goes through and changes nothing.
+func TestADryRunOfAFirstRunGoesThrough(t *testing.T) {
+	w := newWorld()
+	res := onboarding(t, w).DryRun(values)
+	res.AssertOK()
+	if len(w.log) != 0 {
+		t.Errorf("a dry run changed something")
+	}
+}
