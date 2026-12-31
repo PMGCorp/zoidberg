@@ -217,3 +217,14 @@ func TestRotateChecksReadAsRoot(t *testing.T) {
 		t.Error("no reload check ran")
 	}
 }
+
+// A first dry run, with nothing done yet, goes through and changes nothing.
+func TestADryRunOfAFirstRunGoesThrough(t *testing.T) {
+	s := &server{}
+	tool, _ := rotation(t, s)
+	res := tool.DryRun(values)
+	res.AssertOK()
+	if s.renewals+s.reloads != 0 {
+		t.Errorf("a dry run changed something")
+	}
+}

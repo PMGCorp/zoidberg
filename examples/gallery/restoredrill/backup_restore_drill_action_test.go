@@ -542,3 +542,38 @@ func TestDrillADumpPathWithASpaceIsOneDump(t *testing.T) {
 		t.Errorf("changes were %v, reports %v", w.log, w.reports)
 	}
 }
+
+// A first dry run, with nothing done yet, goes through and changes nothing.
+func TestADryRunOfAFirstRunGoesThrough(t *testing.T) {
+	w := newWorld()
+	res := drilling(t, w).DryRun(values)
+	res.AssertOK()
+	if len(w.log) != 0 {
+		t.Errorf("a dry run changed something")
+	}
+}
+
+// A restore that failed leaves the scratch database empty: a dry run still goes
+// through, and says it can't tell what the restore will hold.
+func TestDrillADryRunAfterAFailedRestore(t *testing.T) {
+	w := newWorld()
+	w.failRestore = 1
+	tool := drilling(t, w)
+	tool.Run(values).AssertFailed("restore-backup", "")
+	res := tool.DryRun(values)
+	res.AssertOK()
+	res.AssertSteps("check-target would-skip", "check-backup would-skip", "confirm-drill would-ask", "create-scratch-db would-skip",
+		"restore-backup would-apply", "verify-restore unknown", "record-result would-apply", "drop-scratch-db would-apply")
+}
+
+// A dry run still says what it can see: data that isn't what a backup should
+// hold, and a server that can't be reached.
+func TestDrillADryRunStillFails(t *testing.T) {
+	w := newWorld()
+	w.dumps["/var/backups/postgresql/db-2.dump"] = dump{ageMinutes: 300, rows: 10, newestHrs: 6}
+	tool := drilling(t, w)
+	tool.Run(values).AssertFailed("verify-restore", "not what a backup should hold")
+	tool.DryRun(values).AssertFailed("verify-restore", "not what a backup should hold")
+	w.serverDown = true
+	tool.DryRun(values).AssertFailed("check-target", "connection refused")
+}
