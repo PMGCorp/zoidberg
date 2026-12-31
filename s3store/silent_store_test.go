@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PMGCorp/zoidberg/internal/lockleft"
 	"github.com/PMGCorp/zoidberg/store"
 )
 
@@ -259,5 +260,65 @@ func TestARenewalThatCannotTellKeepsTheLease(t *testing.T) {
 	quiet.armed.Store(false)
 	if !errors.Is(err, store.ErrNotAnswering) || isConflict(err) {
 		t.Errorf("%v, want store.ErrNotAnswering and no conflict", err)
+	}
+}
+
+// Close says that the lock may be left when it may, and nothing when it is
+// gone or another's.
+func TestCloseSaysWhenTheLockMayBeLeft(t *testing.T) {
+	var answer atomic.Int32 // what a delete of the lock gets, 0 for the server's own
+	quiet := &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		if code := int(answer.Load()); code != 0 && r.Method == http.MethodDelete {
+			return storeAnswer(r, code, http.StatusText(code)), nil
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	for _, c := range []struct {
+		name string
+		lock string // what the lock object is by then, "" for the lease's own
+		code int
+		left bool
+	}{
+		{name: "released"},
+		{name: "refused", code: http.StatusForbidden, left: true},
+		{name: "already gone", code: http.StatusNotFound},
+		{name: "another's", lock: `{"token":"another"}`},
+		{name: "ours on a later version, as a late renewal leaves it", lock: "own"},
+		{name: "the version changed and the delete refused", lock: "own", code: http.StatusForbidden, left: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, bucket := setup(t)
+			cfg := testConfig(srv.Endpoint, bucket)
+			cfg.HTTPClient = quiet
+			answer.Store(0)
+			st, err := New(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l, err := st.Dir("s/r/a").Lock(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			lease := l.(*lease)
+			lease.stopRenewing()
+			if c.lock != "" {
+				body := []byte(c.lock)
+				if c.lock == "own" {
+					body = []byte(`{"token":"` + lease.token + `","seq":99}`)
+				}
+				if _, err := lease.d.s.put(t.Context(), lease.d.lockKey(), body, "", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			answer.Store(int32(c.code))
+			err = l.Close()
+			answer.Store(0)
+			if got := lockleft.Note(err) != ""; got != c.left {
+				t.Errorf("may be left: %v, want %v: %v", got, c.left, err)
+			}
+			if !c.left && err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }

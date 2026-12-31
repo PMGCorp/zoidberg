@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"slices"
 	"strings"
@@ -263,11 +264,12 @@ func watchLost(ctx context.Context, cancel context.CancelCauseFunc, lease store.
 // useLock is a lock a composite holds on an action it uses.
 type useLocks struct {
 	leases []store.Lease
+	warn   io.Writer // told of a lock that may be left
 }
 
 func (l *useLocks) Close() {
 	for _, x := range slices.Backward(l.leases) {
-		x.Close()
+		lockleft.Close(x, l.warn)
 	}
 }
 
@@ -277,8 +279,8 @@ func (l *useLocks) Close() {
 // without waiting, so it can't deadlock with another run: a busy one stops
 // this run with ErrLocked. lost, when a lease can be lost, is closed with
 // ErrLockLost as its cause.
-func lockUses(ctx context.Context, st store.Store, tgt *target, act Action, name string, steps []engine.Step) (*useLocks, context.Context, context.CancelCauseFunc, error) {
-	held := &useLocks{}
+func lockUses(ctx context.Context, st store.Store, tgt *target, act Action, name string, steps []engine.Step, warn io.Writer) (*useLocks, context.Context, context.CancelCauseFunc, error) {
+	held := &useLocks{warn: warn}
 	ctx, cancel := context.WithCancelCause(ctx)
 	used, err := usedActions(name, act)
 	if err != nil {

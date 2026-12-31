@@ -87,6 +87,7 @@ func (s *step) count() int { s.mu.Lock(); defer s.mu.Unlock(); return s.applied 
 type tool struct {
 	a, b, c, post *step
 	touches       bool // ship touches a database
+	composed      bool // outer is ship, used
 }
 
 func newTool() *tool {
@@ -98,7 +99,7 @@ func (tl *tool) systems(secretStep engine.Step) []cli.System {
 	if tl.touches {
 		touches = []cli.Touch{{What: "database"}}
 	}
-	return []cli.System{{Name: "s", Resources: []cli.Resource{{Name: "r", Actions: []cli.Action{
+	sys := []cli.System{{Name: "s", Resources: []cli.Resource{{Name: "r", Actions: []cli.Action{
 		{Name: "ship", Touches: touches, Steps: []engine.Step{engine.Undo(tl.a, &step{name: "un-a", always: true}), engine.Undo(tl.b, &step{name: "un-b", always: true}), tl.c}},
 		{Name: "soak", Steps: []engine.Step{tl.a, engine.WaitFor("soak", 1200*time.Millisecond), tl.c}},
 		{Name: "promote", Steps: []engine.Step{&engine.Manual{StepName: "promote", Instruction: "Promote the replica in the console."}, tl.post}},
@@ -106,6 +107,14 @@ func (tl *tool) systems(secretStep engine.Step) []cli.System {
 			return []engine.Step{&step{name: "leak", failMsg: "connect to " + v["dsn"] + " failed"}}, nil
 		}},
 	}}}}}
+	if tl.composed {
+		ship := sys[0].Resources[0].Actions[0]
+		inner := cli.Use{Path: "s r ship", Action: func() cli.Action { return ship }}
+		sys[0].Resources[0].Actions = append(sys[0].Resources[0].Actions, cli.Action{Name: "outer", Uses: []cli.Use{inner}, Build: func(v cli.Values) ([]engine.Step, error) {
+			return inner.Steps(v, "in", cli.Values{})
+		}})
+	}
+	return sys
 }
 
 // shared is the bucket and the targets file all the machines use.
@@ -1035,5 +1044,53 @@ func TestRunsAndExportEndOnASilentLog(t *testing.T) {
 		if !errors.Is(err, store.ErrNotAnswering) || time.Since(start) > 2500*time.Millisecond {
 			t.Errorf("%v after %v: %v\n%s%s", args, time.Since(start), err, out, errOut)
 		}
+	}
+}
+
+// A command that succeeds but whose lock's release is refused says once for
+// each such lock that it may be left, and succeeds all the same.
+func TestARefusedReleaseIsSaid(t *testing.T) {
+	ship := []string{"--target", "a", "s", "r", "ship", "--reason", "CHG-1 roll"}
+	for _, c := range []struct {
+		name         string
+		before, args []string
+		touches      bool
+		composed     bool
+		parked       bool
+		want         int
+	}{
+		{name: "a run", args: ship, want: 1},
+		{name: "a run of an action that touches", args: ship, touches: true, want: 2},
+		{name: "a run that uses an action", args: []string{"--target", "a", "s", "r", "outer", "--reason", "CHG-1 roll"}, composed: true, want: 2},
+		{name: "clean", before: ship, args: []string{"runs", "clean", "--keep", "0"}, want: 1},
+		{name: "abandon", before: []string{"--target", "a", "s", "r", "soak"}, parked: true, args: []string{"--target", "a", "s", "r", "soak", "--abandon", "--reason", "CHG-1 over"}, want: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sh := newShared(t, `{"a": {}}`)
+			sh.tool.touches, sh.tool.composed = c.touches, c.composed
+			var refuse atomic.Bool
+			s3store.SetHTTPClient(t.Cleanup, &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+				if refuse.Load() && r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/lock") {
+					body := `<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>test</Message></Error>`
+					return &http.Response{StatusCode: http.StatusForbidden, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+						Header: http.Header{"Content-Type": {"application/xml"}}, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body)), Request: r}, nil
+				}
+				return http.DefaultTransport.RoundTrip(r)
+			})})
+			alice := sh.machine("alice")
+			if c.before != nil {
+				if _, errOut, err := alice.run(c.before...); c.parked != (exitCode(err) == cli.ExitParked) || !c.parked && err != nil || strings.Contains(errOut, "may be left") {
+					t.Fatalf("before: %v\n%s", err, errOut)
+				}
+			}
+			refuse.Store(true)
+			out, errOut, err := alice.run(c.args...)
+			if err != nil {
+				t.Fatalf("%v\n%s%s", err, out, errOut)
+			}
+			if got := strings.Count(errOut, "its lock may be left"); got != c.want || strings.Contains(out, "may be left") {
+				t.Errorf("said %d times on stderr, want %d:\n%s\nstdout:\n%s", got, c.want, errOut, out)
+			}
+		})
 	}
 }

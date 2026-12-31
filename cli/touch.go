@@ -19,6 +19,7 @@ import (
 	"encoding/json/v2"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/lockleft"
 	"github.com/PMGCorp/zoidberg/internal/printable"
 	"github.com/PMGCorp/zoidberg/store"
 )
@@ -448,6 +449,6 @@ func (l *thingLocks) end(ctx context.Context, st store.Store, o outcome, warn io
 		if !h.recorded {
 			h.lease.Tidy(ctx) // a run refused for another thing leaves no folder
 		}
-		h.lease.Close()
+		lockleft.Close(h.lease, warn)
 	}
 }

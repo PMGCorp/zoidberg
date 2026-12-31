@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/lockleft"
 	"github.com/PMGCorp/zoidberg/internal/printable"
 	"github.com/PMGCorp/zoidberg/store"
 )
@@ -87,7 +88,7 @@ A directory that can't be cleaned is reported, and the exit code is 1.`,
 					byLog[r.log] = append(byLog[r.log], r)
 				}
 				for _, log := range slices.Sorted(maps.Keys(byLog)) {
-					gone, kept, err := cleanLog(ctx, st, log, byLog[log], includeResumable)
+					gone, kept, err := cleanLog(ctx, st, log, byLog[log], includeResumable, cmd.ErrOrStderr())
 					switch {
 					case errors.Is(err, engine.ErrLocked):
 						inUse += len(byLog[log])
@@ -170,13 +171,13 @@ func plural(n int, word string) string {
 // continue now are kept unless includeResumable. A directory left with no
 // runs is removed, and its parents up to the action's, if they are empty; so
 // is one whose log another clean removed after this one listed it.
-func cleanLog(ctx context.Context, st store.Store, key string, runs []*runInfo, includeResumable bool) (removed []*runInfo, resumable int, err error) {
+func cleanLog(ctx context.Context, st store.Store, key string, runs []*runInfo, includeResumable bool, warn io.Writer) (removed []*runInfo, resumable int, err error) {
 	dir := st.Dir(key)
 	lock, err := dir.Lock(ctx)
 	if err != nil {
 		return nil, 0, fmt.Errorf("clean %s: %w", homeRelative(key), err)
 	}
-	defer lock.Close()
+	defer lockleft.Close(lock, warn)
 	if err := dir.Audit().Read(ctx, func(store.Line) bool { return false }); errors.Is(err, store.ErrNotExist) {
 		lock.Tidy(ctx) // another clean was here first
 		return nil, 0, nil
