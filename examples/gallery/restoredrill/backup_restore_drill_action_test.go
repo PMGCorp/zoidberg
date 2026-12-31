@@ -45,11 +45,13 @@ type world struct {
 	// check and the restore.
 	onCreate   func(w *world)
 	serverDown bool
-	log        []string
-	statements []string
-	commands   []string
-	touched    []string // every database a statement named
-	verifySQL  string   // the last query run inside the scratch database
+	// The "was this dump restored" questions asked, and the one that fails.
+	restoredAsked, restoredFails int
+	log                          []string
+	statements                   []string
+	commands                     []string
+	touched                      []string // every database a statement named
+	verifySQL                    string   // the last query run inside the scratch database
 }
 
 func newWorld() *world {
@@ -119,6 +121,9 @@ func (w *world) admin(c sqlstep.Call) (bool, error) {
 		_, ok := w.databases[c.Args[0].(string)]
 		return ok, nil
 	case qRestoredFrom:
+		if w.restoredAsked++; w.restoredAsked == w.restoredFails {
+			return false, errors.New("the server went away")
+		}
 		comment, ok := w.databases[c.Args[0].(string)]
 		return ok && comment != "" && comment == c.Args[1].(string), nil
 	}
@@ -564,6 +569,16 @@ func TestDrillADryRunAfterAFailedRestore(t *testing.T) {
 	res.AssertOK()
 	res.AssertSteps("check-target would-skip", "check-backup would-skip", "confirm-drill would-ask", "create-scratch-db would-skip",
 		"restore-backup would-apply", "verify-restore unknown", "record-result would-apply", "drop-scratch-db would-apply")
+}
+
+// An error at the question a dry run asks before verifying is a failed step,
+// not an unknown one. It is the last such question of a dry run.
+func TestDrillADryRunThatCantAskWhatIsRestoredFails(t *testing.T) {
+	w := newWorld()
+	tool := drilling(t, w)
+	tool.DryRun(values).AssertOK()
+	w.restoredFails, w.restoredAsked = w.restoredAsked, 0
+	tool.DryRun(values).AssertFailed("verify-restore", "the server went away")
 }
 
 // A dry run still says what it can see: data that isn't what a backup should
