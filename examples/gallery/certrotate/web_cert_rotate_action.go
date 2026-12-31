@@ -72,9 +72,9 @@ func webCertRotate() cli.Action {
 				// reload fails, the check of renew-cert passes next time, and only
 				// this step's check, the certificate nginx serves, sees that nginx
 				// still serves the old one. The reload returns before the new workers
-				// have taken over, so an old one may answer the first look: the second
-				// try looks again a few seconds later, without a second reload. A
-				// reload that fails is tried once more.
+				// have taken over, so an old one may answer the first look, and often
+				// does: the second try looks again a few seconds later, without a
+				// second reload. A reload command that fails is tried once more.
 				engine.Limit(engine.Purpose(&sshexec.Step{
 					StepName: "reload-nginx",
 					// Done when nginx serves, for this site, the certificate that is on
