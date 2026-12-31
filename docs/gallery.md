@@ -17,7 +17,7 @@ flowchart TD
     p --> s1
     s2["2. renew-cert<br/>times out after 5m"]
     s1 --> s2
-    s3["3. reload-nginx<br/>times out after 1m"]
+    s3["3. reload-nginx<br/>times out after 1m<br/>tried up to 2 times, 3s apart"]
     s2 --> s3
 ```
 

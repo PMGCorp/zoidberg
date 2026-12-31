@@ -22,6 +22,8 @@ type server struct {
 	renewals     int // times certbot ran
 	reloads      int // times nginx was reloaded
 	failReload   int // make this many reloads fail
+	stale        int // after a reload, this many looks still get the old certificate
+	old          int // what is left of them
 	hosts, users []string
 }
 
@@ -42,6 +44,10 @@ func (s *server) run(command string) ([]byte, []byte, error) {
 		}
 		return fail()
 	case strings.Contains(command, "s_client"):
+		if s.old > 0 {
+			s.old--
+			return fail()
+		}
 		if s.served == s.disk {
 			return nil, nil, nil
 		}
@@ -53,6 +59,7 @@ func (s *server) run(command string) ([]byte, []byte, error) {
 		}
 		s.reloads++
 		s.served = s.disk
+		s.old = s.stale
 		return nil, nil, nil
 	}
 	return nil, []byte("unexpected command: " + command), &sshexec.ExitError{Command: command, Code: 127}
@@ -102,11 +109,12 @@ func TestRotateIsSafeToRepeat(t *testing.T) {
 func TestRotateAFailedReloadIsFinishedByResumeOrByARerun(t *testing.T) {
 	for _, again := range []string{"resume", "rerun"} {
 		t.Run(again, func(t *testing.T) {
-			s := &server{failReload: 1}
+			s := &server{failReload: 2} // the step tries twice
 			tool, _ := rotation(t, s)
+			tool.FastWaits()
 			res := tool.Run(values)
 			res.AssertFailed("reload-nginx", "exit status 1")
-			res.AssertSteps("confirm-rotation confirmed", "renew-cert applied", "reload-nginx failed")
+			res.AssertSteps("confirm-rotation confirmed", "renew-cert applied", "reload-nginx retrying", "reload-nginx failed")
 			if s.disk != 1 || s.served != 0 {
 				t.Fatalf("after the failed reload: %+v", s)
 			}
@@ -122,6 +130,25 @@ func TestRotateAFailedReloadIsFinishedByResumeOrByARerun(t *testing.T) {
 				t.Errorf("after finishing: %+v", s)
 			}
 		})
+	}
+}
+
+// An old worker may still answer right after the reload: the step looks once
+// more, without a second reload, and fails if the old certificate is still
+// served then.
+func TestRotateLooksAgainAfterTheReload(t *testing.T) {
+	s := &server{stale: 1}
+	tool, _ := rotation(t, s)
+	tool.FastWaits().Run(values).AssertOK()
+	if s.renewals != 1 || s.reloads != 1 {
+		t.Errorf("after the run: %d renewals, %d reloads", s.renewals, s.reloads)
+	}
+
+	s = &server{stale: 1 << 30}
+	tool, _ = rotation(t, s)
+	tool.FastWaits().Run(values).AssertFailed("reload-nginx", "")
+	if s.reloads != 1 {
+		t.Errorf("reloads %d", s.reloads)
 	}
 }
 
