@@ -93,7 +93,8 @@ flowchart TD
 ```
 
 - A step that says `by hand` is a manual step, and one that says `asks a person` is a gate: the
-  run asks before it goes on. Every other step the run does itself.
+  run asks before it goes on. Every other step the run does itself. Where the steps of a used
+  action are drawn as one, it says `asks a person` when any of them needs one.
 - A step with [limits](timeouts-and-retries.md) says them under its name, and a step with an
   [undo](rollback.md) says `undo:` and what `--revert` runs.
 - The first node lists the parameters the action takes, and a step whose check says it is
