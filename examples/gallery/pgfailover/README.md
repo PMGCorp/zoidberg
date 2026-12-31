@@ -42,7 +42,8 @@ promotion: it never promotes twice.
 - **That two names are two servers.** The candidate and the old primary are refused when they are the same
   name; the same server by an address and by a DNS name passes.
 - **The ssh half on real hosts.** The fence, the edit of the environment file and the restart ran against
-  fakes; the SQL ran against a real PostgreSQL only in QA's run of it.
+  fakes. The SQL ran once, when the example was written, against a real PostgreSQL 18 primary and
+  streaming standby on one machine, with ssh faked; the tests in this folder don't run it.
 
 ## What you need
 
@@ -50,8 +51,10 @@ promotion: it never promotes twice.
   can run `pg_promote` (a superuser, or a role granted execute on it) and see `pg_stat_activity`
   (`pg_monitor`). The password is a secret reference (`env:`, `keychain:`, `op://`, `vault:`).
 - An ssh user (`user`) on the old primary that needs no sudo (the fence only reads), and on the
-  application server one that can run `sudo -n` for `systemctl`, `grep`, `sh`, `cp`, `sed`, `mv` and
-  `mktemp`.
+  application server one that can run `sudo -n` for `grep`, `systemctl` and `sh`. The environment file
+  is edited inside `sudo -n sh -c '...'` (mktemp, cp, sed, grep, mv): sudo sees `sh`, so a sudoers rule
+  that names only those programs refuses it. A rule that allows `sh` allows any command as root, so
+  give it only to an account you would trust with root.
 - `ss` on the old primary (Linux iproute2).
 
 ## Copy it into your tool

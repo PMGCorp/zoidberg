@@ -22,9 +22,11 @@ nothing real).
 | `renew-cert` | `sudo -n openssl x509 -checkend` says the certificate on disk stays valid for `min-days` more | which CA issued it; whether another host needs the same certificate |
 | `reload-nginx` | the SHA-256 fingerprint of the certificate nginx serves for `site` (`openssl s_client -servername`) is the fingerprint of the file on disk (read with `sudo -n`) | a load balancer or CDN in front, which serves its own; a server that doesn't answer TLS at `listen` (default `127.0.0.1:443`): then the check never passes and every run reloads, so set `listen` |
 
-The ssh user needs passwordless sudo (`sudo -n`) for certbot, openssl, nginx and systemctl: the checks
-read the certificate as root too, because certbot's `live/` directory is root-only, and a check that
-can't read it is an error, not "not done".
+The ssh user needs passwordless sudo (`sudo -n`) for `openssl` and for `sh`. The checks read the
+certificate as root too, because certbot's `live/` directory is root-only. certbot, nginx and systemctl
+run inside `sudo -n sh -c '...'`: sudo sees `sh`, so a sudoers rule that names only those programs
+refuses the command. A rule that allows `sh` allows any command as root, so give it only to an account
+you would trust with root.
 
 Renewing and reloading are two steps with their own checks. If certbot succeeds and the reload
 fails, a rerun, or `--resume`, renews nothing and reloads: a single step that did both would see the

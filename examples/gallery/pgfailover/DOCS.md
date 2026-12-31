@@ -114,7 +114,7 @@ pgfailover postgres cluster failover --old-primary <old-primary> --candidate <ca
 | `--env-file` | string | yes |  | the application's environment file, an absolute path, which names the database host |
 | `--env-var` | string | no | `DATABASE_HOST` | the variable in that file that holds the database host |
 | `--app-name` | string | yes |  | the application_name the application's connections carry, which shows it is connected to the new primary |
-| `--user` | string | no | `deploy` | the ssh user, which can run sudo -n without a password for systemctl, grep, sed, cp and mv |
+| `--user` | string | no | `deploy` | the ssh user, which on the application server can run sudo -n without a password for grep, systemctl and sh (a root shell: the file is edited in it) |
 
 Examples:
 

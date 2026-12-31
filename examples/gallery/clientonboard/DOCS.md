@@ -112,7 +112,7 @@ clientonboard client account onboard --client <client> --host <host> --admin-pas
 | `--folder-host` | string | yes |  | the file server's address for ssh; from the target |
 | `--clients-dir` | string | yes |  | the directory on the file server that holds a folder for each client, an absolute path; from the target |
 | `--folder-group` | string | no | `clients` | the group that owns the client's folder |
-| `--user` | string | no | `deploy` | the ssh user, which can run sudo -n without a password for install, sh, test and cat |
+| `--user` | string | no | `deploy` | the ssh user, which can run sudo -n without a password for test and sh (a root shell: the folder is made and read in it) |
 | `--dns-api` | string | yes |  | the DNS provider's API address, such as https://dns.example.invalid/v1; from the target |
 | `--dns-token` | string | yes |  | a secret reference to the DNS provider's token; from the target |
 | `--zone` | string | yes |  | the DNS zone, such as example.invalid; from the target |

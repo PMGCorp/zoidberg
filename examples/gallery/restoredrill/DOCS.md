@@ -116,7 +116,7 @@ restoredrill backup restore drill --scratch-host <scratch-host> --db-password <d
 | `--newest-column` | string | yes |  | a timestamp column of that table whose newest value shows how fresh the data is; from the target |
 | `--max-data-age-hours` | int | no | `48` | the newest value of that column must be younger than this (1 to 720) |
 | `--report-dir` | string | yes |  | the directory on the scratch server where the report \<drill-id>.txt is written, an absolute path; from the target |
-| `--user` | string | no | `deploy` | the ssh user, which can run sudo -n without a password for sh, test, mkdir, mv and for pg_restore as postgres |
+| `--user` | string | no | `deploy` | the ssh user, which can run sudo -n without a password for test and sh (a root shell), and for sh as postgres |
 
 Examples:
 
@@ -160,7 +160,7 @@ Steps, as built for the command above:
 
    ```
    check: the database <drill-id> was restored from the dump check-backup chose (its comment is that file), or the drill is finished
-   apply: sudo -u postgres pg_restore --single-transaction --exit-on-error --no-owner --no-privileges --role drill into <drill-id>, then comment the database with the file, over the local socket
+   apply: in a shell as postgres (sudo -u postgres sh), pg_restore --single-transaction --exit-on-error --no-owner --no-privileges --role drill into <drill-id>, then comment the database with the file, over the local socket
    ```
 
 6. `verify-restore`

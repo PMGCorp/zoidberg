@@ -110,7 +110,7 @@ nodeupgrade kube node upgrade --node <node> --version <version> --context <conte
 | `--context` | string | yes |  | the kubectl context of the cluster; from the target |
 | `--api-server` | string | yes |  | the API server URL the context must point at, such as https://k8s.example.invalid:6443; from the target: it stops a run against the wrong cluster |
 | `--host` | string | yes |  | the node's address for ssh, a name or address with an optional :port (this node, so not from the target) |
-| `--user` | string | no | `deploy` | the ssh user, which can run sudo -n apt-get and systemctl without a password |
+| `--user` | string | no | `deploy` | the ssh user, which can run sudo -n without a password for systemctl and sh (a root shell: apt-get runs in it) |
 | `--drain-timeout` | string | no | `5m` | how long the drain may take, such as 5m |
 
 Examples:
@@ -136,6 +136,7 @@ Steps, as built for the command above:
 
    Drain node \<node> of the cluster at \<api-server>, upgrade its kubelet to \<version> and put it back.
    The pods on it are evicted, so their PodDisruptionBudgets are respected.
+   What they keep in emptyDir volumes is discarded.
 
 3. `mark-node`: a cordon that is this process's own is told from an operator's, so only ours is undone
 
