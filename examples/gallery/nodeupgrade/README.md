@@ -49,7 +49,8 @@ Every kubectl call names the context, so a run never uses whichever one is curre
 ## What you need
 
 - `kubectl` on the machine where the tool runs, with a context that may read the node and the pods of
-  all namespaces, annotate, cordon and uncordon the node, and evict its pods.
+  all namespaces, annotate, cordon and uncordon the node, and evict its pods. The drain also needs `get`
+  on `daemonsets` (`apps`) in all namespaces: it reads the DaemonSet of each such pod on the node.
 - A worker node with systemd whose kubelet was installed from the Kubernetes apt packages.
 - An ssh user (`user`) on the node with passwordless sudo (`sudo -n`) for `systemctl` and for `sh`.
   apt-get runs inside `sudo -n sh -c '...'`: sudo sees `sh`, so a sudoers rule that names only apt-get
