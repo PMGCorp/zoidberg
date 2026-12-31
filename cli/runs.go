@@ -329,7 +329,7 @@ func auditLogs(ctx context.Context, st store.Store, q runQuery, warn io.Writer) 
 				defer restoringOnPanic(ctx)()
 				for l := range read {
 					watchHook("log")
-					l.last = lastTime(ctx, st.Dir(l.key).Audit())
+					l.last, _ = lastTime(ctx, st.Dir(l.key).Audit()) // unreadable: the read of the log says so
 				}
 			})
 		}
@@ -388,14 +388,15 @@ func tornLine(data []byte) bool {
 func auditText(data []byte) []byte { return bytes.TrimRight(data, "\x00 \t\r\n") }
 
 // lastTime is the latest time in the log's newest run, or zero when the log has
-// no audit record or can't be read. The log is read back to the line that begins
+// no audit record. With an error it is the latest of what was read, which may
+// not be the newest. The log is read back to the line that begins
 // that run, and not only for its last line: what an invocation from a clock that
 // is behind added reads last, with the earliest times. A log with no such line,
 // from before runs had start lines, is read whole.
-func lastTime(ctx context.Context, a store.Audit) time.Time {
+func lastTime(ctx context.Context, a store.Audit) (time.Time, error) {
 	var last time.Time
 	var newest string // the ID of the log's newest run
-	a.ReadBackward(ctx, func(l store.Line) bool {
+	err := a.ReadBackward(ctx, func(l store.Line) bool {
 		var line auditLine
 		if json.Unmarshal(auditText(l.Data), &line) != nil || line.RunID == "" || line.Time.IsZero() {
 			return true // a half-written line, say
@@ -406,7 +407,7 @@ func lastTime(ctx context.Context, a store.Audit) time.Time {
 		}
 		return line.RunID != newest || !line.begins()
 	})
-	return last
+	return last, err
 }
 
 // warnUnreadable warns that the runs in a file or directory err couldn't

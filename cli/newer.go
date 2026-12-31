@@ -156,10 +156,16 @@ func readOthers(ctx context.Context, logs []*otherLog, since time.Time) {
 		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			if last := lastTime(ctx, l.audit); !last.IsZero() && !last.After(since.Add(-clockSlack)) {
-				return
+			last, err := lastTime(ctx, l.audit)
+			switch {
+			case errors.Is(err, store.ErrNotAnswering):
+				l.err = err // another read would only wait again
+			case err == nil && !last.IsZero() && !last.After(since.Add(-clockSlack)):
+				return // nothing in it is newer
+			default: // after another error too: last may not be the newest
+				l.runs, l.err = readNewer(ctx, l.audit, since)
 			}
-			if l.runs, l.err = readNewer(ctx, l.audit, since); l.err != nil {
+			if l.err != nil {
 				failed.Store(true)
 			}
 		})
