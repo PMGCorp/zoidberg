@@ -301,16 +301,19 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 	return res, nil
 }
 
+// madeChange reports whether the line says its step's change was made: by the
+// step's Apply, or by a person who did a manual step, whoever confirmed it.
+func madeChange(rec auditRecord) bool {
+	return rec.Step != "" && (rec.Result == Applied || rec.Result == Confirmed && rec.Kind == "manual")
+}
+
 // stand keeps, line by line, which changes are still there. A run's change to a
 // step stands from the line that says it was made until a revert of that run
 // says its undo was done or found done. reverts is the run the line's own run
 // reverts, or "". An undo that failed, or was answered no, undid nothing.
 func stand(standing map[string]map[string]bool, reverts string, rec auditRecord) {
-	if rec.Step == "" || rec.Via != "" || rec.Lease != "" {
-		return
-	}
 	if reverts == "" {
-		if rec.Result == Applied || rec.Result == Confirmed && rec.Kind == "manual" {
+		if madeChange(rec) {
 			if standing[rec.RunID] == nil {
 				standing[rec.RunID] = map[string]bool{}
 			}
@@ -318,8 +321,10 @@ func stand(standing map[string]map[string]bool, reverts string, rec auditRecord)
 		}
 		return
 	}
+	// Another person's answer to a manual undo frees nothing: the revert's own
+	// line does, once it goes on.
 	step, undo := strings.CutPrefix(rec.Step, RevertPrefix)
-	if !undo {
+	if !undo || rec.Via != "" {
 		return
 	}
 	switch rec.Result {
@@ -396,7 +401,7 @@ func (c *RunChanges) note(rec auditRecord) {
 		c.open = false
 		c.Result = string(rec.Result)
 	case rec.Step == "":
-	case rec.Result == Applied, rec.Result == Confirmed && rec.Kind == "manual":
+	case madeChange(rec):
 		if !slices.Contains(c.Changed, rec.Step) {
 			c.Changed = append(c.Changed, rec.Step)
 		}
