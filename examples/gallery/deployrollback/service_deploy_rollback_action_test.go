@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,8 @@ type world struct {
 	// a version was put, as a platform whose window is still full of the old
 	// failures does.
 	slow, slowLeft int
+	// thenRate, when set, is what v42 fails at after its first reading.
+	thenRate float64
 	// drift is a version some other deploy puts on once the rollback is
 	// made, as a pipeline that deploys again does.
 	drift string
@@ -110,6 +113,9 @@ func (w *world) http(req *http.Request) (*http.Response, error) {
 			w.slowLeft--
 			rate = w.rates["v42"]
 		}
+		if w.thenRate != 0 {
+			w.rates["v42"], w.thenRate = w.thenRate, 0
+		}
 		return json200(map[string]any{"error_rate": rate}), nil
 	case req.Method == http.MethodPut && m[2] == "/version":
 		if w.failPut > 0 {
@@ -182,6 +188,22 @@ func TestRollbackShowsWhatItFoundBeforeAnyQuestion(t *testing.T) {
 	found, asked := strings.Index(out, "checkout runs v42 (the bad version), and 8.3% of its requests fail; the limit is 1%."), strings.Index(out, "Put checkout back")
 	if found < 0 || asked < 0 || found > asked {
 		t.Errorf("what was found (at %d) should come before the question (at %d):\n%s", found, asked, out)
+	}
+}
+
+// The question holds the rate as it is when it asks, not the one read before.
+func TestRollbackQuestionHoldsTheRateReadThen(t *testing.T) {
+	w := newWorld()
+	w.thenRate = 0.2
+	res := rollback(t, w).Run(values)
+	res.AssertOK()
+	i := slices.IndexFunc(res.Events, func(e engine.Event) bool { return e.Event == "ask" && e.Step == "confirm-rollback" })
+	if i < 0 {
+		t.Fatalf("nothing was asked:\n%s", res.Stderr)
+	}
+	const want = "Read just now: checkout runs v42, and 20% of its requests fail; the limit is 1%."
+	if text := res.Events[i].Text; !strings.Contains(text, "Put checkout back from v42 to v41.") || !strings.Contains(text, want) {
+		t.Errorf("the question is:\n%s\nwant the summary and %q", text, want)
 	}
 }
 

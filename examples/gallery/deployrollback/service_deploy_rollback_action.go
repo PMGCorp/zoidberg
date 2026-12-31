@@ -111,6 +111,21 @@ func serviceDeployRollback() cli.Action {
 				&engine.Gate{
 					StepName: "confirm-rollback",
 					Summary:  fmt.Sprintf("Put %s back from %s to %s.\nThe run changes the version, waits up to %s for the error rate to be under %d%%, and a person posts the status.\nGoing back can be undone with --revert, which puts %s on again; it doesn't undo what %s changed in data.", service, bad, good, span(minutes), int(maxPct), bad, bad),
+					// Read again when the question shows: what the person says
+					// yes to holds the rate as it is then.
+					Measured: engine.TextFrom(func(ctx context.Context, _ *engine.Env) (string, error) {
+						ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+						defer cancel()
+						s, err := p.state(ctx)
+						if err != nil {
+							return "", err
+						}
+						h, err := p.health(ctx)
+						if err != nil {
+							return "", err
+						}
+						return fmt.Sprintf("Read just now: %s runs %s, and %s of its requests fail; the limit is %s%%.", service, s.Version, percent(h), strconv.FormatFloat(maxPct, 'f', -1, 64)), nil
+					}),
 				},
 				// Done when the service runs the good version already, which a
 				// rerun of a finished rollback finds.
