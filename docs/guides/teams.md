@@ -373,7 +373,8 @@ server that speaks its API, such as MinIO or Cloudflare R2). Then, across machin
 - `runs`, `runs show`, `runs report` and the change records show everyone's runs, and a run
   that someone started can be continued with `--resume` by someone else, recorded as theirs;
 - an approved plan is applied once whichever machine applies it, and `--revert` sees a later run
-  from any machine that changed what it would undo.
+  from any machine that changed what it would undo, and [asks](rollback.md) about one with other values that
+  touched the same thing.
 
 ### Turn it on
 

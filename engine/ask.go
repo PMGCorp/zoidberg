@@ -74,6 +74,7 @@ type Gate struct {
 	Measured *LiveText
 
 	scope *scopeInfo
+	aside bool // see stepkind.Aside
 }
 
 func (g *Gate) Name() string { return g.StepName }

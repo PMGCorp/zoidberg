@@ -121,6 +121,9 @@ the run was retried. After a `--resume`, a note an earlier attempt left stays. A
 of that action, target and values ends ok, an ok `--revert` included, or when the run it names is
 abandoned, cleaned away or replaced.
 
+`Touches` is also how a [revert](guides/rollback.md) finds newer runs, with other values or of another action,
+whose change it might take away, and asks before it starts.
+
 A lock keeps out the other runs of the tool, not the world. A step is checked and then applied,
 and between the two, as between a dry run or `check` and the run, a person in a console, another
 tool or a run with another state store can change the thing. Where that matters, make the apply

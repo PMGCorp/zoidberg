@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"encoding/json/v2"
 
+	"github.com/PMGCorp/zoidberg/internal/standing"
 	"github.com/PMGCorp/zoidberg/internal/stepkind"
 	"github.com/PMGCorp/zoidberg/store"
 )
@@ -48,6 +50,10 @@ func UndoOf(s Step) Step {
 }
 
 func init() {
+	stepkind.Aside = func(v any) { v.(*Gate).aside = true }
+	standing.New = func() standing.Tracker {
+		return &tracker{standing: map[string]map[string]time.Time{}, reverts: map[string]string{}, first: map[string]time.Time{}}
+	}
 	stepkind.Leaves = func(v any) bool {
 		s := v.(Step)
 		if q, ok := s.(question); ok {
@@ -247,7 +253,7 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 	var order []string
 	changes := map[string]*RunChanges{}
 	// The steps each run changed that are still as it left them.
-	standing := map[string]map[string]bool{}
+	stands := map[string]map[string]time.Time{}
 	err := audit.Read(ctx, func(l store.Line) bool {
 		var rec auditRecord
 		if json.Unmarshal(l.Data, &rec) == nil && rec.RunID != "" {
@@ -258,7 +264,7 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 				order = append(order, rec.RunID)
 			}
 			c.note(rec)
-			stand(standing, c.Reverts, rec)
+			stand(stands, c.Reverts, rec)
 			if rec.RunID == runID {
 				found = true
 				res.note(rec)
@@ -290,7 +296,7 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 		}
 		var same []string
 		for _, s := range changes[id].Changed {
-			if standing[id][s] && slices.Contains(res.Changed, s) {
+			if _, ok := stands[id][s]; ok && slices.Contains(res.Changed, s) {
 				same = append(same, s)
 			}
 		}
@@ -311,13 +317,13 @@ func madeChange(rec auditRecord) bool {
 // step stands from the line that says it was made until a revert of that run
 // says its undo was done or found done. reverts is the run the line's own run
 // reverts, or "". An undo that failed, or was answered no, undid nothing.
-func stand(standing map[string]map[string]bool, reverts string, rec auditRecord) {
+func stand(standing map[string]map[string]time.Time, reverts string, rec auditRecord) {
 	if reverts == "" {
 		if madeChange(rec) {
 			if standing[rec.RunID] == nil {
-				standing[rec.RunID] = map[string]bool{}
+				standing[rec.RunID] = map[string]time.Time{}
 			}
-			standing[rec.RunID][rec.Step] = true
+			standing[rec.RunID][rec.Step] = rec.Time
 		}
 		return
 	}
@@ -335,6 +341,41 @@ func stand(standing map[string]map[string]bool, reverts string, rec auditRecord)
 			delete(standing[reverts], step)
 		}
 	}
+}
+
+// A tracker is the [standing.Tracker]: stand, one line at a time.
+type tracker struct {
+	standing map[string]map[string]time.Time
+	reverts  map[string]string // the run each revert reverts
+	first    map[string]time.Time
+}
+
+func (t *tracker) Line(data []byte) {
+	var rec auditRecord
+	if json.Unmarshal(data, &rec) != nil || rec.RunID == "" {
+		return
+	}
+	if rec.Run == "start" && rec.Reverts != "" {
+		t.reverts[rec.RunID] = rec.Reverts
+	}
+	if t.reverts[rec.RunID] == "" && madeChange(rec) && t.first[rec.RunID].IsZero() {
+		t.first[rec.RunID] = rec.Time
+	}
+	stand(t.standing, t.reverts[rec.RunID], rec)
+}
+
+func (t *tracker) First(run string) time.Time { return t.first[run] }
+
+func (t *tracker) Standing() map[string]time.Time {
+	out := map[string]time.Time{}
+	for run, steps := range t.standing {
+		for _, at := range steps {
+			if at.After(out[run]) {
+				out[run] = at
+			}
+		}
+	}
+	return out
 }
 
 // cut records what was completed when an invocation stopped with no end line.

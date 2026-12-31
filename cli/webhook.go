@@ -108,17 +108,9 @@ func newWebhook(tool, action string, tgt *target, values Values, reason, change,
 
 // start sends the start message.
 func (w *webhook) start(ctx context.Context) {
-	if w == nil {
+	if w == nil || !w.resolve(ctx) {
 		return
 	}
-	// Resolving can wait for a person, as when a password manager asks
-	// to be unlocked: the timeout is for sending only.
-	resolved, err := (&secret.Local{}).Resolve(ctx, w.ref)
-	if err != nil {
-		w.warnf("resolve %s: %v", w.ref, err)
-		return
-	}
-	w.url = resolved
 	ctx, cancel := context.WithTimeout(ctx, webhookTimeout)
 	defer cancel()
 	verb := "started"
@@ -141,6 +133,19 @@ func (w *webhook) start(ctx context.Context) {
 		// asked to stop now, so don't wait for it again at the end.
 		w.url = ""
 	}
+}
+
+// resolve reads the webhook's URL, and says whether it could.
+func (w *webhook) resolve(ctx context.Context) bool {
+	// Resolving can wait for a person, as when a password manager asks
+	// to be unlocked: the timeout is for sending only.
+	resolved, err := (&secret.Local{}).Resolve(ctx, w.ref)
+	if err != nil {
+		w.warnf("resolve %s: %v", w.ref, err)
+		return false
+	}
+	w.url = resolved
+	return true
 }
 
 // awaiting tells the webhook that the run waits for another person to confirm
@@ -176,6 +181,17 @@ func (w *webhook) end(ctx context.Context, err error) {
 		text += " at " + stepErr.Step
 	}
 	w.send(ctx, "end", text)
+}
+
+// notStarted says an undo that was to start didn't, and why.
+func (w *webhook) notStarted(ctx context.Context, why error) {
+	if w == nil || !w.resolve(ctx) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), webhookTimeout)
+	defer cancel()
+	w.msg.Result = endResults[ExitFailed]
+	w.send(ctx, "end", "not started: "+printable.Line(why.Error()))
 }
 
 // parkedDue is a park's due time as the webhook says it: UTC, to the second, and

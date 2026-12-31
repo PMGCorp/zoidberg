@@ -107,6 +107,30 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   Revert the runs newest first. A later run doesn't stand in the way for a step it only found done, for a step
   with no undo (the revert leaves that one alone anyway), or for a change a revert of that run has since
   undone. A revert that stopped part-way counts only for the steps it did undo.
+- **Newer runs with other values are asked about.** The refusal above reads the history of the same action and
+  values. A run with other values, or of another action, has its own history, and undoing an earlier run can
+  take its change away too: after `--good v41` and then `--good v40`, undoing the first puts back the version
+  from before both. When the action being reverted declares
+  [`Touches`](../concepts.md#locking-what-an-action-changes), the revert also reads those histories for newer
+  runs that touched the same thing and whose change is still there, and asks before anything changes:
+
+  ```text
+  Newer changes to what run 3f2a9c1d touched are still there:
+    run 8b41e6a0, service deploy rollback by you at 2026-12-31 14:02 UTC, with good=v40 service=checkout; shares service checkout
+  Undoing run 3f2a9c1d may take those changes away.
+  ```
+
+  It is a [gate](../concepts.md#manual-steps-and-gates), not a refusal, since two runs that touched one thing
+  don't always get in each other's way: a person answers, `--yes` passes it (and the question is still
+  printed), and a run that can't ask exits 3 with nothing changed. A dry run shows the question, a plan of the
+  revert records it, and `apply` refuses when a run has made a newer change that the plan doesn't name.
+  `--resume` of the revert asks again only about a run it hasn't asked about. When a history has no value for
+  the parameter that names the thing, the question says the value is unknown. A newer history of an action the
+  tool no longer has gets a note and no question.
+
+  It can't see runs that keep their state in another store, actions without `Touches` (theirs or the reverted
+  one's), changes made by hand or by another tool, or a newer step that failed or was found done. Which run is
+  newer goes by the clocks of the machines that ran them.
 - **With approved plans.** A target that needs a plan needs one for a revert as well: `--revert RUN
   --plan FILE` saves the revert as a plan, `plan show` says which run it undoes, `plan approve` and `apply FILE`
   work as for any plan, and `apply` undoes that run and nothing else. A plain `--revert` is refused with
@@ -128,6 +152,12 @@ it was taken, say), the error gives `--revert RUN` instead. The undo is a run of
 webhook gets the failed run's end, and then the undo's start and end (with `reverts`). An approved plan whose
 apply failed and was undone is spent: `apply` says so and to make a new plan. `--undo-on-failure` doesn't apply to a dry
 run, a plan or a revert.
+
+The flag doesn't undo over a newer change. When another run has since changed something this one touched (the
+question under **Newest first**), nothing is undone, also under `--yes`: the run fails as it would without the
+flag and can be resumed, and it names the newer run and the `--revert ID` command that asks. `--output json` has
+it as an `ask` and a failed `step` named `newer changes ...`, and the target's webhook gets an end that says the
+undo was not started.
 
 Undoing is only as good as the undos: a step that deletes data can't always bring it back, and the undo of a
 database change is a new change. Write undos for the steps that can have them, and use the revert for a

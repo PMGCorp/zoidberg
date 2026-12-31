@@ -147,6 +147,37 @@ func thingValue(params []Param, name, value string) string {
 	return strings.ToLower(value)
 }
 
+// thingKey is where the lock of what t names is, before the value: the thing of
+// every value, or the one thing when t names no parameter.
+func thingKey(tgt *target, t Touch) string {
+	switch {
+	case t.AllTargets:
+		return thingsDir + "/all/" + t.What
+	case tgt != nil:
+		return thingsDir + "/target-" + tgt.name + "/" + t.What
+	}
+	return thingsDir + "/no-target/" + t.What
+}
+
+// thingOf is the thing that t, which a declares, is with these values; false
+// when t names a parameter they give no value for.
+func thingOf(tgt *target, a Action, t Touch, v map[string]string) (thing, bool) {
+	key, label := thingKey(tgt, t), t.What
+	if t.Param != "" {
+		value := v[t.Param]
+		if value == "" {
+			return thing{}, false
+		}
+		sum := sha256.Sum256([]byte(thingValue(a.Params, t.Param, value)))
+		key = path.Join(key, hex.EncodeToString(sum[:])[:16])
+		label += " " + value
+	}
+	if !t.AllTargets && tgt != nil {
+		label += " on " + tgt.name
+	}
+	return thing{key, printable.Line(label)}, true // a value is part of it
+}
+
 // thingsOf is what a run of the action touches: what it declares, and what
 // every action whose steps it holds declares, at each level of use, each thing
 // once, in the order they are locked.
@@ -158,27 +189,12 @@ func thingsOf(tgt *target, name string, act Action, values Values, steps []engin
 	found := map[string]thing{}
 	add := func(who string, a Action, v map[string]string) error {
 		for _, t := range a.Touches {
-			key, label := thingsDir+"/no-target/"+t.What, t.What
-			switch {
-			case t.AllTargets:
-				key = thingsDir + "/all/" + t.What
-			case tgt != nil:
-				key = thingsDir + "/target-" + tgt.name + "/" + t.What
+			th, ok := thingOf(tgt, a, t, v)
+			if !ok {
+				return fmt.Errorf("%s locks the %s that --%s names, and it is empty", who, t.What, t.Param)
 			}
-			if t.Param != "" {
-				value := v[t.Param]
-				if value == "" {
-					return fmt.Errorf("%s locks the %s that --%s names, and it is empty", who, t.What, t.Param)
-				}
-				sum := sha256.Sum256([]byte(thingValue(a.Params, t.Param, value)))
-				key = path.Join(key, hex.EncodeToString(sum[:])[:16])
-				label += " " + value
-			}
-			if !t.AllTargets && tgt != nil {
-				label += " on " + tgt.name
-			}
-			if _, ok := found[key]; !ok {
-				found[key] = thing{key, printable.Line(label)} // a value is part of it
+			if _, ok := found[th.key]; !ok {
+				found[th.key] = th
 			}
 		}
 		return nil

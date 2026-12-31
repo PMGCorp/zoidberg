@@ -21,6 +21,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 This release only fixes. What each exit code means stays the same.
 
+**Changed:** `--revert` of a run of an action that declares `Touches` now asks before it starts when a newer run, with other values or of another action, changed the same thing and that change is still there: see [Newest first](guides/rollback.md). It undid the earlier run without a word, which could take the newer change away. **A script that reverts such an action without `--yes` can now stop with exit 3, with nothing changed.** `--undo-on-failure` doesn't undo over a newer change, also with `--yes`: the run ends failed and says which run is newer.
+
 **Changed:** `--revert RUN --resume` of a revert that left a step not undone now exits 1 and names the step, as the revert did. It exited 0.
 
 **Changed:** the command `runs show` and `runs watch` print to continue a stopped revert now has `--revert RUN` in it. Run as printed before, it was refused. A new run refused over a parked revert names that command too.

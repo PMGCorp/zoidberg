@@ -838,6 +838,51 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			steps = append([]engine.Step{&engine.Gate{StepName: "target " + tgt.name, Summary: summary, Plan: true}}, steps...)
 		}
 	}
+	// What was changed since by a run in another log: asked about first, so that
+	// a target's gate still shows the plan.
+	var lookAgain func(context.Context) (newerRuns, error)
+	var newer []string
+	if reverting != nil && reverting.undoes {
+		things, err := thingsOf(tgt, strings.Join(path, " "), act, values, actionSteps)
+		if err != nil {
+			return withCode(ExitUsage, err)
+		}
+		origin := revertOrigin{tgt: tgt, key: actionKey(path, tgt, run), run: reverting.id, things: things}
+		lookAgain = func(ctx context.Context) (newerRuns, error) { return origin.look(ctx, g, st) }
+		found, err := lookAgain(cmd.Context())
+		if err != nil {
+			if o.apply != nil {
+				return planUnfit(name, err)
+			}
+			return withCode(revertCode(err), fmt.Errorf("%s: %w", name, err))
+		}
+		newer = found.ids()
+		for _, note := range found.notes {
+			fmt.Fprintf(env.Prompt, "note: %s\n", note)
+		}
+		if o.apply != nil && !resume {
+			planned := make([]string, len(o.apply.Steps))
+			for i, s := range o.apply.Steps {
+				planned[i] = s.Step
+			}
+			if !found.coveredBy(planned) {
+				return refused("%s changed since what run %s touched, which plan %s doesn't say; make the plan again", found.named(), short(reverting.id), o.apply.id())
+			}
+		}
+		var passed []string
+		if resume {
+			passed = passedSteps(cmd.Context(), dir, reverting.id)
+		}
+		if !found.coveredBy(passed) {
+			gate := found.gate(reverting.id)
+			gate.Plan = tgt == nil || !tgt.Confirm
+			if (env.Yes || env.In == nil) && !dryRun {
+				// Passed without asking, or a run that can't ask: said all the same.
+				fmt.Fprintln(env.Prompt, gate.Summary)
+			}
+			steps = append([]engine.Step{gate}, steps...)
+		}
+	}
 	if dryRun {
 		if pg := g.policyGate(); pg != nil && pg.p.err != nil && !pg.p.observe {
 			fmt.Fprintf(env.Prompt, "note: %s\n", printable.Line(policyUnreadable(pg.p)))
@@ -1024,7 +1069,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	var checked *revertDir
 	if reverting != nil && !dryRun {
 		was := engine.Options{Version: act.Version, Target: targetName}
-		checked = &revertDir{Dir: dir, rv: reverting, steps: actionSteps, o: was}
+		checked = &revertDir{Dir: dir, rv: reverting, steps: actionSteps, o: was, look: lookAgain, newer: newer}
 		// Said under the lock: only there is it known that the run didn't finish.
 		checked.locked = func(ctx context.Context) {
 			if reverting.unfinished && stateRunID(ctx, dir) == reverting.id && parkedRunID(ctx, dir) != reverting.id {
@@ -1084,7 +1129,15 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			// its own events.
 			left := halfDone(steps, planEvents, err)
 			var whole bool
-			whole, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, err, codeOf, func() *webhook {
+			look := func(ctx context.Context) (newerRuns, error) {
+				things, terr := thingsOf(tgt, strings.Join(path, " "), act, values, steps)
+				if terr != nil {
+					return newerRuns{}, terr
+				}
+				origin := revertOrigin{tgt: tgt, key: actionKey(path, tgt, run), run: forwardID, things: things}
+				return origin.look(ctx, g, st)
+			}
+			whole, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, look, err, codeOf, func() *webhook {
 				return newWebhook(g.tool, strings.Join(path, " "), tgt, values, reason, change, forwardID, false, outside, standard, env.Prompt)
 			})
 			undone = whole && !left
