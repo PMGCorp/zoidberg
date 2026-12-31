@@ -183,7 +183,7 @@ func postgresClusterFailover() cli.Action {
 				engine.Limit(engine.Purpose(&funcStep{
 					name: "restart-app",
 					doc: "check: " + candidate + " has a client session with application_name " + v["app-name"] + "\n" +
-						"apply: sudo systemctl restart " + v["app-unit"] + " on " + v["app-host"],
+						"apply: sudo systemctl restart " + v["app-unit"] + " on " + v["app-host"] + ", once in a run; the further tries only check",
 					check: func(ctx context.Context) (bool, error) { return db.Exists(ctx, qSession, v["app-name"]) },
 					apply: func(ctx context.Context) error {
 						_, _, err := appHost.Run(ctx, sshexec.Quote("sudo", "-n", "systemctl", "restart", v["app-unit"]))
