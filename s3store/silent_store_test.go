@@ -1,0 +1,263 @@
+//go:build integration
+
+package s3store
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/PMGCorp/zoidberg/store"
+)
+
+// silentOn is a store's client that, once armed, leaves every request that
+// matches unanswered until whoever made it gives up, and counts them. With land
+// set the server gets the request all the same, and only its answer is lost.
+type silentOn struct {
+	armed atomic.Bool
+	match func(*http.Request) bool
+	land  bool
+	tries atomic.Int32
+}
+
+func (s *silentOn) client() *http.Client {
+	return &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		if !s.armed.Load() || !s.match(r) {
+			return http.DefaultTransport.RoundTrip(r)
+		}
+		s.tries.Add(1)
+		if s.land {
+			sent := r.Clone(context.WithoutCancel(r.Context()))
+			resp, err := http.DefaultTransport.RoundTrip(sent)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body.Close()
+		}
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	})}
+}
+
+func request(method, in string) func(*http.Request) bool {
+	return func(r *http.Request) bool {
+		return r.Method == method && strings.Contains(r.URL.Path+"?"+r.URL.RawQuery, in)
+	}
+}
+
+// silentStore is a store whose requests are given up after a second, with a
+// history line in s/r/a, and a lease on it when leased.
+func silentStore(t *testing.T, quiet *silentOn, leased bool) (store.Store, store.Dir, store.Lease) {
+	t.Helper()
+	SetRequestTimeout(t.Cleanup, time.Second)
+	srv, bucket := setup(t)
+	cfg := testConfig(srv.Endpoint, bucket)
+	cfg.HTTPClient = quiet.client()
+	st, err := New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := st.Dir("s/r/a")
+	ap, err := d.Audit().Appender(t.Context(), "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ap.Append([]byte(`{"run_id":"r1","n":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !leased {
+		return st, d, nil
+	}
+	l, err := d.Lock(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	return st, d, l
+}
+
+// Every request to the store ends by itself on one that has gone silent, says
+// how long it waited, and isn't tried again.
+func TestEveryRequestEndsOnASilentStore(t *testing.T) {
+	all := func([]byte) bool { return false }
+	line := func(store.Line) bool { return true }
+	for _, c := range []struct {
+		name   string
+		leased bool
+		silent func(*http.Request) bool
+		do     func(context.Context, store.Store, store.Dir, store.Lease) error
+	}{
+		{"Held", false, request("GET", "/lock"), func(ctx context.Context, _ store.Store, d store.Dir, _ store.Lease) error {
+			return d.Held(ctx)
+		}},
+		{"LoadState", false, request("GET", "/state.json"), func(ctx context.Context, _ store.Store, d store.Dir, _ store.Lease) error {
+			_, err := d.LoadState(ctx)
+			return err
+		}},
+		{"SaveState", true, request("PUT", "/state.json"), func(ctx context.Context, _ store.Store, _ store.Dir, l store.Lease) error {
+			return l.SaveState(ctx, []byte("x"))
+		}},
+		{"RemoveState", true, request("PUT", "/state.json"), func(ctx context.Context, _ store.Store, _ store.Dir, l store.Lease) error {
+			return l.RemoveState(ctx)
+		}},
+		{"Read, the list", false, request("GET", "list-type"), func(ctx context.Context, _ store.Store, d store.Dir, _ store.Lease) error {
+			return d.Audit().Read(ctx, line)
+		}},
+		{"Read, an object", false, request("GET", "/audit/"), func(ctx context.Context, _ store.Store, d store.Dir, _ store.Lease) error {
+			return d.Audit().Read(ctx, line)
+		}},
+		{"ReadBackward", false, request("GET", "list-type"), func(ctx context.Context, _ store.Store, d store.Dir, _ store.Lease) error {
+			return d.Audit().ReadBackward(ctx, line)
+		}},
+		{"RewriteAudit", true, request("GET", "/audit/"), func(ctx context.Context, _ store.Store, _ store.Dir, l store.Lease) error {
+			_, err := l.RewriteAudit(ctx, all)
+			return err
+		}},
+		{"Unlock", true, request("GET", "/lock"), func(ctx context.Context, _ store.Store, d store.Dir, _ store.Lease) error {
+			_, err := d.(*dir).Unlock(ctx)
+			return err
+		}},
+		{"Keys", false, request("GET", "list-type"), func(ctx context.Context, st store.Store, _ store.Dir, _ store.Lease) error {
+			_, err := st.Keys(ctx, func(error) {})
+			return err
+		}},
+		{"Keys, a folder below", false, func(r *http.Request) bool { return r.URL.Query().Get("prefix") == "team/state/s/" }, func(ctx context.Context, st store.Store, _ store.Dir, _ store.Lease) error {
+			_, err := st.Keys(ctx, func(err error) { t.Error("warned and walked on:", err) })
+			return err
+		}},
+		{"PutAnswer", false, request("PUT", "/k.json"), func(ctx context.Context, st store.Store, _ store.Dir, _ store.Lease) error {
+			return st.(store.Answers).PutAnswer(ctx, "a/k.json", nil)
+		}},
+		{"GetAnswer", false, request("GET", "/k.json"), func(ctx context.Context, st store.Store, _ store.Dir, _ store.Lease) error {
+			_, err := st.(store.Answers).GetAnswer(ctx, "a/k.json")
+			return err
+		}},
+		{"DeleteAnswer", false, request("DELETE", "/k.json"), func(ctx context.Context, st store.Store, _ store.Dir, _ store.Lease) error {
+			return st.(store.Answers).DeleteAnswer(ctx, "a/k.json")
+		}},
+		{"AnswerWriters", false, request("GET", "list-type"), func(ctx context.Context, st store.Store, _ store.Dir, _ store.Lease) error {
+			_, err := st.(store.Answers).AnswerWriters(ctx)
+			return err
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			quiet := &silentOn{match: c.silent}
+			st, d, l := silentStore(t, quiet, c.leased)
+			quiet.armed.Store(true)
+			defer quiet.armed.Store(false)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			err := c.do(ctx, st, d, l)
+			t.Log(err)
+			if !errors.Is(err, store.ErrNotAnswering) || ctx.Err() != nil {
+				t.Fatalf("%v, want store.ErrNotAnswering", err)
+			}
+			if !strings.Contains(err.Error(), "within 1s") {
+				t.Errorf("doesn't say how long: %v", err)
+			}
+			if n := quiet.tries.Load(); n != 1 {
+				t.Errorf("tried %d times", n)
+			}
+		})
+	}
+}
+
+// An Unlock that can't read the state can't refuse the holder's writes, so it
+// leaves the lock.
+func TestUnlockLeavesTheLockItCannotFence(t *testing.T) {
+	quiet := &silentOn{match: request("GET", "/state.json")}
+	_, d, _ := silentStore(t, quiet, true)
+	quiet.armed.Store(true)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if _, err := d.(*dir).Unlock(ctx); !errors.Is(err, store.ErrNotAnswering) {
+		t.Errorf("unlock: %v", err)
+	}
+	if err := d.Held(ctx); !errors.Is(err, store.ErrLocked) {
+		t.Errorf("after it: %v, want the lock held", err)
+	}
+}
+
+// A state write that was given up may have landed, or may land later: the
+// lease's next write is not taken for another holder's doing.
+func TestAWriteThatWasNotAnsweredKeepsTheLease(t *testing.T) {
+	for _, silent := range []struct {
+		name  string
+		match func(*http.Request) bool
+		land  bool
+	}{
+		{"the write landed", request("PUT", "/state.json"), true},
+		// The write conflicts with the lease's own earlier one, and the read
+		// that would tell goes unanswered.
+		{"the read after it", request("GET", "/state.json"), false},
+	} {
+		t.Run(silent.name, func(t *testing.T) {
+			quiet := &silentOn{match: silent.match, land: silent.land}
+			_, d, l := silentStore(t, quiet, true)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			lease := l.(*lease)
+			if silent.land {
+				quiet.armed.Store(true)
+				if err := l.SaveState(ctx, []byte("one")); !errors.Is(err, store.ErrNotAnswering) {
+					t.Fatalf("first: %v", err)
+				}
+				quiet.armed.Store(false)
+			} else {
+				// As after a write that landed unanswered: the version the lease has
+				// is not the state's.
+				if _, err := lease.d.s.put(ctx, lease.d.stateKey(), wrapState(lease.token, []byte("one")), "", false); err != nil {
+					t.Fatal(err)
+				}
+				quiet.armed.Store(true)
+				if err := l.SaveState(ctx, []byte("two")); !errors.Is(err, store.ErrNotAnswering) {
+					t.Fatalf("with the read silent: %v", err)
+				}
+				quiet.armed.Store(false)
+			}
+			if err := l.SaveState(ctx, []byte("two")); err != nil {
+				t.Fatalf("next: %v", err)
+			}
+			if got, err := d.LoadState(ctx); err != nil || string(got) != "two" {
+				t.Errorf("state %q, %v", got, err)
+			}
+			select {
+			case <-l.Lost():
+				t.Error("the lease was lost")
+			default:
+			}
+			// Another lease's line is still another's.
+			if _, err := lease.d.s.put(ctx, lease.d.stateKey(), wrapState("another", nil), "", false); err != nil {
+				t.Fatal(err)
+			}
+			if err := l.SaveState(ctx, []byte("three")); !errors.Is(err, store.ErrLost) {
+				t.Errorf("over another's state: %v", err)
+			}
+		})
+	}
+}
+
+// A renewal that conflicts, and whose read that would tell why is not
+// answered, says so: nothing has shown the lock to be another's.
+func TestARenewalThatCannotTellKeepsTheLease(t *testing.T) {
+	quiet := &silentOn{match: request("GET", "/lock")}
+	_, _, l := silentStore(t, quiet, true)
+	lease := l.(*lease)
+	lease.stopRenewing() // the test makes the renewal itself
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// As after a renewal that landed unanswered: the lease's version is old.
+	if _, err := lease.d.s.put(ctx, lease.d.lockKey(), []byte(`{}`), "", false); err != nil {
+		t.Fatal(err)
+	}
+	quiet.armed.Store(true)
+	err := lease.renewOnce(ctx)
+	quiet.armed.Store(false)
+	if !errors.Is(err, store.ErrNotAnswering) || isConflict(err) {
+		t.Errorf("%v, want store.ErrNotAnswering and no conflict", err)
+	}
+}

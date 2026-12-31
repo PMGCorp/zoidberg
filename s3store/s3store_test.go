@@ -1221,7 +1221,7 @@ func TestPolicyReader(t *testing.T) {
 	if _, _, err := r.ReadPolicy(t.Context()); !errors.Is(err, store.ErrNotExist) {
 		t.Errorf("no object: %v, want ErrNotExist", err)
 	}
-	c, err := newClient(t.Context(), Config{Bucket: bucket, Endpoint: srv.Endpoint, PathStyle: true, Region: "us-east-1"})
+	c, err := newClient(t.Context(), Config{Bucket: bucket, Endpoint: srv.Endpoint, PathStyle: true, Region: "us-east-1"}, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}

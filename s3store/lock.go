@@ -591,6 +591,18 @@ func (l *lease) write(ctx context.Context, data []byte) error {
 	l.smu.Lock()
 	defer l.smu.Unlock()
 	etag, err := l.d.s.putOwn(ctx, l.d.stateKey(), wrapState(l.token, data), l.stateETag, false)
+	// A write of this lease that wasn't answered may have landed since. Its
+	// state has this lease's line, which no one else writes, so it is written
+	// over.
+	if isConflict(err) {
+		cur, gerr := l.d.s.getObject(ctx, l.d.stateKey())
+		switch {
+		case gerr != nil && !errors.Is(gerr, store.ErrNotExist):
+			return gerr // whose the state is isn't known
+		case bytes.HasPrefix(cur.data, wrapState(l.token, nil)):
+			etag, err = l.d.s.putOwn(ctx, l.d.stateKey(), wrapState(l.token, data), cur.etag, false)
+		}
+	}
 	if isConflict(err) {
 		l.lose()
 		return store.ErrLost
@@ -624,7 +636,11 @@ func (d *dir) Unlock(ctx context.Context) (string, error) {
 	// The state first, so the holder is fenced before the lock is free: a run
 	// that takes the lock after the delete fences itself on a state that
 	// nothing of ours changes under it.
-	if st, err := d.s.getObject(ctx, d.stateKey()); err == nil {
+	st, err := d.s.getObject(ctx, d.stateKey())
+	if errors.Is(err, store.ErrNotAnswering) {
+		return "", err // the holder can't be fenced, so the lock stays
+	}
+	if err == nil {
 		if data, uerr := unwrapState(st.data); uerr == nil {
 			if _, err := d.s.putOwn(ctx, d.stateKey(), wrapState("unlocked-"+token(), data), st.etag, false); err != nil && !isConflict(err) {
 				return "", err

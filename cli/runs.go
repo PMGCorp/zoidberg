@@ -254,6 +254,9 @@ func readRuns(ctx context.Context, st store.Store, q runQuery, warn io.Writer) (
 			}
 		}
 		found, err := readAudit(ctx, st, l, q, stateRunID(ctx, st.Dir(l.key)), warn)
+		if errors.Is(err, store.ErrNotAnswering) {
+			return nil, err // the logs after this one would be waited for as long
+		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) { // a log removed since it was found has no runs
 			// One unreadable file hides only its own runs.
 			warnUnreadable(warn, err)

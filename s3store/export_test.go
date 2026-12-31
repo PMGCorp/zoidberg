@@ -44,3 +44,11 @@ func SetClock(cleanup func(func()), skew *atomic.Int64) {
 	localNow = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
 	cleanup(func() { localNow = old })
 }
+
+// SetRequestTimeout sets how long a request may wait on a silent store, until
+// the test ends.
+func SetRequestTimeout(cleanup func(func()), d time.Duration) {
+	old := requestTimeout
+	requestTimeout = d
+	cleanup(func() { requestTimeout = old })
+}

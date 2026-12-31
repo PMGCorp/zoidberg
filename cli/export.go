@@ -254,6 +254,8 @@ func eachLog(ctx context.Context, st store.Store, logs []auditLog, q runQuery, w
 		lq.skipped = func() { damaged++ }
 		runs, err := readAudit(ctx, st, l, lq, stateRunID(ctx, st.Dir(l.key)), warn)
 		switch {
+		case errors.Is(err, store.ErrNotAnswering):
+			return err // the logs after this one would be waited for as long
 		case err != nil && !errors.Is(err, fs.ErrNotExist): // a log removed since it was found has no runs
 			warnUnreadable(warn, err) // one unreadable file hides only its own runs
 			*skipped = append(*skipped, name)
