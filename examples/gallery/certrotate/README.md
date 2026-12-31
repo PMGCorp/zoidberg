@@ -14,6 +14,9 @@ first failure. Each host is its own run, with its own gate, lock and `--resume`.
 steps are in [DOCS.md](DOCS.md); the targets are in [targets.json](targets.json) (`.invalid` hosts,
 nothing real).
 
+The lock is on the host as it is written, so `web-1` and `web-1:22` are two hosts to it: write a host
+one way everywhere.
+
 ## What each step reads
 
 | Step | Done when | What it can't see |

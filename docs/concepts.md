@@ -160,9 +160,10 @@ dry run. See [Undoing a run](guides/rollback.md).
 ## Shared state
 
 By default state lives on one machine. A team can keep state, locks and history in one S3 bucket
-instead (AWS S3, MinIO, Cloudflare R2). Then two operators can't run the same action on the same
-target at once, everyone sees everyone's runs, and a run one person started can be resumed by
-another. See [Sharing state between machines](guides/teams.md#sharing-state-between-machines).
+instead (AWS S3, MinIO, Cloudflare R2). Then two operators can't run the same action with the same
+values on the same target at once (what it
+[locks by `Touches`](#locking-what-an-action-changes) covers other values and other actions),
+everyone sees everyone's runs, and a run one person started can be resumed by another. See [Sharing state between machines](guides/teams.md#sharing-state-between-machines).
 
 ## Fleets and inventories
 
