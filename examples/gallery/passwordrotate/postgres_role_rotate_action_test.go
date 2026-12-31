@@ -67,6 +67,7 @@ type world struct {
 	slowStart, unseen int
 	serverDown        bool
 	denied            map[string]bool // roles pg_hba.conf refuses (28000), whatever their password
+	badPassword       map[string]bool // roles whose password is refused (28P01), whatever it is
 	log               []string        // each change, in order
 	statements        []string        // every statement the admin connection ran
 	logins            []string        // every connection string opened
@@ -194,7 +195,7 @@ func (w *world) connect(dsn string) (sqlexec.Executor, error) {
 	switch {
 	case r == nil || !r.login || w.denied[u.User.Username()]:
 		return nil, &pgconn.PgError{Code: "28000", Message: "role is not permitted to log in"}
-	case !matches(r.verifier, pw):
+	case w.badPassword[u.User.Username()] || !matches(r.verifier, pw):
 		return nil, &pgconn.PgError{Code: "28P01", Message: "password authentication failed"}
 	}
 	return &sqlstep.Fake{Func: func(sqlstep.Call) (bool, error) { return true, nil }}, nil
@@ -430,6 +431,18 @@ func TestRotateStopsWhenTheNewRoleStillCantLogIn(t *testing.T) {
 	w.denied = map[string]bool{"app_b": true}
 	res := rotation(t, w).Run(values)
 	res.AssertFailed("set-new-password", "applied, but checking it again failed: the server refuses app_b")
+	if w.store != (creds{"app_a", oldPassword}) || w.restarts != 0 || w.count("put-secret") != 0 || !w.roles["app_a"].login {
+		t.Errorf("the secret %+v, restarts %d, changes %v", w.store, w.restarts, w.log)
+	}
+}
+
+// A password still refused after ALTER ROLE (28P01) says where to look and what
+// was left alone.
+func TestRotateStopsWhenTheNewPasswordIsStillRefused(t *testing.T) {
+	w := newWorld()
+	w.badPassword = map[string]bool{"app_b": true}
+	res := rotation(t, w).Run(values)
+	res.AssertFailed("set-new-password", "app_b still can't log in after ALTER ROLE: check pg_hba.conf and its CONNECT privilege on postgres. The secret and the application were not touched")
 	if w.store != (creds{"app_a", oldPassword}) || w.restarts != 0 || w.count("put-secret") != 0 || !w.roles["app_a"].login {
 		t.Errorf("the secret %+v, restarts %d, changes %v", w.store, w.restarts, w.log)
 	}
