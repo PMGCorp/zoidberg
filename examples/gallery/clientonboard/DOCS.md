@@ -127,7 +127,7 @@ Examples:
 # See what is there and what would be made for a new client on staging, changing nothing
 clientonboard client account onboard --target staging --client acme-corp --dry-run
 
-# Onboard acme-corp on prod: it stops at the config repository until the entry is merged
+# Onboard acme-corp on prod: it stops at the config repository until the entry can be read or you say yes
 clientonboard client account onboard --target prod --client acme-corp
 ```
 

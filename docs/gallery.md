@@ -185,7 +185,7 @@ The [README](../examples/gallery/passwordrotate/README.md) says what each step r
 
 ## pgfailover: Fail over to a standby with the old primary fenced
 
-Checks that the standby has caught up, asks for confirmation, waits for the old primary to be shown stopped, promotes the standby, points the application at it and restarts it. The fence is read from the old primary alone.
+Checks that the standby has caught up, asks for confirmation, goes on once the old primary is seen stopped or you confirm it, promotes the standby, points the application at it and restarts it. The fence is read from the old primary alone.
 
 ```mermaid
 flowchart TD

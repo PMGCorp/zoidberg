@@ -114,7 +114,7 @@ func clientAccountOnboard() cli.Action {
 		},
 		Examples: []cli.Example{
 			{Args: "--target staging --client acme-corp --dry-run", Text: "See what is there and what would be made for a new client on staging, changing nothing"},
-			{Args: "--target prod --client acme-corp", Text: "Onboard acme-corp on prod: it stops at the config repository until the entry is merged"},
+			{Args: "--target prod --client acme-corp", Text: "Onboard acme-corp on prod: it stops at the config repository until the entry can be read or you say yes"},
 		},
 		Build: func(v cli.Values) ([]engine.Step, error) {
 			n := namesFor(v)

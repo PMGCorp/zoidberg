@@ -122,7 +122,7 @@ Examples:
 # See where staging stands: the candidate's state, the fence and the app's setting, changing nothing
 pgfailover postgres cluster failover --target staging --dry-run
 
-# Fail prod over to its standby: it stops at the gate, then at the fence until the old primary is down
+# Fail prod over to its standby: it stops at the gate, then at the fence, which asks you unless it sees the old primary down
 pgfailover postgres cluster failover --target prod
 ```
 
@@ -138,7 +138,7 @@ Steps, as built for the command above:
 2. `confirm-failover`, a confirmation: the run asks before going on, after showing:
 
    Fail over to \<candidate>.
-   The old primary \<old-primary> must be stopped first (the next step waits for it), then \<candidate> is promoted, \<app-unit> on \<app-host> is pointed at it (DATABASE_HOST=\<candidate>) and restarted.
+   The old primary \<old-primary> must be stopped first (the next step goes on when it sees that, or on your yes), then \<candidate> is promoted, \<app-unit> on \<app-host> is pointed at it (DATABASE_HOST=\<candidate>) and restarted.
    Before this question the candidate had replayed everything it received and a transaction within 30s. Writes the old primary made after that, and any it never sent, are lost. (A primary that is already down replays nothing, so this limit has to be longer than the outage: --max-lag.)
 
 3. `fence-old-primary`, by hand: the run waits for the operator to confirm it is done.
