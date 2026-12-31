@@ -3,8 +3,10 @@
 package s3store
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -370,5 +372,67 @@ func TestALeaseEndsByTheWallClockToo(t *testing.T) {
 	l.monoEnd, l.wallEnd = time.Now().Add(time.Hour), time.Now().Round(0).Add(-time.Second)
 	if err := l.check(); !errors.Is(err, store.ErrLost) {
 		t.Errorf("%v, want store.ErrLost", err)
+	}
+}
+
+// The write that goes over the lease's own unanswered one is made on the version
+// read: a state that was fenced since the read stays.
+func TestAFenceAfterTheReadIsNotWrittenOver(t *testing.T) {
+	SetRequestTimeout(t.Cleanup, time.Second)
+	srv, bucket := setup(t)
+	other := machine(t, srv, bucket, "bob").Dir("s/r/a").(*dir)
+	var armed atomic.Bool
+	var reads atomic.Int32
+	cfg := testConfig(srv.Endpoint, bucket)
+	cfg.HTTPClient = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		// The first read is putOwn's, the second is write's own.
+		if err != nil || !armed.Load() || !request("GET", "/state.json")(r) || reads.Add(1) != 2 {
+			return resp, err
+		}
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(data))
+		if _, uerr := other.Unlock(context.WithoutCancel(r.Context())); uerr != nil {
+			t.Error(uerr)
+		}
+		return resp, err
+	})}
+	st, err := New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := st.Dir("s/r/a").Lock(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	// As after a write that landed unanswered: the version the lease has is not
+	// the state's.
+	lease := l.(*lease)
+	if _, err := lease.d.s.put(t.Context(), lease.d.stateKey(), wrapState(lease.token, []byte("one")), "", false); err != nil {
+		t.Fatal(err)
+	}
+	armed.Store(true)
+	err = l.SaveState(t.Context(), []byte("two"))
+	armed.Store(false)
+	if !errors.Is(err, store.ErrLost) {
+		t.Errorf("%v, want store.ErrLost", err)
+	}
+	if got, err := other.LoadState(t.Context()); err != nil || string(got) != "one" {
+		t.Errorf("state %q, %v: the fence was written over", got, err)
+	}
+}
+
+// A delete that runs out of the time Close gives it may have left the lock.
+func TestCloseThatRunsOutOfTimeSaysTheLockMayBeLeft(t *testing.T) {
+	quiet := &silentOn{match: request("DELETE", "/lock")}
+	_, _, l := silentStore(t, quiet, true)
+	SetFailureTimeouts(t.Cleanup, time.Minute, 300*time.Millisecond)
+	quiet.armed.Store(true)
+	err := l.Close()
+	quiet.armed.Store(false)
+	if lockleft.Note(err) == "" {
+		t.Errorf("%v, want a note that the lock may be left", err)
 	}
 }
