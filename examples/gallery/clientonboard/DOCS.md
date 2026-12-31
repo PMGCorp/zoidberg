@@ -183,7 +183,7 @@ Steps, as built for the command above:
 8. `add-to-config-repo`, by hand: the run waits for the operator to confirm it is done.
 
    Add \<client>.yaml to the config repository (open a pull request with the client's entry and merge it).
-   The run goes on when \<config-url>/\<client>.yaml can be read.
+   The run goes on when \<config-url>/\<client>.yaml can be read, or when you answer yes.
 
 9. `welcome-the-client`, by hand: the run waits for the operator to confirm it is done.
 
