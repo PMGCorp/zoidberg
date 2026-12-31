@@ -94,6 +94,7 @@ func TestLockEndsOnASilentStore(t *testing.T) {
 		left   bool
 	}{
 		{"the write of the lock", false, func(m, p string) bool { return m == http.MethodPut && strings.HasSuffix(p, "/lock") }, true},
+		{"the write of a held lock", true, func(m, p string) bool { return m == http.MethodPut && strings.HasSuffix(p, "/lock") }, false},
 		{"the read of a held lock", true, func(m, p string) bool { return m == http.MethodGet && strings.HasSuffix(p, "/lock") }, true},
 		{"the read of the state", false, func(m, p string) bool { return m == http.MethodGet && strings.HasSuffix(p, "/state.json") }, false},
 		{"the write of the state", false, func(m, p string) bool { return m == http.MethodPut && strings.HasSuffix(p, "/state.json") }, false},
