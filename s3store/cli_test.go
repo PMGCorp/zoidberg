@@ -946,3 +946,94 @@ func TestCtrlCWhileTakingALockLeavesNone(t *testing.T) {
 		})
 	}
 }
+
+// quietAfter gives the machines a store that leaves every request that matches
+// unanswered once it is armed, and gives up on each after a second.
+func quietAfter(t *testing.T, match func(*http.Request) bool) *atomic.Bool {
+	armed := new(atomic.Bool)
+	s3store.SetRequestTimeout(t.Cleanup, time.Second)
+	s3store.SetHTTPClient(t.Cleanup, &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		if armed.Load() && match(r) {
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})})
+	return armed
+}
+
+func stateRequest(method string) func(*http.Request) bool {
+	return func(r *http.Request) bool {
+		return r.Method == method && strings.HasSuffix(r.URL.Path, "/state.json")
+	}
+}
+
+// A run whose store goes silent after a step ends by itself, as it does when
+// the store answers that write with an error.
+func TestAStateThatIsNotAnsweredEndsTheRun(t *testing.T) {
+	sh := newShared(t, `{"a": {}, "b": {}, "c": {}}`)
+	quiet := quietAfter(t, stateRequest(http.MethodPut))
+	sh.tool.b.block = func(context.Context) error { quiet.Store(true); return nil }
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	out, errOut, err := sh.machine("alice").runIn(ctx, nil, "s", "r", "ship", "--target", "a", "--reason", "CHG-1 roll")
+	t.Log(out, errOut, err)
+	if !errors.Is(err, store.ErrNotAnswering) || ctx.Err() != nil || exitCode(err) != cli.ExitFailed {
+		t.Fatalf("exit %d, %v", exitCode(err), err)
+	}
+	if !strings.Contains(err.Error(), `step "b"`) || sh.tool.c.count() != 0 {
+		t.Errorf("c applied %d times: %v", sh.tool.c.count(), err)
+	}
+}
+
+// In a fleet, the state store that doesn't answer a state write or read stops
+// the rollout, as one that doesn't answer a lock does.
+func TestFleetStopsOnAStateThatIsNotAnswered(t *testing.T) {
+	for _, method := range []string{http.MethodPut, http.MethodGet} {
+		t.Run(method, func(t *testing.T) {
+			sh := newShared(t, `{"a": {}, "b": {}, "c": {}}`)
+			quiet := quietAfter(t, stateRequest(method))
+			if method == http.MethodPut {
+				sh.tool.b.block = func(context.Context) error { quiet.Store(true); return nil }
+			} else {
+				// From the read of an earlier run's state on: the take reads it too.
+				var reads atomic.Int32
+				quietGet := stateRequest(method)
+				quiet = quietAfter(t, func(r *http.Request) bool { return quietGet(r) && reads.Add(1) > 1 })
+				quiet.Store(true)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			out, _, err := sh.machine("alice").runIn(ctx, nil, "s", "r", "ship", "--targets", "*", "--reason", "CHG-2 roll")
+			t.Log(out, err)
+			if err == nil || ctx.Err() != nil {
+				t.Fatalf("exit %d, %v", exitCode(err), err)
+			}
+			if !strings.Contains(out, "the rest weren't started: the state store failed for a") || strings.Count(out, "not-started") != 2 {
+				t.Errorf("the fleet didn't stop on the store:\n%s", out)
+			}
+		})
+	}
+}
+
+// A listing of runs ends at the first log the store doesn't answer for, not
+// after a wait for each.
+func TestRunsAndExportEndOnASilentLog(t *testing.T) {
+	sh := newShared(t, `{"a": {}, "b": {}, "c": {}}`)
+	quiet := quietAfter(t, func(r *http.Request) bool {
+		return r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/audit/")
+	})
+	alice := sh.machine("alice")
+	alice.mustRun("s", "r", "ship", "--targets", "*", "--reason", "CHG-3 roll")
+	for _, args := range [][]string{{"runs"}, {"runs", "export", "--since", "all"}} {
+		quiet.Store(true)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		start := time.Now()
+		out, errOut, err := alice.runIn(ctx, nil, args...)
+		cancel()
+		quiet.Store(false)
+		if !errors.Is(err, store.ErrNotAnswering) || time.Since(start) > 2500*time.Millisecond {
+			t.Errorf("%v after %v: %v\n%s%s", args, time.Since(start), err, out, errOut)
+		}
+	}
+}

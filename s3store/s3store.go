@@ -99,19 +99,22 @@ func New(ctx context.Context, c Config) (store.Store, error) {
 	if slices.Contains(strings.Split(c.Prefix, "/"), "..") {
 		return nil, fmt.Errorf("s3store: the prefix %q has \"..\" in it; a prefix is a folder name, not a path", c.Prefix)
 	}
-	client, err := newClient(ctx, c)
-	if err != nil {
-		return nil, err
-	}
-	s := &s3Store{c: client, bucket: c.Bucket, ttl: c.TTL, renew: c.Renew, grace: c.Grace, who: c.Who}
+	s := &s3Store{bucket: c.Bucket, ttl: c.TTL, renew: c.Renew, grace: c.Grace, who: c.Who}
 	if p := strings.Trim(c.Prefix, "/"); p != "" {
 		s.prefix = p + "/"
 	}
+	// A request given up: what is left to write waits only briefly.
+	client, err := newClient(ctx, c, func() { s.failing.Store(true) })
+	if err != nil {
+		return nil, err
+	}
+	s.c = client
 	return finishNew(ctx, s, c)
 }
 
-// newClient makes the S3 client c asks for.
-func newClient(ctx context.Context, c Config) (*s3.Client, error) {
+// newClient makes the S3 client c asks for. silent is told of each request that
+// is given up because the store went silent.
+func newClient(ctx context.Context, c Config, silent func()) (*s3.Client, error) {
 	var opts []func(*config.LoadOptions) error
 	if c.Region != "" {
 		opts = append(opts, config.WithRegion(c.Region))
@@ -134,6 +137,8 @@ func newClient(ctx context.Context, c Config) (*s3.Client, error) {
 		if c.HTTPClient != nil {
 			o.HTTPClient = c.HTTPClient
 		}
+		// Every request goes through here, so each has a time limit.
+		o.HTTPClient = silenceClient{o.HTTPClient, silent}
 		// Checksum trailers are not understood by every S3-compatible server.
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
@@ -243,6 +248,10 @@ func (s *s3Store) Keys(ctx context.Context, warn func(error)) ([]string, error) 
 			if err := walk(p, false); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
+				}
+				// The next folder would be waited for as long.
+				if errors.Is(err, store.ErrNotAnswering) {
+					return fmt.Errorf("list s3://%s/%s: %w", s.bucket, p, err)
 				}
 				warn(fmt.Errorf("list s3://%s/%s: %w", s.bucket, p, err))
 			}
@@ -382,14 +391,19 @@ func (s *s3Store) get(ctx context.Context, key string) (data []byte, etag string
 // putOwn is put for a write that may be retried after its first try landed
 // and its answer was lost: the retry then fails the condition, because the
 // object is the one it wrote. So a conflict is only one when the object isn't
-// what was written.
+// what was written. When the store goes silent on the read that would tell,
+// that is the error: nothing says the object is another's.
 func (s *s3Store) putOwn(ctx context.Context, key string, data []byte, etag string, mustNotExist bool) (string, error) {
 	got, err := s.put(ctx, key, data, etag, mustNotExist)
 	if !isConflict(err) {
 		return got, err
 	}
-	if cur, gerr := s.getObject(ctx, key); gerr == nil && bytes.Equal(cur.data, data) {
+	cur, gerr := s.getObject(ctx, key)
+	switch {
+	case gerr == nil && bytes.Equal(cur.data, data):
 		return cur.etag, nil
+	case errors.Is(gerr, store.ErrNotAnswering):
+		return "", gerr
 	}
 	return "", err
 }
@@ -497,7 +511,7 @@ func openPolicy(ctx context.Context, settings []byte) (store.PolicyReader, error
 	if slices.Contains(strings.Split(c.Prefix, "/"), "..") {
 		return nil, fmt.Errorf("s3store: the prefix %q has \"..\" in it; a prefix is a folder name, not a path", c.Prefix)
 	}
-	client, err := newClient(ctx, Config{Bucket: c.Bucket, Prefix: c.Prefix, Region: c.Region, Endpoint: c.Endpoint, PathStyle: c.PathStyle, HTTPClient: httpClient})
+	client, err := newClient(ctx, Config{Bucket: c.Bucket, Prefix: c.Prefix, Region: c.Region, Endpoint: c.Endpoint, PathStyle: c.PathStyle, HTTPClient: httpClient}, func() {})
 	if err != nil {
 		return nil, err
 	}

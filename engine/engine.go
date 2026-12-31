@@ -847,6 +847,9 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				return &ParkedError{Step: prior.Parked.Step, Due: prior.Parked.Due, RunID: prior.RunID, Fresh: true}
 			case err == nil:
 				st.Credentials = prior.Credentials
+			case errors.Is(err, store.ErrNotAnswering):
+				// Unread, the state may be a parked run's, which this run would replace.
+				return err
 			case !errors.Is(err, ErrNoPreviousRun):
 				// Credentials that an earlier run left would be lost with this state.
 				fmt.Fprintf(prompt, "warning: the state of an earlier run couldn't be read (%v), so this run can't revoke a credential it may have left; it ends by itself at its TTL\n", printable.Line(err.Error()))

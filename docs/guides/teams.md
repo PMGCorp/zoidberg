@@ -483,6 +483,8 @@ would without it. A store that
 accepts the connection and never answers is said at the first request: "the store didn't answer
 within 30s". One that stops answering while a lock is being taken ends the run after half the lock's
 lifetime (1 minute with the defaults), with "the store didn't answer", and in a fleet stops the rollout.
+Every other request is given up after a minute in which nothing is sent or received; a transfer that
+keeps moving, however slowly, is not cut off.
 
 **What is not promised.** A step that doesn't watch its context (a Go step written without
 one) goes on running after its run has been told to stop, until it returns; the shell, HTTP
