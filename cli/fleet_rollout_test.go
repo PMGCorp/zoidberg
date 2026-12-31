@@ -938,3 +938,26 @@ func TestFleetDryRunSummaryHasNoTrailingSpaces(t *testing.T) {
 		}
 	}
 }
+
+// A rule that stops a fleet whose targets have all started kept none from
+// starting: neither the table nor the event says one did.
+func TestFleetThatStartedEveryTargetSaysNoneWasKeptBack(t *testing.T) {
+	cfg := writeConfig(t, `{"targets": {"a": {}, "b": {}, "c": {}}}`)
+	for _, output := range []string{"text", "json"} {
+		ft := newFleetTool()
+		var all sync.WaitGroup
+		all.Add(3)
+		ft.apply = func(context.Context, string) error {
+			all.Done()
+			all.Wait() // every target is in its step before one fails
+			return errors.New("boom")
+		}
+		out, _, err := fleetRun(t, ft, cfg, t.TempDir(), nil, "--targets", "*", "--concurrency", "3", "--max-failures", "0", "--output", output)
+		if ExitCode(err) != ExitFailed || ft.total() != 3 {
+			t.Fatalf("%s: ran %v, exit %d (%v)", output, ft.applied, ExitCode(err), err)
+		}
+		if strings.Contains(out, "weren't started") || strings.Contains(out, `"stopped"`) {
+			t.Errorf("%s: says some weren't started:\n%s", output, out)
+		}
+	}
+}

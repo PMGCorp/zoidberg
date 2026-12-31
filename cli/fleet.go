@@ -538,6 +538,9 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 	for _, r := range results {
 		counts.add(r)
 	}
+	if counts.notStarted == 0 {
+		why = "" // every target started: no rule kept one back
+	}
 	if o.output == "json" {
 		writeJSON(&lockedWriter{mu: &mu, w: stdout}, newFleetEvent(id, results, counts, why))
 	} else {
@@ -724,7 +727,8 @@ type fleetEvent struct {
 	NotStarted  int                `json:"not_started"`
 	// Stopped says why the rest of the targets weren't started, when a rule
 	// (a failed canary, too many failures, a store that didn't answer), the look
-	// after --canary-wait or a signal during that wait stopped the fleet.
+	// after --canary-wait or a signal during that wait stopped the fleet. It is
+	// empty when every target started.
 	Stopped string `json:"stopped,omitempty"`
 }
 
