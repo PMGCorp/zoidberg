@@ -93,7 +93,8 @@ action it is of. See the [audit log](../reference/audit-log.md) and [JSON events
   the target fills for it, and passes it in. Secret references are the usual case, such as the host's password.
 - **A revert across histories.** `--revert` refuses while a change a later run of the same action made to
   the same steps [is still there](rollback.md), but only within that action's history. A run of the used action by itself, after the composite,
-  changed the same things and isn't seen. The locks stop the two overlapping, not following each other.
+  is in another history: when the action declares `Touches`, the revert
+  [asks about that run](rollback.md) instead. The locks stop the two overlapping, not following each other.
 - **Cycles and depth.** An action that uses itself, directly or through others, is refused when the tool is
   made, and so are uses nested more than four deep.
 
