@@ -207,6 +207,18 @@ func TestRollbackQuestionHoldsTheRateReadThen(t *testing.T) {
 	}
 }
 
+// As the README says of CI: --yes passes the question, the rollback is made,
+// and the run then needs a person for the status post.
+func TestRollbackWithNobodyToAskStopsAtTheStatusStep(t *testing.T) {
+	w := newWorld()
+	res := rollback(t, w).NonInteractive().Args(values, "--yes")
+	res.AssertCode(cli.ExitNeedsPerson)
+	res.AssertSteps("diagnose skipped", "confirm-rollback confirmed", "roll-back applied", "wait-for-recovery skipped", "post-status-and-open-follow-up failed")
+	if w.versions["checkout"] != "v41" {
+		t.Errorf("checkout runs %s, want v41", w.versions["checkout"])
+	}
+}
+
 // The recovery is waited for: a platform whose window is still full of the old
 // failures fails the check until it empties, and the run goes on after.
 func TestRollbackWaitsUntilTheErrorRateIsUnderTheLimit(t *testing.T) {

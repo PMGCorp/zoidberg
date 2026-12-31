@@ -71,10 +71,10 @@ before the question when it names anything but `role-old` (or `role-new` with th
    folder's `targets.json` to the action.
 
 The action imports `sqlexec` and `pgconn`, which bring the PostgreSQL driver into your tool. Change the
-store's shape, and the restart if your application reloads its secret without one. The tests run the
-action's own steps against a simulated server (with a real SCRAM check of the password), store and
-application host, so they keep working after you change it, and they fail if a step's check or apply is
-made to do nothing.
+store's shape, and the restart if your application reloads its secret without one. The tests run the action's
+own steps against a simulated server (with a real SCRAM check of the password), store and application host.
+They list the steps, so a step you add or replace is added there too. They also fail if a step's check or
+apply is made to do nothing.
 
 ## What is not proved
 

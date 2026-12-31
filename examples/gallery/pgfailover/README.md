@@ -73,10 +73,10 @@ since (a reboot, a power-on), check it yourself before you resume.
    your tool's own `TestDocs` holds `DOCS.md` to the steps. `targets_test.go` stays here: it holds this
    folder's `targets.json` to the action.
 
-The action imports `sqlexec`, which brings the PostgreSQL driver into your tool. Change the names, the
-queries if your cluster manager (Patroni, repmgr, a cloud service) promotes another way, and the
-`repoint-app` step if your application takes its database address from a service registry rather
-than a file. The tests run the action's own steps against a simulated cluster, so they keep working
-after you change it, and they fail if a step's check or apply is made to do nothing. They don't parse
-the SQL: a mistake in a query text is for a real PostgreSQL to find, so run `--dry-run` against
-staging first, which runs only the checks.
+The action imports `sqlexec`, which brings the PostgreSQL driver into your tool. Change the names, the queries
+if your cluster manager (Patroni, repmgr, a cloud service) promotes another way, and the `repoint-app` step if
+your application takes its database address from a service registry rather than a file. The tests run the
+action's own steps against a simulated cluster. They list the steps, so a step you add or replace is added
+there too. They also fail if a step's check or apply is made to do nothing. They don't parse the SQL: a
+mistake in a query text is for a real PostgreSQL to find, so run `--dry-run` against staging first, which runs
+only the checks.
