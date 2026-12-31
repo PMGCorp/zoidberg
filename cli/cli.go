@@ -473,6 +473,8 @@ type runOpts struct {
 	// fleetTargets are the names the fleet selected, recorded with fleet.
 	fleetTargets []string
 	runID        *string
+	// skips, when set, is where a fleet gathers what its dry runs have to say.
+	skips *earlySkips
 	// stopped, when set, is told why the run's context ended if it did, as the
 	// run returns: a signal reaches every run's own handler, and a fleet must
 	// know before it counts the run's place free.
@@ -533,7 +535,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if o.apply != nil {
 		o.revert = o.apply.Reverts // a plan of a revert applies the revert
 	}
-	if o.plan != "" || o.apply != nil || o.revert != "" || o.undoOnFailure || o.runID != nil || len(act.Touches) > 0 || len(act.Uses) > 0 {
+	if dryRun || o.apply != nil || o.revert != "" || o.undoOnFailure || o.runID != nil || len(act.Touches) > 0 || len(act.Uses) > 0 {
 		// The plan is made from the dry run's events, and an applied plan
 		// records the run it started.
 		env.Observe = func(e engine.Event) {
@@ -1035,6 +1037,15 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		noteNotUndoable(env.Prompt, strings.Join(path, " "), r.Steps)
 	}
 	err = r.Run(ctx, env)
+	switch {
+	case !dryRun:
+	case o.skips != nil:
+		o.skips.add(planEvents) // the fleet says it once, for all its targets
+	default:
+		var skips earlySkips
+		skips.add(planEvents)
+		skips.note(env.Prompt)
+	}
 	if errors.Is(err, context.Canceled) {
 		err = lostErr(ctx, err) // lost while the engine took the run's own lock
 	}

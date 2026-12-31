@@ -45,6 +45,12 @@ must be read-only. With `--exit-code` a dry run exits 5 when anything would chan
 scheduled job can tell when a system has drifted. See [Running from CI, cron and
 bots](guides/ci-cron-and-bots.md).
 
+A dry run runs every check against the system as it is now, before any step above has changed
+it. So it can say `would-skip` for a step that the run then does: a restart whose check asks
+whether the running service has the current configuration finds that it has, until the step
+above writes a new one. When a `would-skip` comes after a `would-apply`, the dry run says so in
+a `note:` on stderr, which names those steps.
+
 ## Outputs
 
 A step can save a named output, such as the ID of something it created, and a later step can

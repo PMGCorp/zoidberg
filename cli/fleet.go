@@ -288,6 +288,8 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 		width = max(width, utf8.RuneCountInString(n))
 	}
 	var mu sync.Mutex // one line at a time, from every target, to the terminal or the pipe
+	var skips earlySkips
+	defer func() { skips.note(stderr) }()
 	results := make([]fleetResult, len(targets))
 	for i, n := range names {
 		results[i] = fleetResult{Target: n, Code: -1}
@@ -379,6 +381,7 @@ func runFleet(cmd *cobra.Command, g *globals, path []string, act Action, o *runO
 		ot.cfg = cfg
 		ot.runID = new(string)
 		ot.stopped = stopFleet
+		ot.skips = &skips
 		ot.resume = plan[name].resume
 		if f.concurrency > 1 {
 			ot.nonInteractive = true // nobody can answer two runs at once
