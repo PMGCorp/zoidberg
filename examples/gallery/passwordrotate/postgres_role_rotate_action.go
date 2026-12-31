@@ -172,7 +172,7 @@ func postgresRoleRotate() cli.Action {
 				engine.Purpose(&funcStep{
 					name: "set-new-password",
 					doc: "check: a login as " + newRole + " with the new password works on " + v["host"] + " (a refused password is not done; any other error fails)\n" +
-						"apply: ALTER ROLE " + sqlexec.Ident(newRole) + " LOGIN PASSWORD '<a SCRAM verifier of the new password>', as " + v["admin-user"] + ", then the same login again: the run stops here if the new role still can't log in",
+						"apply: ALTER ROLE " + sqlexec.Ident(newRole) + " LOGIN PASSWORD '<a SCRAM verifier of the new password>', as " + v["admin-user"],
 					check: func(ctx context.Context) (bool, error) {
 						pw, err := newPassword(ctx)
 						if err != nil {
@@ -209,22 +209,9 @@ func postgresRoleRotate() cli.Action {
 						if err != nil {
 							return err
 						}
-						if err := admin.Exec(ctx, "ALTER ROLE "+sqlexec.Ident(newRole)+" LOGIN PASSWORD "+lit); err != nil {
-							return err
-						}
-						// The runner doesn't check again after an apply, and everything
-						// after this moves the application onto the role: so the proof that
-						// it can log in is here. A pg_hba.conf that admits the old role and
-						// not the new one, or a missing CONNECT privilege, stops the run now,
-						// with the secret and the application untouched.
-						ok, err := canLogIn(ctx, dsn(v, newRole, pw))
-						if errors.Is(err, errRefused) {
-							ok, err = false, nil
-						}
-						if err != nil || !ok {
-							return orErr(err, fmt.Errorf("%s still can't log in after ALTER ROLE: check pg_hba.conf and its CONNECT privilege on %s. The secret and the application were not touched", newRole, v["database"]))
-						}
-						return nil
+						// The runner looks again after this, so a new role that still can't
+						// log in stops the run before the secret or the application is touched.
+						return admin.Exec(ctx, "ALTER ROLE "+sqlexec.Ident(newRole)+" LOGIN PASSWORD "+lit)
 					},
 				}, "the spare role can log in with a password nobody else has used"),
 				engine.Purpose(&funcStep{

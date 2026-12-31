@@ -49,6 +49,14 @@ The wait is bounded by `ttl` plus fifteen minutes, and each resolver check by tw
 minute, so a stuck cutover fails with a message instead of waiting forever. `resolvers` are IPv4
 addresses; the dig is run through the `shell` executor, with each value as its own argument.
 
+## What you need
+
+- A DNS provider with an API of the shape above, or the action adapted to yours. The wait reads
+  `modified_at`, when the record was last changed, so your provider has to say it.
+- A token that may read and change the record, as a secret reference.
+- `dig` on the machine where the tool runs, and that machine must reach the `resolvers`.
+- A machine or session that can stay open for `ttl` seconds, or someone to `--resume` the run later.
+
 ## Copy it into your tool
 
 1. Copy `dns_record_cutover_action.go` and `dns_record_cutover_action_test.go` into your tool's folder.
@@ -60,4 +68,13 @@ addresses; the dig is run through the `shell` executor, with each value as its o
 
 The tests run the action's own steps against a simulated provider and resolvers with a clock of their
 own, so they keep working after you change it, and they fail if a step's check or apply is made to
-do nothing. `dig` must be installed where the tool runs.
+do nothing.
+
+## What is not proved
+
+- **A real provider or resolver.** The tests answer for both, `dig` included: no record of a real zone
+  was changed. Run `--dry-run` against staging first: it runs only the checks.
+- **That everyone gets the new address.** The process asks the resolvers you name, and one answer with
+  the new address passes, even if the same answer still lists another.
+- **A way back.** No step has an undo: going back is a second run with the old address, which waits the
+  TTL again.

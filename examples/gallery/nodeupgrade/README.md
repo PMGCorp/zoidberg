@@ -31,13 +31,8 @@ Every kubectl call names the context, so a run never uses whichever one is curre
 - **Package and restart are two steps** with their own checks: if the install succeeds and the restart
   fails, a rerun or `--resume` restarts without installing again, and the package check alone would say
   the node is done.
-- **The ssh user needs passwordless sudo** (`sudo -n`) for `systemctl` and for `sh`. apt-get runs inside
-  `sudo -n sh -c '...'`: sudo sees `sh`, so a sudoers rule that names only apt-get refuses it. A rule that
-  allows `sh` allows any command as root, so give it only to an account you would trust with root.
-  apt runs with
-  `DEBIAN_FRONTEND=noninteractive` and `--force-confold`: nobody is there to answer a question about a
-  changed config file, so the node keeps its own. The drain step's time limit is `--drain-timeout`
-  plus two minutes.
+- **apt asks nothing:** it runs with `DEBIAN_FRONTEND=noninteractive` and `--force-confold`, so the node
+  keeps its own config files. The drain step's time limit is `--drain-timeout` plus two minutes.
 - **The drain uses the eviction API**, never `--force` or `--disable-eviction`: a PodDisruptionBudget
   holds the drain (it times out and the run fails, which is right: look at why, then `--resume`), and
   a pod no controller owns stops it too.
@@ -49,10 +44,18 @@ Every kubectl call names the context, so a run never uses whichever one is curre
 - **The cordon is told apart by an annotation**, `zoidberg-cordoned` (a key without a prefix is for you to
   name: change `cordonMark`). A node an operator cordoned for another reason has none, so the run goes on
   with the upgrade and leaves the node cordoned at the end, as it found it. Our own cordon survives a
-  failure, a `--resume` and a rerun because the annotation is on the node. The tests answer for
-  `kubectl annotate` and the jsonpath of the key in the shape the simulator gives; no real cluster was involved.
-- The checks parse kubectl's `jsonpath` output; the tests answer in that shape, and no real cluster was
-  involved. Run `--dry-run` against staging first: it runs only the checks.
+  failure, a `--resume` and a rerun because the annotation is on the node.
+
+## What you need
+
+- `kubectl` on the machine where the tool runs, with a context that may read the node and the pods of
+  all namespaces, annotate, cordon and uncordon the node, and evict its pods.
+- A worker node with systemd whose kubelet was installed from the Kubernetes apt packages.
+- An ssh user (`user`) on the node with passwordless sudo (`sudo -n`) for `systemctl` and for `sh`.
+  apt-get runs inside `sudo -n sh -c '...'`: sudo sees `sh`, so a sudoers rule that names only apt-get
+  refuses it. A rule that allows `sh` allows any command as root, so give it only to an account you
+  would trust with root.
+- The node's host key in your `~/.ssh/known_hosts` and your key in `ssh-agent`.
 
 ## Copy it into your tool
 
@@ -69,3 +72,10 @@ Change the package commands if your nodes aren't Debian or Ubuntu (`dnf`, `yum v
 `kubectl` or `sshHost` if you reach the cluster or nodes another way. The tests run the action's own
 steps against a simulated cluster, so they keep working after you change it, and they fail if a step's
 check or apply is made to do nothing.
+
+## What is not proved
+
+- **A real cluster or node.** The tests answer for `kubectl` and for the node's commands: the checks
+  parse kubectl's `jsonpath` output as the tests write it, and no package was installed. Run `--dry-run`
+  against staging first: it runs only the checks.
+- **That the workloads are back.** `wait-ready` reads the node, not the pods.
