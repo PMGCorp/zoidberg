@@ -615,6 +615,9 @@ func (l *lease) write(ctx context.Context, data []byte) error {
 		case gerr != nil && !errors.Is(gerr, store.ErrNotExist):
 			return gerr // whose the state is isn't known
 		case bytes.HasPrefix(cur.data, wrapState(l.token, nil)):
+			if err := l.check(); err != nil {
+				return err // the read can have taken long
+			}
 			etag, err = l.d.s.putOwn(ctx, l.d.stateKey(), wrapState(l.token, data), cur.etag, false)
 		}
 	}
