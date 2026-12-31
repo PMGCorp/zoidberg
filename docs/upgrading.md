@@ -21,6 +21,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 This release only fixes. What each exit code means stays the same.
 
+**Changed:** `--revert RUN --resume` of a revert that left a step not undone now exits 1 and names the step, as the revert did. It exited 0.
+
 **Changed:** the command `runs show` and `runs watch` print to continue a stopped revert now has `--revert RUN` in it. Run as printed before, it was refused. A new run refused over a parked revert names that command too.
 
 **Changed:** taking a lock in a shared store now ends by itself when the store doesn't answer within half the lock's lifetime (1 minute with the defaults). The run exits 1 with "the store didn't answer", and says when the lock may be left. It waited until someone stopped it, and an answer that came after that minute ended the run as a lost lock (exit 4). In a fleet, a lock that isn't answered stops the rollout: the targets that haven't started are `not-started`.
