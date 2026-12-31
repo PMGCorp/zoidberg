@@ -27,6 +27,8 @@ This release only fixes. What each exit code means stays the same.
 
 **Changed:** a command that can't let go of its lock in a shared store now says so on stderr: `warning: letting go of lock ... its lock may be left`, with how long until it lapses. It said nothing, and the next run found the target locked. The exit code is unchanged.
 
+**Changed:** a fleet that a rule or its store stops after every target has started no longer says `the rest weren't started`, and its `fleet` event has no `stopped` field then.
+
 **Changed:** `--revert` that can't read the run's history exits 1, as `apply` does. It exited 2, the code for a wrong command line.
 
 **Changed:** the diagrams in `<tool> docs` now say `has an undo` for a step that undoes itself, instead of `undo:` with the step's own name, and the legend on every page explains it. A tool's committed `DOCS.md` no longer matches the code after the upgrade, so `docs --check` fails: the `TestDocs` that `zoidberg init` writes fails in `go test ./...` until you regenerate the file once, with `go run . docs > DOCS.md`.

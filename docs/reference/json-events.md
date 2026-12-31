@@ -177,7 +177,7 @@ A fleet run writes one `fleet` event when its targets are done. See
 | `usage` | How many had a wrong command line. |
 | `interrupted` | How many a signal stopped. |
 | `not_started` | How many were not started because the fleet stopped. |
-| `stopped` | Why the rest were not started, when a rule stopped the fleet (a failed canary, too many failures, or a store that didn't answer), the look after `--canary-wait` did, or a signal did during that wait. |
+| `stopped` | Why the rest were not started, when a rule stopped the fleet (a failed canary, too many failures, or a store that didn't answer), the look after `--canary-wait` did, or a signal did during that wait. Not there when every target had started. |
 
 ### A fleet result
 
