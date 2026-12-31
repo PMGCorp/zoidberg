@@ -51,6 +51,8 @@ func postgresClusterFailover() cli.Action {
 	return cli.Action{
 		Name:  "failover",
 		Short: "Promote a standby to primary, with the old primary fenced first, and point the application at it",
+		// Two failovers of one cluster at once could promote two standbys. A target is one cluster.
+		Touches: []cli.Touch{{What: "database"}},
 		Params: []cli.Param{
 			{Name: "old-primary", Usage: "the current primary's address for ssh, a name or address with an optional :port; from the target", Required: true, Validate: checkHost},
 			{Name: "old-unit", Usage: "the old primary's systemd unit, which must be stopped before the promotion", Default: "postgresql", Validate: checkUnit},

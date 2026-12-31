@@ -40,6 +40,8 @@ func kubeNodeUpgrade() cli.Action {
 	return cli.Action{
 		Name:  "upgrade",
 		Short: "Cordon a worker node, drain it, upgrade its kubelet within the minor version, and bring it back",
+		// Two upgrades of one node at once would drain and install under each other.
+		Touches: []cli.Touch{{What: "node", Param: "node"}},
 		Params: []cli.Param{
 			{Name: "node", Usage: "the node's name, as kubectl get nodes shows it", Required: true, Validate: checkNode},
 			{Name: "version", Usage: "the kubelet version to install, such as 1.30.2: the same minor version as the node has now, and not newer than the API server", Required: true, Validate: checkVersion},

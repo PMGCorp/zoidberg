@@ -93,6 +93,8 @@ func clientAccountOnboard() cli.Action {
 	return cli.Action{
 		Name:  "onboard",
 		Short: "Create a client's PostgreSQL role and database, its folder and its DNS name, wait for its config entry to be merged, and hand over to a person for the welcome",
+		// Two onboardings of one client at once would write its role, folder and record over each other.
+		Touches: []cli.Touch{{What: "client", Param: "client"}},
 		Params: []cli.Param{
 			{Name: "client", Usage: "the client's name: lower-case letters, digits and hyphens, such as acme-corp; every resource's name comes from it", Required: true, Validate: checkClient},
 			{Name: "host", Usage: "the PostgreSQL server, a host name or address without a port; from the target", Required: true, Validate: checkBareHost},

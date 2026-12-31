@@ -52,6 +52,8 @@ func serviceDeployRollback() cli.Action {
 	return cli.Action{
 		Name:  "rollback",
 		Short: "Read which version a service runs and how often it fails, and after a confirmation put the previous version back, wait until the error rate is under the limit, and post the status",
+		// Two rollbacks of one service at once, to different versions, would undo each other.
+		Touches: []cli.Touch{{What: "service", Param: "service"}},
 		Params: []cli.Param{
 			{Name: "api", Usage: "the deploy platform's API address, such as https://deploy.example.invalid/v1; from the target", Required: true, Validate: checkAPI},
 			{Name: "token", Usage: "a secret reference to the platform's token, such as env:DEPLOY_TOKEN; from the target", Required: true, Validate: secret.RequireRef},

@@ -32,6 +32,8 @@ func webCertRotate() cli.Action {
 	return cli.Action{
 		Name:  "rotate",
 		Short: "Renew the certificate on a web server and reload nginx, so it serves the new one",
+		// Two rotations on one server at once would both renew and reload it.
+		Touches: []cli.Touch{{What: "web-server", Param: "host"}},
 		Params: []cli.Param{
 			{Name: "host", Usage: "the web server, a name or address with an optional :port; from the target", Required: true, Validate: checkHost},
 			{Name: "user", Usage: "the ssh user, which can run sudo -n without a password for openssl and sh (a root shell: certbot, nginx and systemctl run in it)", Default: "deploy", Validate: checkUser},

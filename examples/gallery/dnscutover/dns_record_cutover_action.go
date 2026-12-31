@@ -52,6 +52,8 @@ func dnsRecordCutover() cli.Action {
 	return cli.Action{
 		Name:  "cutover",
 		Short: "Point a DNS record at a new address: lower the TTL, wait it out, change the record, check resolvers, raise the TTL",
+		// Two cutovers of one record at once would switch it under each other.
+		Touches: []cli.Touch{{What: "dns-record", Param: "name"}},
 		Params: []cli.Param{
 			{Name: "api", Usage: "the provider's API address, such as https://dns.example.invalid/v1; from the target", Required: true, Validate: checkAPI},
 			{Name: "token", Usage: "a secret reference to the API token, such as env:DNS_TOKEN; from the target", Required: true, Validate: checkToken},
