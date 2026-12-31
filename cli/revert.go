@@ -116,10 +116,8 @@ func revertOf(ctx context.Context, dir store.Dir, run string, steps []engine.Ste
 	if changes.Reverts != "" {
 		return nil, fmt.Errorf("run %s was itself a revert of run %s: to do it again, run the action", id, changes.Reverts)
 	}
-	if len(changes.Later) > 0 {
-		l := changes.Later[0]
-		return nil, fmt.Errorf("run %s changed %s after run %s, so undoing run %s now would undo that change; revert run %s instead",
-			short(l.ID), strings.Join(l.Steps, ", "), short(id), short(id), short(l.ID))
+	if err := inTheWay(ctx, audit, id, changes, steps); err != nil {
+		return nil, err
 	}
 	rv := &revert{id: id, steps: engine.Revert(steps, changes.Changed), marked: changes.MarkedDone, unfinished: changes.Result != "ok", unended: changes.Unended, lock: lock}
 	// What the run had as steps: the action's, with the gate of a target that
@@ -158,6 +156,46 @@ func revertOf(ctx context.Context, dir store.Dir, run string, steps []engine.Ste
 		tell(&rv.cut, step)
 	}
 	return rv, nil
+}
+
+// inTheWay refuses a revert of run id when a later run's change is still there
+// in a step the revert would undo: one with an undo. It names the newest such
+// run, and, when that run can't be reverted yet either, the one to revert first.
+func inTheWay(ctx context.Context, audit store.Audit, id string, changes *engine.RunChanges, steps []engine.Step) error {
+	newest := func(c *engine.RunChanges) (engine.LaterRun, bool) {
+		for _, l := range slices.Backward(c.Later) {
+			l.Steps = slices.DeleteFunc(slices.Clone(l.Steps), func(name string) bool {
+				i := slices.IndexFunc(steps, func(s engine.Step) bool { return s.Name() == name })
+				return i < 0 || engine.UndoOf(steps[i]) == nil
+			})
+			if len(l.Steps) > 0 {
+				return l, true
+			}
+		}
+		return engine.LaterRun{}, false
+	}
+	later, ok := newest(changes)
+	if !ok {
+		return nil
+	}
+	// Each one found is after the one before, so this ends.
+	first, of := later, ""
+	for {
+		c, err := engine.ChangesOf(ctx, audit, first.ID)
+		if err != nil {
+			return &unreadError{err}
+		}
+		next, ok := newest(c)
+		if !ok {
+			break
+		}
+		first, of = next, first.ID
+	}
+	what := fmt.Sprintf("run %s changed %s after run %s, so undoing run %s now would undo that change", short(later.ID), strings.Join(later.Steps, ", "), short(id), short(id))
+	if of == "" {
+		return fmt.Errorf("%s; revert run %s instead", what, short(later.ID))
+	}
+	return fmt.Errorf("%s; first revert run %s, which changed %s after run %s", what, short(first.ID), strings.Join(first.Steps, ", "), short(of))
 }
 
 // A revertDir is the Dir of a revert. What rv undoes was read before the lock
