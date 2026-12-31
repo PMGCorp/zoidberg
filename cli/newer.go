@@ -274,6 +274,12 @@ func (o revertOrigin) shared(name string, act Action, targetName string, r logge
 		}
 	}
 	add(act, r.values)
+	// A line under a path the action no longer uses: a use was renamed or
+	// dropped since, so which of today's ran can't be told.
+	moved := false
+	for path := range r.ran {
+		moved = moved || !slices.ContainsFunc(used, func(u usedAction) bool { return u.path == path })
+	}
 	for _, u := range used {
 		given := false
 		for _, s := range r.uses {
@@ -291,7 +297,7 @@ func (o revertOrigin) shared(name string, act Action, targetName string, r logge
 		if err != nil {
 			return nil, nil, err
 		}
-		if r.ran[u.path] || slices.ContainsFunc(inner, func(x usedAction) bool { return r.ran[x.path] }) {
+		if moved || r.ran[u.path] || slices.ContainsFunc(inner, func(x usedAction) bool { return r.ran[x.path] }) {
 			add(u.act, nil)
 		}
 	}
