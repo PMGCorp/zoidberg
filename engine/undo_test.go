@@ -297,6 +297,38 @@ func TestChangesOfLaterRuns(t *testing.T) {
 	}
 }
 
+// A manual step another person confirmed is a change from that line on, also
+// when the run then stops before writing its own: no earlier run is undone over
+// it. Their answer to a manual undo frees nothing until the revert records it.
+func TestChangesOfAStepAnotherPersonConfirmed(t *testing.T) {
+	line := func(run, rest string) string {
+		return `{"time":"2026-01-02T03:04:05Z","run_id":"` + run + `",` + rest + `}`
+	}
+	log := []string{
+		line("r", `"run":"start"`),
+		line("r", `"step":"a","kind":"manual","result":"confirmed"`),
+		line("r", `"run":"end","result":"ok"`),
+		line("r2", `"run":"start"`),
+		line("r2", `"step":"a","kind":"manual","result":"awaiting"`),
+		line("r2", `"step":"a","kind":"manual","result":"confirmed","via":"confirm"`),
+	}
+	later := func() []LaterRun { return changesFrom(t, log).Later }
+	if got := later(); len(got) != 1 || got[0].ID != "r2" || !slices.Equal(got[0].Steps, []string{"a"}) {
+		t.Fatalf("later runs = %+v, want r2 with a", got)
+	}
+	log = append(log,
+		line("u", `"run":"start","reverts":"r2"`),
+		line("u", `"step":"undo a","kind":"manual","result":"confirmed","via":"confirm"`),
+	)
+	if got := later(); len(got) != 1 {
+		t.Errorf("after only the answer to the undo, later runs = %+v", got)
+	}
+	log = append(log, line("u", `"step":"undo a","kind":"manual","result":"confirmed"`))
+	if got := later(); len(got) != 0 {
+		t.Errorf("after the revert's own line, later runs = %+v", got)
+	}
+}
+
 // changesOf reads the audit log file at path.
 func changesOf(t *testing.T, path, runID string) (*RunChanges, error) {
 	t.Helper()
