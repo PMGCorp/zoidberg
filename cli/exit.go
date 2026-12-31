@@ -210,10 +210,13 @@ func isFreshOverParked(err error) bool {
 }
 
 // parkedMessage says what a parked run is, and what to do about it, for the
-// person or the cron line that meets it.
-func parkedMessage(name string, p *engine.ParkedError) string {
+// person or the cron line that meets it. reverts is the run the parked one
+// undoes, when it is a revert.
+func parkedMessage(name string, p *engine.ParkedError, reverts string) string {
 	due := p.Due.UTC().Format("Mon 2006-01-02 15:04 UTC")
 	switch {
+	case p.Fresh && reverts != "":
+		return fmt.Sprintf("a revert of run %s of %s is parked at step %q until %s: continue it with --revert %s --resume, or drop it with --abandon", short(reverts), name, p.Step, due, short(reverts))
 	case p.Fresh:
 		return fmt.Sprintf("a run of %s is parked at step %q until %s: continue it with --resume, drop it with --abandon, or undo what it changed with --revert %s", name, p.Step, due, short(p.RunID))
 	case p.Still:

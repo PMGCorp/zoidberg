@@ -1144,7 +1144,11 @@ func resumeCommand(g *globals, r *runInfo) string {
 
 // resumeCommandFor is resumeCommand with only the recorded values that keep(name) says to
 // give: a value left out must be one that leaving its flag out gives again. nil gives all.
+// A revert is continued as the revert of the run it undoes.
 func resumeCommandFor(g *globals, r *runInfo, keep func(name string) bool) string {
+	if r.Reverts != "" {
+		return commandFor(g, r, keep, "--revert", r.Reverts, "--resume")
+	}
 	return commandFor(g, r, keep, "--resume")
 }
 

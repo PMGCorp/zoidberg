@@ -1158,7 +1158,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		err = fmt.Errorf("the parked run of %s was abandoned, so there is nothing to resume; run without --resume to start over", name)
 	case errors.Is(err, engine.ErrParked):
 		parked, _ := errors.AsType[*engine.ParkedError](err)
-		err = &parkedError{msg: parkedMessage(name, parked), p: parked}
+		err = &parkedError{msg: parkedMessage(name, parked, parkedReverts(cmd.Context(), dir)), p: parked}
 	}
 	return withCode(code, err)
 }
