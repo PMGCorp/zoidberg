@@ -79,7 +79,7 @@ func probe(ctx context.Context, st store.Store, r *runInfo) (*runInfo, lockState
 	if err != nil || len(runs) != 1 {
 		return r, lockUnknown
 	}
-	runs[0].RevertedBy = r.RevertedBy
+	runs[0].RevertedBy, runs[0].revertResults = r.RevertedBy, r.revertResults
 	// A resume since the lock was asked makes "free" old news.
 	if starts(runs[0].Lines) > starts(r.Lines) {
 		lock = lockUnknown

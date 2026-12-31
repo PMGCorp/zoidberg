@@ -66,12 +66,12 @@ func writeRecord(w io.Writer, r *runInfo, resume string) {
 	if r.Fleet != "" {
 		row("Fleet", mdCode(r.Fleet))
 	}
-	if len(r.RevertedBy) > 0 {
-		var ids []string
-		for _, id := range r.RevertedBy {
-			ids = append(ids, "run "+mdCode(id))
-		}
-		row("Undone by", strings.Join(ids, ", "))
+	undone, tried := r.reverted(mdCode)
+	if len(undone) > 0 {
+		row("Undone by", strings.Join(undone, ", "))
+	}
+	if len(tried) > 0 {
+		row("Revert tried", strings.Join(tried, ", "))
 	}
 	if r.OutsideWindow {
 		row("Window", "started outside the maintenance window, with `--outside-window`")

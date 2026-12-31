@@ -217,3 +217,41 @@ func TestRotAfterARevertWithAStepNotUndone(t *testing.T) {
 		t.Errorf("the reverted run is still named:\n%s", got)
 	}
 }
+
+// A run is said to be undone only by a revert that ended ok: one that failed,
+// or left a step as it was, is listed as tried. The JSON names them all.
+func TestShowSaysUndoneOnlyWhenItIs(t *testing.T) {
+	for _, tc := range []struct {
+		name, result string
+		set          func(*revCtx)
+	}{
+		{"ok", "ok", func(*revCtx) {}},
+		{"not undone", "not-undone", func(c *revCtx) { c.tool.noUndoC = true }},
+		{"failed", "failed", func(c *revCtx) { c.tool.ub.applyErr = errors.New("locked") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newRevCtx(t)
+			tc.set(c)
+			r1 := c.ship()
+			out, _, _ := c.undo(r1, "--output", "json")
+			id := runIDOf(t, out)
+
+			text := strings.Join(strings.Fields(c.mustRun("runs", "show", r1)), " ")
+			md := c.mustRun("runs", "show", r1, "--output", "markdown")
+			undone := []string{"undone by run " + id, "| Undone by | run `" + id + "` |"}
+			tried := []string{"revert tried run " + id + " (" + tc.result + ")", "| Revert tried | run `" + id + "` (" + tc.result + ") |"}
+			want, not := undone, []string{"revert tried", "Revert tried"}
+			if tc.result != "ok" {
+				want, not = tried, []string{"undone by", "Undone by"}
+			}
+			for i, got := range []string{text, md} {
+				if !strings.Contains(got, want[i]) || strings.Contains(got, not[i]) {
+					t.Errorf("want %q, no %q:\n%s", want[i], not[i], got)
+				}
+			}
+			if js := c.mustRun("runs", "show", r1, "--output", "json"); !strings.Contains(js, `"reverted_by":["`+id+`"]`) {
+				t.Errorf("json:\n%s", js)
+			}
+		})
+	}
+}
