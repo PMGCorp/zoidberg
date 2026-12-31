@@ -31,7 +31,7 @@ This release only fixes. What each exit code means stays the same.
 
 **Changed:** `--revert` that can't read the run's history exits 1, as `apply` does. It exited 2, the code for a wrong command line.
 
-**Changed:** the diagrams in `<tool> docs` now say `has an undo` for a step that undoes itself, instead of `undo:` with the step's own name, and the legend on every page explains it. A tool's committed `DOCS.md` no longer matches the code after the upgrade, so `docs --check` fails: the `TestDocs` that `zoidberg init` writes fails in `go test ./...` until you regenerate the file once, with `go run . docs > DOCS.md`.
+**Changed:** the diagrams in `<tool> docs` now say `has an undo` for a step that undoes itself, instead of `undo:` with the step's own name, and the legend on every page explains it. The legend also tells a manual step and a gate by what the diagram says on them, `by hand` and `asks a person`, instead of by their shapes. A tool's committed `DOCS.md` no longer matches the code after the upgrade, so `docs --check` fails: the `TestDocs` that `zoidberg init` writes fails in `go test ./...` until you regenerate the file once, with `go run . docs > DOCS.md`.
 
 ## v0.30.1
 
