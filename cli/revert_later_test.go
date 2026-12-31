@@ -255,3 +255,57 @@ func TestShowSaysUndoneOnlyWhenItIs(t *testing.T) {
 		})
 	}
 }
+
+// An undo found already done undoes the later run too: the earlier one can be
+// reverted then.
+func TestRevertAfterTheLaterRunsUndoWasFoundDone(t *testing.T) {
+	c := newRevCtx(t)
+	r1 := c.ship()
+	c.putBack("a", "b", "c")
+	r2 := c.ship()
+	c.refused(r1, "revert run "+r2[:8]+" instead")
+	c.tool.ua.done, c.tool.ub.done, c.tool.uc.done = true, true, true // put back by hand
+	if out, _, err := c.undo(r2); err != nil || c.tool.ua.applies+c.tool.ub.applies+c.tool.uc.applies != 0 {
+		t.Fatalf("the later run's revert: %v\n%s", err, out)
+	}
+	if _, errOut, err := c.undo(r1); err != nil {
+		t.Errorf("after the later run was found undone: %v\n%s", err, errOut)
+	}
+}
+
+// A revert that failed is failed, also when it had left a step with no undo.
+func TestAFailedRevertWithAStepNotUndoneIsFailed(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.noUndoC = true
+	r1 := c.ship()
+	c.tool.ub.applyErr = errors.New("boom")
+	out, _, err := c.undo(r1, "--output", "json")
+	wantCode(t, err, ExitFailed, "boom")
+	id := runIDOf(t, out)
+	if got := c.mustRun("runs", "show", id, "--output", "json"); !strings.Contains(got, `"result":"failed"`) {
+		t.Errorf("show:\n%s", got)
+	}
+	if got := c.mustRun("runs", "--result", "not-undone"); strings.Contains(got, id[:8]) {
+		t.Errorf("listed as not-undone:\n%s", got)
+	}
+}
+
+// The export's --result not-undone gives the revert that left a step, and
+// nothing else.
+func TestExportResultNotUndone(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.noUndoC = true
+	r1 := c.ship()
+	out, _, _ := c.undo(r1, "--output", "json")
+	id := runIDOf(t, out)
+	got := c.mustRun("runs", "export", "--since", "all", "--result", "not-undone")
+	var rows []string
+	for line := range strings.Lines(got) {
+		if strings.Contains(line, id) || strings.Contains(line, r1+",") {
+			rows = append(rows, line)
+		}
+	}
+	if len(rows) != 1 || !strings.HasPrefix(rows[0], id+",") || !strings.Contains(rows[0], "not-undone") {
+		t.Errorf("export:\n%s", got)
+	}
+}
