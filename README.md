@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/PMGCorp/zoidberg/main/docs/images/zoid.svg" width="220" alt="Zoid, a small orange mountain with a snowy top, smiles, waves and holds a flag with a check mark">
+</p>
+
 # zoidberg
 
 Process as Code for Go. Some operational processes are too odd for infrastructure as code and
