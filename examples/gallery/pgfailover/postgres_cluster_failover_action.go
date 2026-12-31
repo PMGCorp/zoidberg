@@ -71,7 +71,7 @@ func postgresClusterFailover() cli.Action {
 		},
 		Examples: []cli.Example{
 			{Args: "--target staging --dry-run", Text: "See where staging stands: the candidate's state, the fence and the app's setting, changing nothing"},
-			{Args: "--target prod", Text: "Fail prod over to its standby: it stops at the gate, then at the fence until the old primary is down"},
+			{Args: "--target prod", Text: "Fail prod over to its standby: it stops at the gate, then at the fence, which asks you unless it sees the old primary down"},
 		},
 		Build: func(v cli.Values) ([]engine.Step, error) {
 			maxLag, _ := strconv.Atoi(v["max-lag"])
@@ -119,7 +119,7 @@ func postgresClusterFailover() cli.Action {
 				// Before the first change, on every run and in every environment.
 				&engine.Gate{
 					StepName: "confirm-failover",
-					Summary:  fmt.Sprintf("Fail over to %s.\nThe old primary %s must be stopped first (the next step waits for it), then %s is promoted, %s on %s is pointed at it (%s) and restarted.\nBefore this question the candidate had replayed everything it received and a transaction within %ds. Writes the old primary made after that, and any it never sent, are lost. (A primary that is already down replays nothing, so this limit has to be longer than the outage: --max-lag.)", candidate, v["old-primary"], candidate, v["app-unit"], v["app-host"], setting, maxLag),
+					Summary:  fmt.Sprintf("Fail over to %s.\nThe old primary %s must be stopped first (the next step goes on when it sees that, or on your yes), then %s is promoted, %s on %s is pointed at it (%s) and restarted.\nBefore this question the candidate had replayed everything it received and a transaction within %ds. Writes the old primary made after that, and any it never sent, are lost. (A primary that is already down replays nothing, so this limit has to be longer than the outage: --max-lag.)", candidate, v["old-primary"], candidate, v["app-unit"], v["app-host"], setting, maxLag),
 				},
 				// Fencing comes before the promotion: promoting while the old primary
 				// can still take writes is the split brain this process is for.
