@@ -48,6 +48,7 @@ import (
 	"os/user"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -225,43 +226,102 @@ func (s *s3Store) Dir(key string) store.Dir {
 
 // Keys finds the Dirs that have an audit log: the places under the prefix
 // with an audit/ in them, looking at one level at a time so a long history
-// is never listed.
+// is never listed. Each folder is a request of its own, so several are asked
+// for at a time, ahead of the walk, which takes them in order.
 func (s *s3Store) Keys(ctx context.Context, warn func(error)) ([]string, error) {
-	var keys []string
-	var walk func(prefix string, root bool) error
-	walk = func(prefix string, root bool) error {
-		subs, err := s.prefixes(ctx, prefix)
-		if err != nil {
-			return err
-		}
-		for _, p := range subs {
-			name := strings.TrimSuffix(strings.TrimPrefix(p, prefix), "/")
-			if root && name == strings.TrimSuffix(answersPrefix, "/") {
-				continue // the answers of the people who use the store, not a Dir
+	lists, cancel := context.WithCancel(ctx)
+	// silent is the first folder the store didn't answer for. Nothing more
+	// is asked then: each request would wait as long.
+	var silent atomic.Pointer[error]
+	var wg sync.WaitGroup
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+	slots := make(chan struct{}, keyLists)
+	var list func(prefix string, root bool) *folder
+	list = func(prefix string, root bool) *folder {
+		f := &folder{prefix: prefix, listed: make(chan struct{})}
+		wg.Go(func() {
+			defer close(f.listed)
+			select {
+			case slots <- struct{}{}:
+			case <-lists.Done():
 			}
-			if name == "audit" {
+			if f.err = lists.Err(); f.err != nil {
+				return
+			}
+			subs, err := s.prefixes(lists, prefix)
+			if errors.Is(err, store.ErrNotAnswering) {
+				wrapped := err
 				if !root {
-					keys = append(keys, strings.TrimSuffix(strings.TrimPrefix(prefix, s.prefix), "/"))
+					wrapped = fmt.Errorf("list s3://%s/%s: %w", s.bucket, prefix, err)
+				}
+				silent.CompareAndSwap(nil, &wrapped)
+				cancel() // before the slot is free for another
+			}
+			<-slots
+			if f.err = err; err != nil {
+				return
+			}
+			for _, p := range subs {
+				name := strings.TrimSuffix(strings.TrimPrefix(p, prefix), "/")
+				switch {
+				case root && name == strings.TrimSuffix(answersPrefix, "/"):
+					// the answers of the people who use the store, not a Dir
+				case name == "audit":
+					f.subs = append(f.subs, &folder{prefix: p})
+				default:
+					f.subs = append(f.subs, list(p, false))
+				}
+			}
+		})
+		return f
+	}
+	var keys []string
+	var walk func(f *folder) error
+	walk = func(f *folder) error {
+		<-f.listed
+		if f.err != nil {
+			return f.err
+		}
+		for _, sub := range f.subs {
+			if sub.listed == nil { // an audit folder
+				if f.prefix != s.prefix {
+					keys = append(keys, strings.TrimSuffix(strings.TrimPrefix(f.prefix, s.prefix), "/"))
 				}
 				continue
 			}
-			if err := walk(p, false); err != nil {
+			if err := walk(sub); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				// The next folder would be waited for as long.
-				if errors.Is(err, store.ErrNotAnswering) {
-					return fmt.Errorf("list s3://%s/%s: %w", s.bucket, p, err)
+				if silent.Load() != nil {
+					return err
 				}
-				warn(fmt.Errorf("list s3://%s/%s: %w", s.bucket, p, err))
+				warn(fmt.Errorf("list s3://%s/%s: %w", s.bucket, sub.prefix, err))
 			}
 		}
 		return nil
 	}
-	if err := walk(s.prefix, true); err != nil {
+	if err := walk(list(s.prefix, true)); err != nil {
+		if first := silent.Load(); first != nil && ctx.Err() == nil {
+			return nil, *first
+		}
 		return nil, err
 	}
 	return keys, nil
+}
+
+// keyLists is how many folders Keys asks the store for at a time.
+const keyLists = 8
+
+// A folder is one Keys has listed, or is about to.
+type folder struct {
+	prefix string
+	listed chan struct{} // closed when subs or err is set; nil for an audit folder
+	subs   []*folder
+	err    error
 }
 
 // prefixes lists the "directories" directly under prefix, in order.
