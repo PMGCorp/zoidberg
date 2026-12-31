@@ -92,6 +92,7 @@ hand (`DROP DATABASE drill_...`) and run again.
   dumps are listed and restored in a shell as `postgres`, and the report is written in a shell as root
   (mkdir, mv): sudo sees `sh`, so a sudoers rule that names only those programs refuses it. A rule that
   allows `sh` as root allows any command as root, so give it only to an account you would trust with root.
+  A rule that allows `sh` as `postgres` allows any command as `postgres`, a superuser of the scratch cluster.
 
 ## Copy it into your tool
 
