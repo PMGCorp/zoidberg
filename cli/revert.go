@@ -311,6 +311,25 @@ func notUndone(events []engine.Event) []string {
 	return steps
 }
 
+// loggedNotUndone lists what notUndone does, from the audit log: a resumed
+// revert doesn't come to a step again that it had already left.
+func loggedNotUndone(ctx context.Context, audit store.Audit, revert string) ([]string, error) {
+	var steps []string
+	err := audit.Read(ctx, func(line store.Line) bool {
+		var l auditLine
+		if json.Unmarshal(line.Data, &l) == nil && l.RunID == revert && l.Result == string(engine.NotUndone) {
+			if step := strings.TrimPrefix(l.Step, engine.RevertPrefix); !slices.Contains(steps, step) {
+				steps = append(steps, step)
+			}
+		}
+		return true
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w, so whether it left a step not undone can't be told", &unreadError{err})
+	}
+	return steps, nil
+}
+
 // undoFailedRun undoes what a run that failed had changed, when its action was
 // started with --undo-on-failure: the steps that run changed, in reverse order,
 // as a revert of it, which runs after the failed run ended and is a run of its

@@ -1093,7 +1093,20 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if err == nil && reverting != nil {
 		// What the run changed and the process can't change back is said, and
 		// a revert that left something behind isn't a success.
-		if left := notUndone(planEvents); len(left) > 0 {
+		left := notUndone(planEvents)
+		if resume {
+			logged, lerr := loggedNotUndone(cmd.Context(), dir.Audit(), stateRunID(cmd.Context(), dir))
+			if lerr != nil {
+				return withCode(ExitFailed, fmt.Errorf("%s: %w", name, lerr))
+			}
+			for _, step := range left {
+				if !slices.Contains(logged, step) {
+					logged = append(logged, step) // a dry run writes no line
+				}
+			}
+			left = logged
+		}
+		if len(left) > 0 {
 			msg := fmt.Sprintf("%s changed by run %s can't be undone: no undo is declared for %s", plural(len(left), "step"), reverting.id, strings.Join(left, ", "))
 			if dryRun {
 				fmt.Fprintf(env.Prompt, "note: %s\n", msg)

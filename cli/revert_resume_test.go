@@ -53,3 +53,44 @@ func TestARunOverAParkedRevert(t *testing.T) {
 		t.Errorf("message: %s", msg)
 	}
 }
+
+// What a revert left because it has no undo is still left when it is resumed.
+func TestAResumeOfARevertThatEndedNotUndone(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.noUndoC = true
+	id := runIDOf(t, c.mustRun("s", "r", "ship", "--host", "h1", "--output", "json"))
+	revert := []string{"s", "r", "ship", "--host", "h1", "--revert", id}
+	if _, _, err := c.run(revert...); ExitCode(err) != ExitFailed {
+		t.Fatalf("the revert: %v", err)
+	}
+	want := "1 step changed by run " + id + " can't be undone: no undo is declared for c"
+	_, _, err := c.run(append(revert, "--resume")...)
+	if ExitCode(err) != ExitFailed || err.Error() != want {
+		t.Errorf("the resume: exit %d, %v", ExitCode(err), err)
+	}
+	out, errOut, err := c.run(append(revert, "--resume", "--dry-run")...)
+	if err != nil || !strings.Contains(errOut, "note: "+want) {
+		t.Errorf("the dry run: %v\n%s%s", err, out, errOut)
+	}
+}
+
+// Also when the revert stopped after it had said so: the step it left isn't
+// reached again.
+func TestAResumeThatFinishesARevertWithAStepNotUndone(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.noUndoC = true
+	id := runIDOf(t, c.mustRun("s", "r", "ship", "--host", "h1", "--output", "json"))
+	revert := []string{"s", "r", "ship", "--host", "h1", "--revert", id}
+	c.tool.ub.applyErr = errors.New("boom")
+	if _, _, err := c.run(revert...); ExitCode(err) != ExitFailed {
+		t.Fatalf("the revert: %v", err)
+	}
+	c.tool.ub.applyErr = nil
+	_, _, err := c.run(append(revert, "--resume")...)
+	if ExitCode(err) != ExitFailed || !strings.HasSuffix(err.Error(), "no undo is declared for c") {
+		t.Errorf("the resume: exit %d, %v", ExitCode(err), err)
+	}
+	if c.tool.ua.applies != 1 {
+		t.Error("the resume didn't go on")
+	}
+}
