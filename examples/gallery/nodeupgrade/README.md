@@ -71,8 +71,8 @@ Every kubectl call names the context, so a run never uses whichever one is curre
 
 Change the package commands if your nodes aren't Debian or Ubuntu (`dnf`, `yum versionlock`), and
 `kubectl` or `sshHost` if you reach the cluster or nodes another way. The tests run the action's own
-steps against a simulated cluster, so they keep working after you change it, and they fail if a step's
-check or apply is made to do nothing.
+steps against a simulated cluster. They list the steps, so a step you add or replace is added there
+too. They also fail if a step's check or apply is made to do nothing.
 
 ## What is not proved
 

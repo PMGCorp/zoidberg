@@ -106,11 +106,11 @@ hand (`DROP DATABASE drill_...`) and run again.
    folder's `targets.json` to the action.
 
 The action imports `sqlexec`, which brings the PostgreSQL driver into your tool. Change the check in
-`verify-restore` to the query that tells you a restore is good. The tests run the action's own steps
-against a simulated server and disk, so they keep working after you change it, and they fail if a step's
-check or apply is made to do nothing. The simulator doesn't run the shell text of the commands: tests
-assert their text, and a real run on the scratch server is for you to try first (`--dry-run` runs only the
-checks).
+`verify-restore` to the query that tells you a restore is good. The tests run the action's own steps against a
+simulated server and disk. They list the steps, so a step you add or replace is added there too. They also
+fail if a step's check or apply is made to do nothing. The simulator doesn't run the shell text of the
+commands: tests assert their text, and a real run on the scratch server is for you to try first (`--dry-run`
+runs only the checks).
 
 ## What is not proved
 

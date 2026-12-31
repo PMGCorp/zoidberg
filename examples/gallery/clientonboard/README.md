@@ -72,13 +72,12 @@ PostgreSQL example, or create them as you do now.
    your tool's own `TestDocs` holds `DOCS.md` to the steps. `targets_test.go` stays here: it holds this
    folder's `targets.json` to the action.
 
-The action imports `sqlexec`, which brings the PostgreSQL driver into your tool. Change `namesFor` and
-the steps to your template: a storage bucket in place of the folder, another record type, a ticket in
-place of the config repository. The tests run the action's own steps against a simulated server, file
-server, DNS provider and repository, so they keep working after you change it, and they fail if a step's
-check or apply is made to do nothing. The simulator doesn't run the shell text of the folder command: a
-test asserts its text, and a real host is for you to try on staging first (`--dry-run` runs only the
-checks).
+The action imports `sqlexec`, which brings the PostgreSQL driver into your tool. Change `namesFor` and the
+steps to your template: a storage bucket in place of the folder, another record type, a ticket in place of the
+config repository. The tests run the action's own steps against a simulated server, file server, DNS provider
+and repository. They list the steps, so a step you add or replace is added there too. They also fail if a
+step's check or apply is made to do nothing. The simulator doesn't run the shell text of the folder command: a
+test asserts its text, and a real host is for you to try on staging first (`--dry-run` runs only the checks).
 
 ## What is not proved
 

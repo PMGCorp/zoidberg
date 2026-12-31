@@ -15,6 +15,10 @@ The diagram and the steps are in [DOCS.md](DOCS.md); the targets are in [targets
 (`.invalid` names, the token is a reference). `--bad-version` is the release that is failing, and
 `--good-version` the one before it, from your deploy log or the alert.
 
+The platform's address has to be `https`; an `http` one is refused, and `checkAPI` in the action is where to
+change that. In CI, `--yes` passes the question and the rollback is made and waited for, and the run then
+exits 3 at the status step, which only a person can do: see [CI, cron and bots](../../../docs/guides/ci-cron-and-bots.md).
+
 **Why a bad deploy.** It is the most common incident, and the one where a rollback is the right first move:
 the cause can wait until the failures stop. The other common first move, turning the feature flag of the
 new release off, is the same four steps with a different change: the flag's API in place of the version's, and
@@ -69,7 +73,8 @@ measured line, so they look at the service themselves.
 
 ## Undo
 
-`--revert` puts `--bad-version` on again (`put-bad-version-back`), for a rollback made by mistake and caught
+`--revert RUN`, with the run's ID from `deployrollback runs` and the target and values the run had, puts
+`--bad-version` on again (`put-bad-version-back`), for a rollback made by mistake and caught
 early. It restores the version and nothing else: data the bad release changed stays changed, and the
 status post and follow-up are not taken back (`not-undone`, exit code 1), because no API can.
 
@@ -94,9 +99,9 @@ status post and follow-up are not taken back (`not-undone`, exit code 1), becaus
    your tool's own `TestDocs` holds `DOCS.md` to the steps. `targets_test.go` stays here: it holds this
    folder's `targets.json` to the action.
 
-The tests run the action's own steps against a simulated platform, so they keep working after you change it,
-and they fail if a step's check or apply is made to do nothing, or if a platform that says ok and does
-nothing is believed.
+The tests run the action's own steps against a simulated platform. They list the steps, so a step you add or
+replace is added there too. They also fail if a step's check or apply is made to do nothing, or if a platform
+that says ok and does nothing is believed.
 
 ## What is not proved
 

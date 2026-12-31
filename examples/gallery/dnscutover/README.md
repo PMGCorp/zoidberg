@@ -66,9 +66,9 @@ addresses; the dig is run through the `shell` executor, with each value as its o
    token reference, and keep `"confirm": true` on prod.
 4. Adapt the provider's shape (above), then `go mod tidy && go run . docs > DOCS.md && go test ./... && go run . lint` (the docs first, because your tool's own `TestDocs` holds `DOCS.md` to the steps). `targets_test.go` stays here: it holds this folder's `targets.json` to the action.
 
-The tests run the action's own steps against a simulated provider and resolvers with a clock of their
-own, so they keep working after you change it, and they fail if a step's check or apply is made to
-do nothing.
+The tests run the action's own steps against a simulated provider and resolvers with a clock of their own.
+They list the steps, so a step you add or replace is added there too. They also fail if a step's check or
+apply is made to do nothing.
 
 ## What is not proved
 

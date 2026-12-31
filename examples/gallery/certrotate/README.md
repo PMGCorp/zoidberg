@@ -57,10 +57,10 @@ certbot on every host.
    tool's own `TestDocs` holds `DOCS.md` to the steps. `targets_test.go` stays here: it holds this
    folder's `targets.json` to the action, and your targets file is yours.
 
-Change the names, the `liveDir` if your certificates aren't under `/etc/letsencrypt/live`, and
-`sshHost` if your hosts need a key file or a known_hosts of their own (`sshexec.Client` has the
-fields). The tests run the action's own steps against a simulated server, so they keep working
-after you change it, and they fail if a step's check or apply is made to do nothing.
+Change the names, the `liveDir` if your certificates aren't under `/etc/letsencrypt/live`, and `sshHost` if
+your hosts need a key file or a known_hosts of their own (`sshexec.Client` has the fields). The tests run the
+action's own steps against a simulated server. They list the steps, so a step you add or replace is added
+there too. They also fail if a step's check or apply is made to do nothing.
 
 ## What is not proved
 

@@ -113,10 +113,10 @@ so the person running it says who it is, and the user name in the question is wh
    your tool's own `TestDocs` holds `DOCS.md` to the steps. `targets_test.go` stays here: it holds this
    folder's `targets.json` to the action.
 
-Change the steps to your providers: another SaaS app is another `deactivate-…` step with its own `--saas-url`, and
-a person's step can become several. The tests run the action's own steps against a simulated identity
-provider, SaaS app and GitHub, so they keep working after you change it, and they fail if a step's check or
-apply is made to do nothing.
+Change the steps to your providers: another SaaS app is another `deactivate-…` step with its own `--saas-url`,
+and a person's step can become several. The tests run the action's own steps against a simulated identity
+provider, SaaS app and GitHub. They list the steps, so a step you add or replace is added there too. They also
+fail if a step's check or apply is made to do nothing.
 
 ## What is not proved
 
