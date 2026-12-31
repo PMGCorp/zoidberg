@@ -234,6 +234,8 @@ func (d *dir) letGo(ctx context.Context, token string, answer int) string {
 	switch {
 	case err == nil && cur.Token == token:
 		return d.drop(ctx, o.etag)
+	case err == nil && !d.s.lapsed(o):
+		return "" // another's, and held: a write on its way to take over one that lapsed can't replace it
 	case err != nil && !errors.Is(err, store.ErrNotExist) && !errors.Is(err, errUnreadable):
 		// Both refused: there is no right to the lock at all, and saying it may
 		// be left would send everyone with a wrong key to look for one. A write
@@ -244,7 +246,8 @@ func (d *dir) letGo(ctx context.Context, token string, answer int) string {
 	case answer != 0:
 		return ""
 	}
-	// The read failed, or there was no answer and the write may be on its way.
+	// The read failed, or there was no answer and the write may be on its way:
+	// no lock is seen, or one that lapsed, which it may yet take over.
 	return d.mayBeLeft()
 }
 
