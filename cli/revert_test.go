@@ -819,9 +819,11 @@ func TestRevertRefusedAfterALaterChange(t *testing.T) {
 	// The later run itself can be reverted, and then the first has nothing of
 	// the later run's in the way: its own undos find their changes undone.
 	c.tool.ua.done, c.tool.ub.done, c.tool.uc.done = false, false, false
-	c.undo(r3)
-	if _, _, err = c.undo(r1); err == nil {
-		t.Error("run 1 can still be reverted, although run 3 changed the same steps")
+	if _, _, err = c.undo(r3); err != nil {
+		t.Fatalf("revert the later run: %v", err)
+	}
+	if _, _, err = c.undo(r1); err != nil {
+		t.Errorf("after the later run was undone: %v", err)
 	}
 
 	// A later run that only found the steps done changed nothing of its own.

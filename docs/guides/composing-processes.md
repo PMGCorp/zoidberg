@@ -91,8 +91,8 @@ action it is of. See the [audit log](../reference/audit-log.md) and [JSON events
 - **Values a target gives.** An action that is run alone gets the values of its target for the parameters
   it declares. Used by another, it gets only what it is passed: the using action declares the parameter, which
   the target fills for it, and passes it in. Secret references are the usual case, such as the host's password.
-- **A revert across histories.** `--revert` refuses when a later run of the same action changed the same
-  steps, but only within that action's history. A run of the used action by itself, after the composite,
+- **A revert across histories.** `--revert` refuses while a change a later run of the same action made to
+  the same steps [is still there](rollback.md), but only within that action's history. A run of the used action by itself, after the composite,
   changed the same things and isn't seen. The locks stop the two overlapping, not following each other.
 - **Cycles and depth.** An action that uses itself, directly or through others, is refused when the tool is
   made, and so are uses nested more than four deep.

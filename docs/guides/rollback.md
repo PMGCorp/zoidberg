@@ -101,9 +101,11 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   `--resume` refuses to continue a revert, and says how. Reverting twice finds everything undone and
   skips it; a revert can't be reverted (run the action again).
 - **Newest first.** A revert undoes what the run changed, so it is refused (before anything changes) when a
-  later run changed any of the same steps: what is there now is the later run's, and the message names it
-  (`run 8b41e6a0 changed write-page after run 3f2a9c1d ...; revert run 8b41e6a0 instead`). Revert the
-  runs newest first. A later run that only found the steps done changed nothing, and doesn't stand in the way.
+  later run's change is still there in a step the revert would undo: what is there now is the later run's, and
+  the message names it (`run 8b41e6a0 changed write-page after run 3f2a9c1d ...; revert run 8b41e6a0 instead`).
+  Revert the runs newest first. A later run doesn't stand in the way for a step it only found done, for a step
+  with no undo (the revert leaves that one alone anyway), or for a change a revert of that run has since
+  undone. A revert that stopped part-way counts only for the steps it did undo.
 - **With approved plans.** A target that needs a plan needs one for a revert as well: `--revert RUN
   --plan FILE` saves the revert as a plan, `plan show` says which run it undoes, `plan approve` and `apply FILE`
   work as for any plan, and `apply` undoes that run and nothing else. A plain `--revert` is refused with

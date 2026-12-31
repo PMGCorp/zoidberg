@@ -1,0 +1,173 @@
+package cli
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/PMGCorp/zoidberg/engine"
+)
+
+// putBack is the change put back by hand, so that the next run makes it again
+// and its undos have something to undo.
+func (c *revCtx) putBack(names ...string) {
+	t := c.tool
+	for _, n := range names {
+		switch n {
+		case "a":
+			t.a.done, t.ua.done = false, false
+		case "b":
+			t.b.done, t.ub.done = false, false
+		case "c":
+			t.c.done, t.uc.done = false, false
+		}
+	}
+}
+
+func (c *revCtx) refused(run, want string, extra ...string) {
+	c.t.Helper()
+	before := c.tool.ua.applies + c.tool.ub.applies + c.tool.uc.applies
+	_, _, err := c.undo(run, extra...)
+	wantCode(c.t, err, ExitUsage, want)
+	if got := c.tool.ua.applies + c.tool.ub.applies + c.tool.uc.applies; got != before {
+		c.t.Error("a refused revert undid something")
+	}
+}
+
+// Newest first: once the later run is undone, the earlier one can be.
+func TestRevertAfterTheLaterRunWasUndone(t *testing.T) {
+	c := newRevCtx(t)
+	r1 := c.ship()
+	c.putBack("a", "b", "c")
+	r2 := c.ship()
+	c.refused(r1, "revert run "+r2[:8]+" instead")
+	if _, _, err := c.undo(r2); err != nil {
+		t.Fatal(err)
+	}
+	if _, errOut, err := c.undo(r1); err != nil {
+		t.Errorf("after the later run was undone: %v\n%s", err, errOut)
+	}
+}
+
+// A dry run of the later run's revert undoes nothing, so it frees nothing.
+func TestRevertDryRunFreesNothing(t *testing.T) {
+	c := newRevCtx(t)
+	r1 := c.ship()
+	c.putBack("a", "b", "c")
+	r2 := c.ship()
+	if _, _, err := c.undo(r2, "--dry-run"); err != nil {
+		t.Fatal(err)
+	}
+	c.refused(r1, "revert run "+r2[:8]+" instead")
+}
+
+// A step with no undo is one no revert would touch, so a later run of it is not
+// in the way, and is not named beside those that are.
+func TestRevertPastALaterRunOfAStepWithoutUndo(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.noUndoC = true
+	r1 := c.ship()
+	c.putBack("c")
+	c.ship() // changes c only
+	_, _, err := c.undo(r1)
+	wantCode(t, err, ExitFailed, "can't be undone: no undo is declared for c")
+	if c.tool.ua.applies != 1 || c.tool.ub.applies != 1 {
+		t.Errorf("undos: a %d, b %d", c.tool.ua.applies, c.tool.ub.applies)
+	}
+
+	c = newRevCtx(t)
+	c.tool.noUndoC = true
+	r1 = c.ship()
+	c.putBack("a", "c")
+	r2 := c.ship()
+	c.refused(r1, "run "+r2[:8]+" changed a after run "+r1[:8])
+}
+
+// A revert that stopped part-way frees only what it did undo.
+func TestRevertAfterALaterRunUndonePartWay(t *testing.T) {
+	c := newRevCtx(t)
+	r1 := c.ship()
+	c.putBack("a", "b", "c")
+	r2 := c.ship()
+	c.tool.ub.applyErr = errors.New("locked")
+	if _, _, err := c.undo(r2); err == nil { // c is undone, b fails, a not tried
+		t.Fatal("the revert succeeded")
+	}
+	c.tool.ub.applyErr = nil
+	c.refused(r1, "run "+r2[:8]+" changed a, b after run "+r1[:8])
+	if _, _, err := c.undo(r2, "--resume"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.undo(r1); err != nil {
+		t.Errorf("after the later run was undone: %v", err)
+	}
+}
+
+// A manual undo answered no undid nothing.
+func TestRevertAfterALaterRunsUndoWasRefused(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.manualUndo = &engine.Manual{StepName: "undo-a", Instruction: "delete a"}
+	r1 := c.ship()
+	c.putBack("a")
+	r2 := c.ship() // changes a only
+	c.in = "n\n"
+	if _, _, err := c.undo(r2); err == nil {
+		t.Fatal("the revert succeeded")
+	}
+	c.refused(r1, "run "+r2[:8]+" changed a after run "+r1[:8])
+}
+
+// A run that changed the step again after the undone one is in the way, and is
+// the one named.
+func TestRevertNamesTheRunStillInTheWay(t *testing.T) {
+	c := newRevCtx(t)
+	r1 := c.ship()
+	c.putBack("a", "b", "c")
+	r2 := c.ship()
+	c.undo(r2)
+	c.putBack("a")
+	r3 := c.ship()
+	c.refused(r1, "run "+r3[:8]+" changed a after run "+r1[:8])
+
+	// With neither undone, the newest is named: the one that can be reverted.
+	c = newRevCtx(t)
+	r1 = c.ship()
+	c.putBack("a")
+	c.ship()
+	c.putBack("a")
+	r3 = c.ship()
+	c.refused(r1, "revert run "+r3[:8]+" instead")
+}
+
+// When the run in the way can't be reverted yet either, for a step the first
+// run never changed, the message says which to revert first.
+func TestRevertNamesTheRunToRevertFirst(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.b.done = true
+	r1 := c.ship() // a and c
+	c.putBack("a", "b")
+	r2 := c.ship() // a and b
+	c.putBack("b")
+	r3 := c.ship() // b
+	c.refused(r1, "run "+r2[:8]+" changed a after run "+r1[:8]+", so undoing run "+r1[:8]+" now would undo that change; first revert run "+r3[:8]+", which changed b after run "+r2[:8])
+	for _, id := range []string{r3, r2, r1} {
+		if _, errOut, err := c.undo(id); err != nil {
+			t.Fatalf("revert %s: %v\n%s", id[:8], err, errOut)
+		}
+	}
+}
+
+// A run undone by --undo-on-failure is not in the way either.
+func TestRevertAfterALaterRunUndoneOnFailure(t *testing.T) {
+	c := newRevCtx(t)
+	r1 := c.ship()
+	c.putBack("a", "b", "c")
+	c.tool.c.applyErr = errors.New("boom")
+	out, errOut, err := c.run("--target", "prod", "s", "r", "ship", "--reason", "CHG-1 ship", "--undo-on-failure")
+	if err == nil || !strings.Contains(errOut, "undoing the steps it changed") {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if _, errOut, err := c.undo(r1); err != nil {
+		t.Errorf("after the failed run was undone: %v\n%s", err, errOut)
+	}
+}

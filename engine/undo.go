@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"encoding/json/v2"
 
@@ -177,9 +178,9 @@ type RunChanges struct {
 	// when it has no end line, as a run that was killed.
 	Result string
 	// Later are the runs after this one that changed a step this run changed,
-	// which a revert of this run would undo too: their changes aren't this
-	// run's. A revert of this run doesn't count, nor does a run that only
-	// found the step done.
+	// and whose change to it no revert has undone since: what is there is
+	// theirs, so undoing this run's step would take it away. A revert of this
+	// run doesn't count, nor does a run that only found the step done.
 	Later []LaterRun
 	// Cut has, for each invocation that stopped with no end line, unless it
 	// had stopped at a failed or refused step, the steps the log showed
@@ -245,6 +246,8 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 	// lines are together in the log, since it holds the lock.
 	var order []string
 	changes := map[string]*RunChanges{}
+	// The steps each run changed that are still as it left them.
+	standing := map[string]map[string]bool{}
 	err := audit.Read(ctx, func(l store.Line) bool {
 		var rec auditRecord
 		if json.Unmarshal(l.Data, &rec) == nil && rec.RunID != "" {
@@ -255,6 +258,7 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 				order = append(order, rec.RunID)
 			}
 			c.note(rec)
+			stand(standing, c.Reverts, rec)
 			if rec.RunID == runID {
 				found = true
 				res.note(rec)
@@ -286,7 +290,7 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 		}
 		var same []string
 		for _, s := range changes[id].Changed {
-			if slices.Contains(res.Changed, s) {
+			if standing[id][s] && slices.Contains(res.Changed, s) {
 				same = append(same, s)
 			}
 		}
@@ -295,6 +299,37 @@ func ChangesOf(ctx context.Context, audit store.Audit, runID string) (*RunChange
 		}
 	}
 	return res, nil
+}
+
+// stand keeps, line by line, which changes are still there. A run's change to a
+// step stands from the line that says it was made until a revert of that run
+// says its undo was done or found done. reverts is the run the line's own run
+// reverts, or "". An undo that failed, or was answered no, undid nothing.
+func stand(standing map[string]map[string]bool, reverts string, rec auditRecord) {
+	if rec.Step == "" || rec.Via != "" || rec.Lease != "" {
+		return
+	}
+	if reverts == "" {
+		if rec.Result == Applied || rec.Result == Confirmed && rec.Kind == "manual" {
+			if standing[rec.RunID] == nil {
+				standing[rec.RunID] = map[string]bool{}
+			}
+			standing[rec.RunID][rec.Step] = true
+		}
+		return
+	}
+	step, undo := strings.CutPrefix(rec.Step, RevertPrefix)
+	if !undo {
+		return
+	}
+	switch rec.Result {
+	case Applied, Skipped, Waited, MarkedDone:
+		delete(standing[reverts], step)
+	case Confirmed:
+		if rec.Kind == "manual" {
+			delete(standing[reverts], step)
+		}
+	}
 }
 
 // cut records what was completed when an invocation stopped with no end line.
