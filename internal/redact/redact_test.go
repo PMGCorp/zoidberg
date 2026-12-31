@@ -325,3 +325,17 @@ func TestHolder(t *testing.T) {
 		}
 	}
 }
+
+// A secret with nothing but white space in it would hide the spaces of
+// everything that is shown, so it has no forms.
+func TestABlankSecretHidesNothing(t *testing.T) {
+	for _, secret := range []string{" ", "   ", "\n", "\t\r\n", " \x01"} {
+		if forms := Forms([]string{secret}); len(forms) != 0 {
+			t.Errorf("%q: forms %q", secret, forms)
+		}
+		const text = "one two+three  %20 \\n done\n"
+		if got := Text(text, Forms([]string{secret, "hunter2"})); got != text {
+			t.Errorf("%q: %q", secret, got)
+		}
+	}
+}

@@ -23,8 +23,9 @@ import (
 // as a server that normalises what it echoes shows it. Each form has control
 // characters removed, as Text removes them from the text before matching. A
 // secret with white space around it, such as a line end, is also looked for
-// without, in all the same forms: what echoes it is often trimmed. The
-// longest come first, so a secret that contains another is replaced whole.
+// without, in all the same forms: what echoes it is often trimmed. A secret
+// of only white space has no forms: they would hide the spaces of everything
+// shown. The longest come first, so a secret that contains another is replaced whole.
 func Forms(secrets []string) []string {
 	var forms []string
 	add := func(f string) {
@@ -40,7 +41,7 @@ func Forms(secrets []string) []string {
 		}
 	}
 	for _, secret := range all {
-		if secret == "" {
+		if strings.TrimSpace(StripControl(secret)) == "" {
 			continue
 		}
 		for _, s := range []string{secret, strings.ToLower(secret), strings.ToUpper(secret)} {
@@ -274,9 +275,7 @@ func Hider(forms []string, max int) func([]byte) []byte {
 // space is looked for only as it is, since its other forms, such as a +, are in
 // ordinary values.
 func Holder(secrets []string) func(value string) bool {
-	forms := Forms(slices.DeleteFunc(slices.Clone(secrets), func(secret string) bool {
-		return strings.TrimSpace(secret) == ""
-	}))
+	forms := Forms(secrets)
 	return func(value string) bool {
 		asItIs := slices.ContainsFunc(secrets, func(secret string) bool {
 			return secret != "" && strings.Contains(value, secret)
