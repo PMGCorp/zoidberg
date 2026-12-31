@@ -85,6 +85,22 @@ func writeAbandon(ctx context.Context, dir store.Dir, line auditLine) error {
 	return errors.Join(a.Append(data), a.Close())
 }
 
+// parkedReverts is the run that the parked run in dir undoes, when it is a
+// revert.
+func parkedReverts(ctx context.Context, dir store.Dir) string {
+	data, err := dir.LoadState(ctx)
+	if err != nil {
+		return ""
+	}
+	var st struct {
+		Reverts string `json:"reverts"`
+	}
+	if json.Unmarshal(data, &st) != nil {
+		return ""
+	}
+	return st.Reverts
+}
+
 // parkedRunID is the ID of the run the state of dir holds, when it is parked,
 // and "" when it isn't.
 func parkedRunID(ctx context.Context, dir store.Dir) string {
