@@ -177,6 +177,9 @@ func postgresClusterFailover() cli.Action {
 						return err
 					},
 				}, "the application reads the new primary's address the next time it starts"),
+				// Restarted once: after a read-back that says not done, the runner only
+				// checks again (after 2s, 4s, 8s, 16s and 32s), it doesn't apply again. A
+				// restart command that fails is an error at once.
 				engine.Limit(engine.Purpose(&funcStep{
 					name: "restart-app",
 					doc: "check: " + candidate + " has a client session with application_name " + v["app-name"] + "\n" +
@@ -184,9 +187,9 @@ func postgresClusterFailover() cli.Action {
 					check: func(ctx context.Context) (bool, error) { return db.Exists(ctx, qSession, v["app-name"]) },
 					apply: func(ctx context.Context) error {
 						_, _, err := appHost.Run(ctx, sshexec.Quote("sudo", "-n", "systemctl", "restart", v["app-unit"]))
-						return err
+						return engine.NoRetry(err)
 					},
-				}, "the application connects to the new primary"), engine.Limits{Timeout: 2 * time.Minute}),
+				}, "the application connects to the new primary"), engine.Limits{Timeout: 2 * time.Minute, Attempts: 6, Wait: 2 * time.Second}),
 				// Nothing can read this back, so it has no Done: it is asked every run.
 				&engine.Manual{
 					StepName:    "rebuild-old-primary",

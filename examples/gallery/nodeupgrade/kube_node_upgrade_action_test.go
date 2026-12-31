@@ -35,8 +35,12 @@ type cluster struct {
 	notReady              int      // Ready queries that say False before it says True
 	failApt, failRestart  int      // make this many of them fail
 	failDrain             int
-	log                   []string // each change and ssh command, in order
-	kubectlCalls          [][]string
+	// After a restart the node reports the old kubelet for the first slowStart
+	// looks.
+	slowStart, unseen int
+	before            string
+	log               []string // each change and ssh command, in order
+	kubectlCalls      [][]string
 }
 
 func newCluster() *cluster {
@@ -127,6 +131,10 @@ func (c *cluster) kube(argv []string) ([]byte, []byte, error) {
 		case strings.Contains(jsonpath, "machineID"):
 			return ok(c.machineID)
 		case strings.Contains(jsonpath, "kubeletVersion"):
+			if c.unseen > 0 {
+				c.unseen--
+				return ok(c.before)
+			}
 			return ok(c.kubelet)
 		case strings.Contains(jsonpath, "Ready"):
 			if c.notReady > 0 {
@@ -169,6 +177,7 @@ func (c *cluster) ssh(command string) ([]byte, []byte, error) {
 			c.failRestart--
 			return exit1()
 		}
+		c.before, c.unseen = c.kubelet, c.slowStart
 		c.kubelet = "v" + strings.SplitN(c.pkg, "-", 2)[0]
 		c.notReady = 2
 		return nil, nil, nil
@@ -254,6 +263,24 @@ func TestUpgradeAFailureIsFinishedByResumeOrByARerun(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A kubelet that takes a moment to report is waited for, and restarted once.
+// One that never does fails the run, with the node left cordoned.
+func TestUpgradeWaitsForTheRestartedKubelet(t *testing.T) {
+	c := newCluster()
+	c.slowStart = 2 // it reports at the third look
+	upgrade(t, c).FastWaits().Run(values).AssertOK()
+	if c.count("restart") != 1 || c.unschedulable {
+		t.Errorf("changes were %v", c.log)
+	}
+
+	c = newCluster()
+	c.slowStart = 1 << 30
+	upgrade(t, c).FastWaits().Run(values).AssertFailed("restart-kubelet", "applied, but its check still says not done")
+	if c.count("restart") != 1 || c.count("uncordon") != 0 || !c.unschedulable {
+		t.Errorf("changes were %v, cordoned %v", c.log, c.unschedulable)
 	}
 }
 

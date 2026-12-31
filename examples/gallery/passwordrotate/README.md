@@ -41,7 +41,7 @@ resolves it.
 | `confirm-rotation` | a person says yes (asked on every run, in every environment) | |
 | `set-new-password` | a login as `role-new` with the new password works. A refused password (28P01) is "not yet"; a login refused as not permitted (28000) is "not yet" only when the catalog says the role can't log in, and otherwise an error that names `pg_hba.conf`; any other error (the server is down) fails the step. After the apply the login is tried again, and a `role-new` that still can't log in stops the run before the secret or the application is touched | a login that works from here but not from the application's host: `pg_hba.conf` may admit one address and not the other |
 | `update-secret` | the secret in the store holds `role-new` and the new password | a store with another shape: change `storeURL`, `creds` and the request in `put` |
-| `restart-app` | `role-new` has a client session whose `application_name` is the application's | an application that opens its connections lazily, so no session exists yet: the step restarts it on every run until it has one |
+| `restart-app` | `role-new` has a client session whose `application_name` is the application's. The step restarts the application once, then looks for up to a minute until there is one | an application that opens its connections lazily, so no session exists yet: the run waits, then fails, and `--resume` or a new run restarts it again |
 | `wait-old-sessions-gone` | (only checks, polled) `role-old` has no session of the application | |
 | `retire-old-role` | `role-old` can't log in (`pg_roles.rolcanlogin`, read from the catalog) | |
 
