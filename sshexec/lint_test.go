@@ -2,6 +2,7 @@ package sshexec
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/PMGCorp/zoidberg/engine"
@@ -37,5 +38,14 @@ func (embeds) Apply(context.Context, *engine.Env) error         { return nil }
 func TestLintLeavesAnEmbeddingStepAlone(t *testing.T) {
 	if got := engine.LintOf(embeds{&Step{StepName: "mine"}}); len(got) != 0 {
 		t.Errorf("an embedding step: %v", got)
+	}
+}
+
+// A step that only looks has its command for a check too, so the finding says
+// what to do then as well as when the command changes something.
+func TestLintCheckIsApplyCoversALookingStep(t *testing.T) {
+	found := engine.LintOf(&Step{CheckCommand: "true", ApplyCommand: "true"})
+	if len(found) != 1 || !strings.Contains(found[0].Message, "where that changes something") || !strings.Contains(found[0].Message, "only looks") {
+		t.Errorf("found %v", found)
 	}
 }

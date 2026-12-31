@@ -120,6 +120,88 @@ Three things to know about a check:
 - **With `set -u`, a variable that isn't set makes the check fail**, which reads as "not done", so the step runs.
 - **`lint`** lists each step that has no check, until it has one.
 
+### Two checks a real script needs
+
+"Is the work of this step done?" is not always a question about the step's own effect. Take a script that
+takes a server out of rotation, changes its connection pool, restarts it and puts it back.
+
+**A step that a later step undoes.** "Is web1 out?" is no check for taking it out: after a good run web1 is
+back in, so a second run takes a healthy server out for nothing. The check must also ask whether the goal is
+reached already:
+
+```go
+takeOut := appDeployRunStep{
+	Name: "take-web1-out",
+	Run:  `lbctl remove web1`,
+	// Done when there is nothing to take it out for, or it is out already.
+	Check: `curl -fsS localhost:8080/config | grep -qx 'pool_size = 40' || lbctl state web1 | grep -qx out`,
+}.Step(values)
+```
+
+**A restart.** The check asks whether the running service has the new value, not whether the file has it:
+the file has it before the restart.
+
+```go
+restart := appDeployRunStep{
+	Name: "restart-shop-api",
+	Run:  `systemctl restart shop-api`,
+	// Asks the running service, not the file it was started from.
+	Check: `curl -fsS localhost:8080/config | grep -qx 'pool_size = 40'`,
+}.Step(values)
+```
+
+The tool runs the check again after the restart, so a service that takes a moment to answer needs
+[a limit that waits for it](timeouts-and-retries.md).
+
+### A step that only looks
+
+A health check changes nothing, so there is nothing for it to find done. Give it the same command as its
+check: when all is well the run skips it, and when it isn't the command runs, fails, and stops the run.
+
+```go
+health := appDeployRunStep{
+	Name:  "check-health",
+	Run:   `curl -fsS localhost:8080/healthz`,
+	Check: `curl -fsS localhost:8080/healthz`,
+}.Step(values)
+```
+
+`lint` reports that as [`check-is-apply`](linting.md#check-is-apply), since for a command that changes
+something it is a mistake. Say in the action why this one is fine:
+
+```go
+LintIgnore: []cli.LintIgnore{
+	{Rule: engine.RuleCheckIsApply, Name: "check-health", Reason: "it only looks: healthy is skipped, not healthy fails the step"},
+},
+```
+
+A step with no check would run on every run and count as something the run changed, which a
+[revert](rollback.md) then has to report as not undone.
+
+### Undo
+
+`engine.Undo` gives a step the step that undoes it, and `--revert RUN` then runs those, in reverse order.
+Wrap the generated literal, or the step made from it:
+
+```go
+engine.Undo(setPool, appDeployRunStep{
+	Name:  "set-old-pool-size",
+	Run:   `echo 'pool_size = 20' > pool.conf`,
+	Check: `grep -qx 'pool_size = 20' pool.conf`,
+}.Step(values)),
+// This undo runs before the one that sets the file back, so it sets the file itself.
+engine.Undo(restart, appDeployRunStep{
+	Name:  "restart-with-old-pool",
+	Run:   `echo 'pool_size = 20' > pool.conf && systemctl restart shop-api`,
+	Check: `curl -fsS localhost:8080/config | grep -qx 'pool_size = 20'`,
+}.Step(values)),
+```
+
+In reverse means the restart's undo runs before the file's: a restart's undo that only restarts would load
+the new value again, so it sets the file back itself, and the file's undo then finds its work done.
+[Undoing a run](rollback.md) has the rest. The whole action is in
+[`examples/fromscript/pool.go`](../../examples/fromscript/pool.go).
+
 ## Lines that set state
 
 Each step runs in a shell of its own, so that a failed run can resume and each step is in the audit log. What a command

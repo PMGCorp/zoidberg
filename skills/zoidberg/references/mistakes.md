@@ -13,7 +13,8 @@ have to look. Fix the cause. Silence a finding only when the code is right and s
   `Reason` says so. [no-check](../../../docs/guides/linting.md#no-check)
 - **check-is-apply**: the check runs the same command, statement or request as the apply, so the
   check makes the change. The check is a command that exits 0 when it is done, a query that selects,
-  a `GET`. [check-is-apply](../../../docs/guides/linting.md#check-is-apply)
+  a `GET`. A step that only looks keeps the same command for both, with a `LintIgnore` that says so.
+  [check-is-apply](../../../docs/guides/linting.md#check-is-apply)
 - **check-method**: an HTTP check that is not `GET` or `HEAD`; a run refuses it. Use a read, or set
   `UnsafeCheck` for an API that answers a read only to another method.
   [check-method](../../../docs/guides/linting.md#check-method)

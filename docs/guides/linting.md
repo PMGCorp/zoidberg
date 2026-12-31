@@ -83,9 +83,12 @@ reported: lint can't see what it will send.
 
 ## check-is-apply
 
-The check and the apply are the same command, statement or request, so the check makes the change. A
-command that only reads can't also be the command that writes. Make the check read: a different command,
-or a query that selects, or a `GET`. An action built from parameters is checked for this only when
+The check and the apply are the same command, statement or request. Where that changes something, the
+check makes the change: make the check read, with a different command, a query that selects, or a `GET`.
+A step that only looks, such as a health check, is the other case: with the same command for both, a run
+skips it when all is well and the step fails when it isn't, so keep it and silence the finding with a
+[LintIgnore](#silencing-a-finding) that says it only looks
+([an example](from-a-script.md#a-step-that-only-looks)). An action built from parameters is checked for this only when
 every parameter is a plain string: a check and an apply that differ by two number or yes/no parameters, or
 two choices, look the same under lint's placeholders and differ for the values a run gets.
 
