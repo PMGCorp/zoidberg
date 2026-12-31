@@ -108,7 +108,7 @@ func serviceDeployRollback() cli.Action {
 				// Before the first change, on every run and in every environment.
 				&engine.Gate{
 					StepName: "confirm-rollback",
-					Summary:  fmt.Sprintf("Put %s back from %s to %s.\nThe run changes the version, waits up to %d minutes for the error rate to be under %d%%, and a person posts the status.\nGoing back can be undone with --revert, which puts %s on again; it doesn't undo what %s changed in data.", service, bad, good, minutes, int(maxPct), bad, bad),
+					Summary:  fmt.Sprintf("Put %s back from %s to %s.\nThe run changes the version, waits up to %s for the error rate to be under %d%%, and a person posts the status.\nGoing back can be undone with --revert, which puts %s on again; it doesn't undo what %s changed in data.", service, bad, good, span(minutes), int(maxPct), bad, bad),
 				},
 				// Done when the service runs the good version already, which a
 				// rerun of a finished rollback finds.
@@ -121,7 +121,7 @@ func serviceDeployRollback() cli.Action {
 				engine.Limit(engine.Purpose(&funcStep{
 					name: "wait-for-recovery",
 					doc: "check: " + service + " runs " + good + " and its error rate is under " + strconv.FormatFloat(maxPct, 'f', -1, 64) + "%\n" +
-						"apply: none, the run looks again until then, up to " + strconv.Itoa(minutes) + " minutes",
+						"apply: none, the run looks again until then, up to " + span(minutes),
 					check: func(ctx context.Context, env *engine.Env) (bool, error) {
 						// The rate first and the version after, so the version is
 						// the later reading: a rate is only good news for the
@@ -275,6 +275,14 @@ func say(env *engine.Env, text string) {
 	if w != nil {
 		fmt.Fprintln(w, text)
 	}
+}
+
+// span says a number of minutes.
+func span(minutes int) string {
+	if minutes == 1 {
+		return "1 minute"
+	}
+	return strconv.Itoa(minutes) + " minutes"
 }
 
 // funcStep is a step of functions, so its check can tell "not done" from

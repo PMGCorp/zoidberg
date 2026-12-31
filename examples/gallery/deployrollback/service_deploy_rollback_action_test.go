@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"strings"
@@ -454,5 +455,19 @@ func TestRollbackSaysEachReadingOnce(t *testing.T) {
 	res.AssertOK()
 	if n := strings.Count(res.Stderr, "checkout runs v41, and 8.3% of its requests fail"); n != 1 {
 		t.Errorf("the same reading was said %d times:\n%s", n, res.Stderr)
+	}
+}
+
+func TestAWaitOfOneMinuteIsSaidAsOne(t *testing.T) {
+	v := maps.Clone(values)
+	v["within"] = "1"
+	var said strings.Builder
+	res := rollback(t, newWorld()).DryRun(v)
+	res.AssertOK()
+	for _, e := range res.Events {
+		said.WriteString(e.Text + e.Changes + "\n")
+	}
+	if got := said.String(); strings.Contains(got, "1 minutes") || !strings.Contains(got, "up to 1 minute ") {
+		t.Errorf("the run says: %q", got)
 	}
 }

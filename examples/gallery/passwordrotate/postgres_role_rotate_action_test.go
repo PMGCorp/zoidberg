@@ -396,14 +396,14 @@ func TestRotateRefusesSwappedRoles(t *testing.T) {
 	}
 }
 
-// The runner doesn't look again after an apply, so the apply proves the new role
-// logs in: a pg_hba.conf that refuses it stops the run before the secret changes
-// and the application moves onto a role it can't use.
+// The runner looks again after the apply: a pg_hba.conf that refuses the new role
+// stops the run before the secret changes and the application moves onto a role
+// it can't use.
 func TestRotateStopsWhenTheNewRoleStillCantLogIn(t *testing.T) {
 	w := newWorld()
 	w.denied = map[string]bool{"app_b": true}
 	res := rotation(t, w).Run(values)
-	res.AssertFailed("set-new-password", "still can't log in")
+	res.AssertFailed("set-new-password", "applied, but checking it again failed: the server refuses app_b")
 	if w.store != (creds{"app_a", oldPassword}) || w.restarts != 0 || w.count("put-secret") != 0 || !w.roles["app_a"].login {
 		t.Errorf("the secret %+v, restarts %d, changes %v", w.store, w.restarts, w.log)
 	}

@@ -22,12 +22,6 @@ nothing real).
 | `renew-cert` | `sudo -n openssl x509 -checkend` says the certificate on disk stays valid for `min-days` more | which CA issued it; whether another host needs the same certificate |
 | `reload-nginx` | the SHA-256 fingerprint of the certificate nginx serves for `site` (`openssl s_client -servername`) is the fingerprint of the file on disk (read with `sudo -n`) | a load balancer or CDN in front, which serves its own; a server that doesn't answer TLS at `listen` (default `127.0.0.1:443`): then the check never passes and every run reloads, so set `listen` |
 
-The ssh user needs passwordless sudo (`sudo -n`) for `openssl` and for `sh`. The checks read the
-certificate as root too, because certbot's `live/` directory is root-only. certbot, nginx and systemctl
-run inside `sudo -n sh -c '...'`: sudo sees `sh`, so a sudoers rule that names only those programs
-refuses the command. A rule that allows `sh` allows any command as root, so give it only to an account
-you would trust with root.
-
 Renewing and reloading are two steps with their own checks. If certbot succeeds and the reload
 fails, a rerun, or `--resume`, renews nothing and reloads: a single step that did both would see the
 valid certificate on disk and skip the reload, and nginx would go on serving the old one.
@@ -40,6 +34,17 @@ certbot, so a certbot that did nothing fails the step.
 This is for a certificate each server renews for itself. A certificate shared by several servers is
 renewed once, in one place, and copied to them: then the process is the copy and the reload, not
 certbot on every host.
+
+## What you need
+
+- A web server with nginx under systemd, `openssl`, and a certificate that certbot renews there with no
+  one answering it (`certbot renew --cert-name` works as it stands).
+- An ssh user (`user`) on it with passwordless sudo (`sudo -n`) for `openssl` and for `sh`. The checks
+  read the certificate as root too, because certbot's `live/` directory is root-only. certbot, nginx and
+  systemctl run inside `sudo -n sh -c '...'`: sudo sees `sh`, so a sudoers rule that names only those
+  programs refuses the command. A rule that allows `sh` allows any command as root, so give it only to
+  an account you would trust with root.
+- The server's host key in your `~/.ssh/known_hosts` and your key in `ssh-agent`.
 
 ## Copy it into your tool
 
@@ -56,3 +61,11 @@ Change the names, the `liveDir` if your certificates aren't under `/etc/letsencr
 `sshHost` if your hosts need a key file or a known_hosts of their own (`sshexec.Client` has the
 fields). The tests run the action's own steps against a simulated server, so they keep working
 after you change it, and they fail if a step's check or apply is made to do nothing.
+
+## What is not proved
+
+- **A real server.** The tests answer for the server's commands: no real certbot, nginx or openssl, and
+  the shell commands are never run in a shell. Run `--dry-run` against staging first: it runs only the
+  checks.
+- **That visitors get the new certificate.** `reload-nginx` asks nginx at `listen`, from the server
+  itself; a load balancer or CDN in front serves its own.
