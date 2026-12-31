@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/processtest"
 	"github.com/PMGCorp/zoidberg/shell"
 	"github.com/PMGCorp/zoidberg/sshexec"
@@ -493,4 +494,21 @@ func TestADryRunOfAFirstRunGoesThrough(t *testing.T) {
 	if c.unschedulable || c.marked || c.pkg != "1.30.1-1.1" {
 		t.Errorf("a dry run changed something")
 	}
+}
+
+// The person who says yes is told what the drain throws away.
+func TestTheQuestionSaysWhatTheDrainDiscards(t *testing.T) {
+	steps, err := kubeNodeUpgrade().Build(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range steps {
+		if g, ok := s.(*engine.Gate); ok {
+			if !strings.Contains(g.Summary, "emptyDir") {
+				t.Errorf("the question doesn't say it: %q", g.Summary)
+			}
+			return
+		}
+	}
+	t.Fatal("no gate")
 }

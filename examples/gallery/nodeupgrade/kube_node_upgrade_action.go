@@ -46,7 +46,7 @@ func kubeNodeUpgrade() cli.Action {
 			{Name: "context", Usage: "the kubectl context of the cluster; from the target", Required: true, Validate: checkContext},
 			{Name: "api-server", Usage: "the API server URL the context must point at, such as https://k8s.example.invalid:6443; from the target: it stops a run against the wrong cluster", Required: true, Validate: checkServer},
 			{Name: "host", Usage: "the node's address for ssh, a name or address with an optional :port (this node, so not from the target)", Required: true, Validate: checkHost},
-			{Name: "user", Usage: "the ssh user, which can run sudo -n apt-get and systemctl without a password", Default: "deploy", Validate: checkUser},
+			{Name: "user", Usage: "the ssh user, which can run sudo -n without a password for systemctl and sh (a root shell: apt-get runs in it)", Default: "deploy", Validate: checkUser},
 			{Name: "drain-timeout", Usage: "how long the drain may take, such as 5m", Default: "5m", Validate: checkTimeout},
 		},
 		Examples: []cli.Example{
@@ -73,7 +73,7 @@ func kubeNodeUpgrade() cli.Action {
 				// Before the first change, on every run and in every environment.
 				&engine.Gate{
 					StepName: "confirm-upgrade",
-					Summary:  fmt.Sprintf("Drain node %s of the cluster at %s, upgrade its kubelet to %s and put it back.\nThe pods on it are evicted, so their PodDisruptionBudgets are respected.", node, v["api-server"], version),
+					Summary:  fmt.Sprintf("Drain node %s of the cluster at %s, upgrade its kubelet to %s and put it back.\nThe pods on it are evicted, so their PodDisruptionBudgets are respected.\nWhat they keep in emptyDir volumes is discarded.", node, v["api-server"], version),
 				},
 				// Whether this run cordons the node is written on the node, so a
 				// resume or a rerun still knows, and an operator's own cordon is

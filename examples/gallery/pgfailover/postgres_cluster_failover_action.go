@@ -67,7 +67,7 @@ func postgresClusterFailover() cli.Action {
 			{Name: "env-file", Usage: "the application's environment file, an absolute path, which names the database host", Required: true, Validate: checkPath},
 			{Name: "env-var", Usage: "the variable in that file that holds the database host", Default: "DATABASE_HOST", Validate: checkVar},
 			{Name: "app-name", Usage: "the application_name the application's connections carry, which shows it is connected to the new primary", Required: true, Validate: checkAppName},
-			{Name: "user", Usage: "the ssh user, which can run sudo -n without a password for systemctl, grep, sed, cp and mv", Default: "deploy", Validate: checkUser},
+			{Name: "user", Usage: "the ssh user, which on the application server can run sudo -n without a password for grep, systemctl and sh (a root shell: the file is edited in it)", Default: "deploy", Validate: checkUser},
 		},
 		Examples: []cli.Example{
 			{Args: "--target staging --dry-run", Text: "See where staging stands: the candidate's state, the fence and the app's setting, changing nothing"},

@@ -31,7 +31,10 @@ Every kubectl call names the context, so a run never uses whichever one is curre
 - **Package and restart are two steps** with their own checks: if the install succeeds and the restart
   fails, a rerun or `--resume` restarts without installing again, and the package check alone would say
   the node is done.
-- **The ssh user needs passwordless sudo** (`sudo -n`) for apt-get and systemctl. apt runs with
+- **The ssh user needs passwordless sudo** (`sudo -n`) for `systemctl` and for `sh`. apt-get runs inside
+  `sudo -n sh -c '...'`: sudo sees `sh`, so a sudoers rule that names only apt-get refuses it. A rule that
+  allows `sh` allows any command as root, so give it only to an account you would trust with root.
+  apt runs with
   `DEBIAN_FRONTEND=noninteractive` and `--force-confold`: nobody is there to answer a question about a
   changed config file, so the node keeps its own. The drain step's time limit is `--drain-timeout`
   plus two minutes.

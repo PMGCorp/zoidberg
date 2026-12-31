@@ -55,7 +55,10 @@ PostgreSQL example, or create them as you do now.
   **It leaves the admin a member of every client role it onboards**, with the right to become it (`SET ROLE`) but
   not to use its privileges without doing so (`INHERIT FALSE`: PostgreSQL's default would let the admin read every
   client's tables). Revoke it (`REVOKE <role> FROM <admin>`) when you don't want even that, after the database exists.
-- An ssh user (`user`) on the file server that can run `sudo -n` for `test`, `sh` and `cat` (and `mktemp`, `chmod`, `chgrp`, `mv` and `rm` in the folder's command).
+- An ssh user (`user`) on the file server that can run `sudo -n` for `test` and `sh`. The folder is made,
+  and its `.client` file read, inside `sudo -n sh -c '...'` (mktemp, chmod, chgrp, mv, rm, cat): sudo sees
+  `sh`, so a sudoers rule that names only those programs refuses it. A rule that allows `sh` allows any
+  command as root, so give it only to an account you would trust with root.
 - A DNS provider and a config repository of the shape in the action file, each with a token.
 
 ## Copy it into your tool

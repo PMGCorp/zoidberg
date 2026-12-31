@@ -103,7 +103,7 @@ func clientAccountOnboard() cli.Action {
 			{Name: "folder-host", Usage: "the file server's address for ssh; from the target", Required: true, Validate: checkHost},
 			{Name: "clients-dir", Usage: "the directory on the file server that holds a folder for each client, an absolute path; from the target", Required: true, Validate: checkPath},
 			{Name: "folder-group", Usage: "the group that owns the client's folder", Default: "clients", Validate: checkGroup},
-			{Name: "user", Usage: "the ssh user, which can run sudo -n without a password for install, sh, test and cat", Default: "deploy", Validate: checkUser},
+			{Name: "user", Usage: "the ssh user, which can run sudo -n without a password for test and sh (a root shell: the folder is made and read in it)", Default: "deploy", Validate: checkUser},
 			{Name: "dns-api", Usage: "the DNS provider's API address, such as https://dns.example.invalid/v1; from the target", Required: true, Validate: checkAPI},
 			{Name: "dns-token", Usage: "a secret reference to the DNS provider's token; from the target", Required: true, Validate: secret.RequireRef},
 			{Name: "zone", Usage: "the DNS zone, such as example.invalid; from the target", Required: true, Validate: checkZone},

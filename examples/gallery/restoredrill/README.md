@@ -57,8 +57,9 @@ and `--resume` continues once the cause is fixed. Alert on a run that failed, no
 
 ## How pg_restore signs in
 
-The restore runs on the scratch server itself, as `sudo -n -u postgres pg_restore ...` over the local
-socket with peer authentication: there is no password on a command line or in the environment. The SQL
+The restore runs on the scratch server itself, as `pg_restore ...` in a shell started with
+`sudo -n -u postgres sh -c '...'`, over the local socket with peer authentication: there is no password
+on a command line or in the environment. The SQL
 connections (`CREATE DATABASE`, the checks, `DROP DATABASE`) use `db-user` and the password reference, built
 into the connection string from `scratch-host` and `port`. `pg_restore` runs with `--single-transaction
 --exit-on-error`, so a restore is all or nothing: a failure leaves an empty database, never half a backup.
@@ -87,7 +88,10 @@ hand (`DROP DATABASE drill_...`) and run again.
   (`pg_dump -Fc` files, readable by the `postgres` user) and room to restore the biggest of them.
 - A PostgreSQL user (`db-user`) with `CREATEDB`, and the right to drop what it made. `postgres` must be able to
   `SET ROLE` to it, which a superuser can.
-- An ssh user (`user`) on it with `sudo -n` for `sh`, `test`, `mkdir`, `mv` and `-u postgres`.
+- An ssh user (`user`) on it with `sudo -n` for `test` and `sh` as root, and for `sh` as `postgres`. The
+  dumps are listed and restored in a shell as `postgres`, and the report is written in a shell as root
+  (mkdir, mv): sudo sees `sh`, so a sudoers rule that names only those programs refuses it. A rule that
+  allows `sh` as root allows any command as root, so give it only to an account you would trust with root.
 
 ## Copy it into your tool
 

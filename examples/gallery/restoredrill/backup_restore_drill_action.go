@@ -71,7 +71,7 @@ func backupRestoreDrill() cli.Action {
 			{Name: "newest-column", Usage: "a timestamp column of that table whose newest value shows how fresh the data is; from the target", Required: true, Validate: checkPGName},
 			{Name: "max-data-age-hours", Usage: "the newest value of that column must be younger than this (1 to 720)", Type: cli.Int, Default: "48", Validate: checkHours},
 			{Name: "report-dir", Usage: "the directory on the scratch server where the report <drill-id>.txt is written, an absolute path; from the target", Required: true, Validate: checkPath},
-			{Name: "user", Usage: "the ssh user, which can run sudo -n without a password for sh, test, mkdir, mv and for pg_restore as postgres", Default: "deploy", Validate: checkUser},
+			{Name: "user", Usage: "the ssh user, which can run sudo -n without a password for test and sh (a root shell), and for sh as postgres", Default: "deploy", Validate: checkUser},
 		},
 		Examples: []cli.Example{
 			{Args: "--target drill --drill-id drill_20261130 --dry-run", Text: "See whether the scratch server and the newest backup are what the drill needs, changing nothing"},
@@ -196,7 +196,7 @@ func backupRestoreDrill() cli.Action {
 				engine.Limit(engine.Purpose(&funcStep{
 					name: "restore-backup",
 					doc: "check: the database " + id + " was restored from the dump check-backup chose (its comment is that file), or the drill is finished\n" +
-						"apply: sudo -u postgres pg_restore --single-transaction --exit-on-error --no-owner --no-privileges --role " + v["db-user"] + " into " + id + ", then comment the database with the file, over the local socket",
+						"apply: in a shell as postgres (sudo -u postgres sh), pg_restore --single-transaction --exit-on-error --no-owner --no-privileges --role " + v["db-user"] + " into " + id + ", then comment the database with the file, over the local socket",
 					check: orFinished(func(ctx context.Context, env *engine.Env) (bool, error) {
 						dump, err := env.Output("check-backup", "dump")
 						if err != nil {

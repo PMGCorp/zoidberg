@@ -34,7 +34,7 @@ func webCertRotate() cli.Action {
 		Short: "Renew the certificate on a web server and reload nginx, so it serves the new one",
 		Params: []cli.Param{
 			{Name: "host", Usage: "the web server, a name or address with an optional :port; from the target", Required: true, Validate: checkHost},
-			{Name: "user", Usage: "the ssh user, which can run sudo -n without a password for certbot, openssl, nginx and systemctl (the checks read certbot's root-only files too)", Default: "deploy", Validate: checkUser},
+			{Name: "user", Usage: "the ssh user, which can run sudo -n without a password for openssl and sh (a root shell: certbot, nginx and systemctl run in it)", Default: "deploy", Validate: checkUser},
 			{Name: "site", Usage: "the name the site is served under, which nginx answers TLS for", Required: true, Validate: checkSite},
 			{Name: "cert-name", Usage: "certbot's name for the certificate (certbot certificates lists them)", Required: true, Validate: checkCertName},
 			{Name: "listen", Usage: "where nginx answers TLS for the site, host:port, as the server itself sees it", Default: "127.0.0.1:443", Validate: checkListen},

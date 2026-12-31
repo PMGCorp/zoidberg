@@ -92,7 +92,7 @@ certrotate web cert rotate --host <host> --site <site> --cert-name <cert-name>
 | Flag | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `--host` | string | yes |  | the web server, a name or address with an optional :port; from the target |
-| `--user` | string | no | `deploy` | the ssh user, which can run sudo -n without a password for certbot, openssl, nginx and systemctl (the checks read certbot's root-only files too) |
+| `--user` | string | no | `deploy` | the ssh user, which can run sudo -n without a password for openssl and sh (a root shell: certbot, nginx and systemctl run in it) |
 | `--site` | string | yes |  | the name the site is served under, which nginx answers TLS for |
 | `--cert-name` | string | yes |  | certbot's name for the certificate (certbot certificates lists them) |
 | `--listen` | string | no | `127.0.0.1:443` | where nginx answers TLS for the site, host:port, as the server itself sees it |
