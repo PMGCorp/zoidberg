@@ -997,7 +997,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		}
 		// The actions this one is made of are locked as a run of each alone would
 		// lock them, so that none is run on this target while this run changes it.
-		held, usesCtx, cancelUses, err := lockUses(ctx, st, tgt, act, strings.Join(path, " "), steps)
+		held, usesCtx, cancelUses, err := lockUses(ctx, st, tgt, act, strings.Join(path, " "), steps, env.Prompt)
 		defer cancelUses(nil)
 		if err != nil {
 			err = stopsFleet(lostErr(usesCtx, err))

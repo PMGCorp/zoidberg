@@ -51,10 +51,12 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
 	"github.com/PMGCorp/zoidberg/internal/fastwait"
+	"github.com/PMGCorp/zoidberg/internal/lockleft"
 	"github.com/PMGCorp/zoidberg/internal/printable"
 	"github.com/PMGCorp/zoidberg/internal/readback"
 	"github.com/PMGCorp/zoidberg/internal/stepkind"
@@ -573,7 +575,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		if err != nil {
 			return err
 		}
-		defer l.Close()
+		defer func() { lockleft.Close(l, cmp.Or(env.Prompt, out)) }()
 		lease = l
 		if lost := l.Lost(); lost != nil {
 			// A lock that can be lost stops the run, and the step in progress,

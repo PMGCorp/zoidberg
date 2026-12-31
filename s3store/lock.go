@@ -555,8 +555,8 @@ func (l *lease) verify(ctx context.Context) error {
 }
 
 // Close lets the lock go, unless it was lost, in which case it isn't ours to
-// delete.
-func (l *lease) Close() error {
+// delete. The error, when there is one, says that the lock may be left.
+func (l *lease) Close() (closed error) {
 	l.closeOnce.Do(func() {
 		l.stopRenewing()
 		l.timer.Stop()
@@ -572,14 +572,26 @@ func (l *lease) Close() error {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), wait)
 			defer cancel()
-			if err := l.d.s.del(ctx, l.d.lockKey(), etag); err != nil && ctx.Err() != nil {
-				l.d.s.failing.Store(true)
-			} else if err == nil {
+			err := l.d.s.del(ctx, l.d.lockKey(), etag)
+			var note string
+			switch {
+			case err == nil:
 				l.d.s.cutoff.Store(0)
+			case isNotFound(err):
+			case ctx.Err() != nil:
+				l.d.s.failing.Store(true)
+				note = l.d.mayBeLeft()
+			default:
+				// A lock that is another's or gone isn't ours to speak of; a
+				// renewal that landed late leaves ours on another version.
+				note = l.d.letGoTaken(context.Background(), l.token)
+			}
+			if note != "" {
+				closed = lockleft.Add(fmt.Errorf("letting go of lock %s: %w", l.d, err), note)
 			}
 		}
 	})
-	return nil
+	return closed
 }
 
 // write replaces the state with data (none, for no state) if no one has

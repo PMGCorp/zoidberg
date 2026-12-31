@@ -7,10 +7,12 @@ import (
 	"strings"
 
 	"encoding/json/v2"
+	"io"
 
 	"github.com/spf13/cobra"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/lockleft"
 	"github.com/PMGCorp/zoidberg/internal/printable"
 	"github.com/PMGCorp/zoidberg/store"
 )
@@ -24,7 +26,7 @@ func abandonAction(cmd *cobra.Command, dir store.Dir, path []string, tgt *target
 	if tgt != nil {
 		name += " on " + tgt.name
 	}
-	done, err := endPark(ctx, dir, tgt, values, reason, change, "")
+	done, err := endPark(ctx, leftDir{dir, cmd.ErrOrStderr()}, tgt, values, reason, change, "")
 	switch {
 	case errors.Is(err, engine.ErrLocked):
 		return withCode(ExitLocked, fmt.Errorf("a process holds the lock of %s: it is not parked, and --abandon waits for it to end", name))
@@ -100,4 +102,29 @@ func parkedRunID(ctx context.Context, dir store.Dir) string {
 		return ""
 	}
 	return st.RunID
+}
+
+// leftDir is a Dir whose locks warn on warn when one may be left: Abandon takes
+// its own and has nowhere to say it.
+type leftDir struct {
+	store.Dir
+	warn io.Writer
+}
+
+func (d leftDir) Lock(ctx context.Context) (store.Lease, error) {
+	l, err := d.Dir.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return leftLease{l, d.warn}, nil
+}
+
+type leftLease struct {
+	store.Lease
+	warn io.Writer
+}
+
+func (l leftLease) Close() error {
+	lockleft.Close(l.Lease, l.warn)
+	return nil
 }

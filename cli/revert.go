@@ -12,6 +12,7 @@ import (
 	"encoding/json/v2"
 
 	"github.com/PMGCorp/zoidberg/engine"
+	"github.com/PMGCorp/zoidberg/internal/lockleft"
 	"github.com/PMGCorp/zoidberg/internal/printable"
 	"github.com/PMGCorp/zoidberg/store"
 )
@@ -190,11 +191,12 @@ func (d *revertDir) Lock(ctx context.Context) (store.Lease, error) {
 	// A run stopped here ends as one stopped just before or after does: what
 	// the read says then is of the stop, not of the history.
 	if err != nil && ctx.Err() != nil {
-		return nil, errors.Join(ctx.Err(), lease.Close())
+		return nil, lockleft.Add(ctx.Err(), lockleft.Note(lease.Close()))
 	}
 	if err != nil {
+		err = lockleft.Add(err, lockleft.Note(lease.Close()))
 		d.refused = err
-		return nil, errors.Join(err, lease.Close())
+		return nil, err
 	}
 	if d.locked != nil {
 		d.locked(ctx)

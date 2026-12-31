@@ -25,6 +25,8 @@ This release only fixes. What each exit code means stays the same.
 
 **Changed:** every other request to a shared store now ends by itself too: after a minute in which nothing is sent or received, it fails with "the store didn't answer within 1m0s" and is not tried again. It waited until someone stopped it. A transfer that keeps moving, however slowly, is not cut off. A run whose state can't be saved exits as it does when the store answers with an error, and in a fleet stops the rollout, as does a state that can't be read. `apply` that gets no answer for the state of an earlier run now ends; it doesn't replace a state it couldn't read this way. `runs` and `runs export` end at the first log the store doesn't answer for.
 
+**Changed:** a command that can't let go of its lock in a shared store now says so on stderr: `warning: letting go of lock ... its lock may be left`, with how long until it lapses. It said nothing, and the next run found the target locked. The exit code is unchanged.
+
 **Changed:** `--revert` that can't read the run's history exits 1, as `apply` does. It exited 2, the code for a wrong command line.
 
 **Changed:** the diagrams in `<tool> docs` now say `has an undo` for a step that undoes itself, instead of `undo:` with the step's own name, and the legend on every page explains it. A tool's committed `DOCS.md` no longer matches the code after the upgrade, so `docs --check` fails: the `TestDocs` that `zoidberg init` writes fails in `go test ./...` until you regenerate the file once, with `go run . docs > DOCS.md`.
