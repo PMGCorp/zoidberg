@@ -126,11 +126,15 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   revert records it, and `apply` refuses when a run has made a newer change that the plan doesn't name.
   `--resume` of the revert asks again only about a run it hasn't asked about. When a history has no value for
   the parameter that names the thing, the question says the value is unknown. A newer history of an action the
-  tool no longer has gets a note and no question.
+  tool no longer has gets a note and no question. A history that may matter and can't be read stops the revert
+  with exit 1, also with `--yes`. A revert of a failed run replaces that run's state as soon as it starts, so
+  from then on the run can't be resumed, also when the revert stopped at the question ("nothing changed" is
+  about your systems).
 
   It can't see runs that keep their state in another store, actions without `Touches` (theirs or the reverted
-  one's), changes made by hand or by another tool, or a newer step that failed or was found done. Which run is
-  newer goes by the clocks of the machines that ran them.
+  one's), changes made by hand or by another tool, what a revert of an older run changed, runs on a target that
+  has since been renamed, or a newer step that failed or was found done. Which run is newer goes by the clocks
+  of the machines that ran them.
 - **With approved plans.** A target that needs a plan needs one for a revert as well: `--revert RUN
   --plan FILE` saves the revert as a plan, `plan show` says which run it undoes, `plan approve` and `apply FILE`
   work as for any plan, and `apply` undoes that run and nothing else. A plain `--revert` is refused with
@@ -155,7 +159,8 @@ run, a plan or a revert.
 
 The flag doesn't undo over a newer change. When another run has since changed something this one touched (the
 question under **Newest first**), nothing is undone, also under `--yes`: the run fails as it would without the
-flag and can be resumed, and it names the newer run and the `--revert ID` command that asks. `--output json` has
+flag and can be resumed, and it names the newer run and the `--revert ID` command that asks. Do one or the
+other: once that revert has started, the run can't be resumed. `--output json` has
 it as an `ask` and a failed `step` named `newer changes ...`, and the target's webhook gets an end that says the
 undo was not started.
 
