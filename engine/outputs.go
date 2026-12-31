@@ -163,6 +163,9 @@ func fingerprint(version string, steps []Step) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%d:%s", len(version), version) // length-prefixed: unambiguous
 	for _, s := range steps {
+		if g, ok := s.(*Gate); ok && g.aside {
+			continue
+		}
 		fmt.Fprintf(h, "%d:%s", len(s.Name()), s.Name())
 		fingerprintScope(h, s)
 	}

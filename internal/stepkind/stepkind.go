@@ -14,6 +14,11 @@ import (
 // only it can tell a wait.
 var Leaves func(s any) bool
 
+// Aside leaves the gate, an *engine.Gate, out of the process's fingerprint: it
+// asks about something beside the process, so a resume finds the same process
+// with it or without it. The engine sets it.
+var Aside func(gate any)
+
 // Note names the steps an undo, as flag runs one, would leave as changed. names
 // must hold at least one.
 func Note(flag string, names []string) string {

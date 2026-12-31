@@ -75,7 +75,7 @@ measured line, so they look at the service themselves.
 
 `--revert RUN`, with the run's ID from `deployrollback runs` and the target and values the run had, puts
 `--bad-version` on again (`put-bad-version-back`), for a rollback made by mistake and caught
-early. It restores the version and nothing else: data the bad release changed stays changed, and the
+early. When a newer run has since changed the same service with other values, the revert asks first. It restores the version and nothing else: data the bad release changed stays changed, and the
 status post and follow-up are not taken back (`not-undone`, exit code 1), because no API can.
 
 ## What you need

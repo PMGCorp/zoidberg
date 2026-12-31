@@ -36,6 +36,8 @@ type revert struct {
 	// is what the run's lock said before the log was read.
 	unended bool
 	lock    lockState
+	// undoes is set when a step here has an undo to run.
+	undoes bool
 	// marked are the steps an operator marked done by hand: the run didn't change them.
 	marked []string
 	// unfinished is set when the run didn't end well: it failed, or was killed.
@@ -120,6 +122,10 @@ func revertOf(ctx context.Context, dir store.Dir, run string, steps []engine.Ste
 		return nil, err
 	}
 	rv := &revert{id: id, steps: engine.Revert(steps, changes.Changed), marked: changes.MarkedDone, unfinished: changes.Result != "ok", unended: changes.Unended, lock: lock}
+	rv.undoes = slices.ContainsFunc(changes.Changed, func(name string) bool {
+		i := slices.IndexFunc(steps, func(s engine.Step) bool { return s.Name() == name })
+		return i >= 0 && engine.UndoOf(steps[i]) != nil
+	})
 	// What the run had as steps: the action's, with the gate of a target that
 	// asks for a yes first.
 	ran := asRan(o.Version, steps, o.Target, changes.Process)
@@ -209,6 +215,10 @@ type revertDir struct {
 	o     engine.Options
 	// locked, when set, is called once the check has passed.
 	locked func(context.Context)
+	// look, when set, looks over the other logs again, and newer is the runs it
+	// found before the lock.
+	look  func(context.Context) (newerRuns, error)
+	newer []string
 	// refused is why Lock gave no lock after taking it.
 	refused error
 }
@@ -225,6 +235,12 @@ func (d *revertDir) Lock(ctx context.Context) (store.Lease, error) {
 	now, err := revertOf(ctx, d.Dir, d.rv.id, d.steps, d.o)
 	if err == nil && now.history() != d.rv.history() {
 		err = fmt.Errorf("the history of run %s %w", short(d.rv.id), errRevertStale)
+	}
+	if err == nil && d.look != nil {
+		var found newerRuns
+		if found, err = d.look(ctx); err == nil && !slices.Equal(found.ids(), d.newer) {
+			err = fmt.Errorf("the newer changes to what run %s touched %w", short(d.rv.id), errRevertStale)
+		}
 	}
 	// A run stopped here ends as one stopped just before or after does: what
 	// the read says then is of the stop, not of the history.
@@ -335,7 +351,10 @@ func loggedNotUndone(ctx context.Context, audit store.Audit, revert string) ([]s
 // as a revert of it, which runs after the failed run ended and is a run of its
 // own. It returns the failure, with what went wrong undoing it if something did;
 // whole says that every step the run changed was undone.
-func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, failure error, code func(context.Context, error) int, hook func() *webhook) (whole bool, err error) {
+// It doesn't start when look finds newer changes to what the run touched: a
+// person has to be asked about those, and the --yes a run was given doesn't
+// answer for them.
+func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, look func(context.Context) (newerRuns, error), failure error, code func(context.Context, error) int, hook func() *webhook) (whole bool, err error) {
 	rv, err := revertOf(ctx, o.Dir, id, steps, o)
 	if err != nil {
 		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", err))
@@ -346,6 +365,32 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 			rv.noteHalf(env.Prompt)
 		}
 		return false, failure
+	}
+	if rv.undoes {
+		found, err := look(ctx)
+		if err != nil {
+			return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w; nothing was undone", err))
+		}
+		for _, note := range found.notes {
+			fmt.Fprintf(env.Prompt, "note: %s\n", note)
+		}
+		if len(found.runs) > 0 {
+			fmt.Fprintln(env.Prompt, found.question(id))
+			err := fmt.Errorf("nothing was undone: %s changed since what run %s touched; to undo it anyway: --revert %s", found.named(), short(id), id)
+			// Where the undo of a run nobody watches would have been read: as
+			// a gate that couldn't be asked, and on the webhook.
+			if env.Events != nil {
+				gate := found.gate(id)
+				e := engine.Event{V: engine.EventVersion, RunID: id, Step: gate.StepName}
+				ask, failed := e, e
+				ask.Event, ask.Kind, ask.Text = "ask", "gate", gate.Summary
+				failed.Event, failed.Result, failed.Error = "step", engine.Failed, err.Error()
+				env.Events(ask)
+				env.Events(failed)
+			}
+			hook().notStarted(ctx, err)
+			return false, errors.Join(failure, err)
+		}
 	}
 	fmt.Fprintf(env.Prompt, "run %s failed; undoing the steps it changed\n", id)
 	rv.noteMarked(env.Prompt)
