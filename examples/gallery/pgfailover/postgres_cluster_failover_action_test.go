@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/PMGCorp/zoidberg/cli"
 	"github.com/PMGCorp/zoidberg/engine"
@@ -596,5 +597,60 @@ func TestADryRunOfAFirstRunGoesThrough(t *testing.T) {
 	res.AssertOK()
 	if p.promotions+p.edits+p.restarts != 0 {
 		t.Errorf("a dry run changed something")
+	}
+}
+
+// hungRestart is the fake host with a restart command that never returns: it
+// counts the commands, and ends each when the step's time is over.
+type hungRestart struct {
+	sshexec.Executor
+	restarts *int
+}
+
+func (h hungRestart) Run(ctx context.Context, command string) ([]byte, []byte, error) {
+	if !strings.Contains(command, "'restart'") {
+		return h.Executor.Run(ctx, command)
+	}
+	*h.restarts++
+	<-ctx.Done()
+	return nil, nil, ctx.Err()
+}
+
+// quick is the action with little time for its step restart-app.
+func quick(a cli.Action) cli.Action {
+	build := a.Build
+	a.Build = func(v cli.Values) ([]engine.Step, error) {
+		steps, err := build(v)
+		for i, s := range steps {
+			if s.Name() == "restart-app" {
+				l := engine.LimitsOf(s)
+				l.Timeout = 200 * time.Millisecond
+				steps[i] = engine.Limit(s, l)
+			}
+		}
+		return steps, err
+	}
+	return a
+}
+
+// A restart command that times out fails the step, and isn't run again.
+func TestFailoverARestartThatTimesOutIsNotRunAgain(t *testing.T) {
+	p := newPG()
+	p.oldActive, p.oldListening = "inactive", false
+	failover(t, p)
+	restarts, host := 0, sshHost
+	sshHost = func(h, u string) sshexec.Executor { return hungRestart{host(h, u), &restarts} }
+	tool := processtest.New(t, quick(postgresClusterFailover())).Answer("confirm-failover", true).Answer("fence-old-primary", true).Answer("rebuild-old-primary", true).FastWaits()
+	tool.Run(values).AssertFailed("restart-app", "timed out after 200ms")
+	if restarts != 1 {
+		t.Fatalf("restart commands: %d", restarts)
+	}
+	// The restart had worked after all: --resume looks first.
+	if _, _, err := p.ssh(appHostName)("'sudo' '-n' 'systemctl' 'restart' 'shop'"); err != nil {
+		t.Fatal(err)
+	}
+	tool.Resume(values).AssertOK()
+	if restarts != 1 {
+		t.Errorf("restart commands after --resume: %d", restarts)
 	}
 }

@@ -29,6 +29,8 @@ This release only fixes. What each exit code means stays the same.
 
 **Changed:** a fleet that a rule or its store stops after every target has started no longer says `the rest weren't started`, and its `fleet` event has no `stopped` field then.
 
+**Changed:** an error marked with `engine.NoRetry` is no longer tried again when the call that returned it had run past the step's timeout. It was, up to the step's `Attempts`, so a change that hung could be made again. It shows in steps of your own that have a timeout and attempts and return `engine.NoRetry`. An HTTP or script step is affected only when its time runs out after the request or the script has ended, while its outputs are being read.
+
 **Changed:** `--revert` that can't read the run's history exits 1, as `apply` does. It exited 2, the code for a wrong command line.
 
 **Changed:** the diagrams in `<tool> docs` now say `has an undo` for a step that undoes itself, instead of `undo:` with the step's own name, and the legend on every page explains it. The legend also tells a manual step and a gate by what the diagram says on them, `by hand` and `asks a person`, instead of by their shapes. A tool's committed `DOCS.md` no longer matches the code after the upgrade, so `docs --check` fails: the `TestDocs` that `zoidberg init` writes fails in `go test ./...` until you regenerate the file once, with `go run . docs > DOCS.md`.
