@@ -317,6 +317,65 @@ func TestNoRetry(t *testing.T) {
 	}
 }
 
+// hangs is a step whose Check or Apply, as phase says, runs until its time is
+// over and then returns the context's error, marked with NoRetry or not.
+type hangs struct {
+	fakeStep
+	phase  string
+	marked bool
+}
+
+func (h *hangs) wait(ctx context.Context, phase string) error {
+	if h.phase != phase {
+		return nil
+	}
+	<-ctx.Done()
+	if h.marked {
+		return NoRetry(ctx.Err())
+	}
+	return ctx.Err()
+}
+
+func (h *hangs) Check(ctx context.Context, _ *Env) (bool, error) {
+	h.checks++
+	return false, h.wait(ctx, "check")
+}
+
+func (h *hangs) Apply(ctx context.Context, _ *Env) error {
+	h.applies++
+	return h.wait(ctx, "apply")
+}
+
+// A call that ran out of time keeps its NoRetry mark: a marked one isn't tried
+// again, an unmarked one is, and both are a *TimeoutError.
+func TestNoRetryOnATimeout(t *testing.T) {
+	for _, phase := range []string{"apply", "check"} {
+		for _, marked := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/marked=%v", phase, marked), func(t *testing.T) {
+				h := &hangs{name: "x", phase: phase, marked: marked}
+				s := Limit(h, Limits{Timeout: 20 * time.Millisecond, Attempts: 3, Wait: time.Millisecond})
+				err := (&Runner{Steps: []Step{s}}).Run(t.Context(), &Env{})
+				if _, ok := errors.AsType[*TimeoutError](err); !ok || !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("err = %v, want a *TimeoutError", err)
+				}
+				if got, want := err.Error(), `step "x": `+phase+`: timed out after 20ms`; got != want {
+					t.Errorf("err = %q, want %q", got, want)
+				}
+				calls, want := h.checks, 3
+				if phase == "apply" {
+					calls = h.applies
+				}
+				if marked {
+					want = 1
+				}
+				if calls != want {
+					t.Errorf("%s was called %d times, want %d", phase, calls, want)
+				}
+			})
+		}
+	}
+}
+
 // madeByCheck is a step whose Check is its change.
 type madeByCheck struct{ *flaky }
 

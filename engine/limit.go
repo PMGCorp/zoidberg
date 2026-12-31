@@ -180,7 +180,7 @@ func (l *wrapped) Describe(ctx context.Context, env *Env) (text string, err erro
 }
 
 // bounded runs call with the timeout, and turns the error of a call that
-// ran out of time into a *TimeoutError.
+// ran out of time into a *TimeoutError, which keeps a NoRetry mark.
 func (l *wrapped) bounded(ctx context.Context, call func(context.Context) error) error {
 	if l.limits.Timeout <= 0 {
 		return call(ctx)
@@ -189,7 +189,11 @@ func (l *wrapped) bounded(ctx context.Context, call func(context.Context) error)
 	defer cancel()
 	err := call(callCtx)
 	if err != nil && callCtx.Err() != nil && ctx.Err() == nil {
-		return &TimeoutError{After: l.limits.Timeout}
+		timedOut := &TimeoutError{After: l.limits.Timeout}
+		if isNoRetry(err) {
+			return NoRetry(timedOut)
+		}
+		return timedOut
 	}
 	return err
 }
