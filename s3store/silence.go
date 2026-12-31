@@ -16,7 +16,9 @@ import (
 
 // requestTimeout is how long a request may wait on the store with no byte sent
 // or received before it is given up. It is for each try of each request, and a
-// transfer that keeps moving, however slowly, never runs into it.
+// transfer that keeps moving doesn't run into it. The end of an upload is the
+// exception: it waits in the system's buffers, out of sight, and has to get
+// through and be answered within it.
 var requestTimeout = time.Minute
 
 // silenceClient gives up on a request the store has gone silent on. The SDK
@@ -66,15 +68,6 @@ func (s silenceClient) Do(r *http.Request) (*http.Response, error) {
 	r = r.WithContext(ctx)
 	if r.Body != nil && r.Body != http.NoBody {
 		r.Body = sentBody{r.Body, sent}
-		if get := r.GetBody; get != nil {
-			r.GetBody = func() (io.ReadCloser, error) {
-				body, err := get()
-				if err != nil {
-					return nil, err
-				}
-				return sentBody{body, sent}, nil
-			}
-		}
 	}
 	resp, err := s.c.Do(r)
 	mu.Lock()
