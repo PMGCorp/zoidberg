@@ -793,3 +793,18 @@ func TestExportFindsALogByItsLastRecordBeforeNULs(t *testing.T) {
 		t.Errorf("the run of the last record is in the period: %v %v\n%s", rows, rerr, errOut)
 	}
 }
+
+// The help of --result names every result it takes.
+func TestExportHelpNamesEveryResult(t *testing.T) {
+	out, _, err := execute(t.Context(), t.TempDir(), nil, strings.NewReader(""), "runs", "export", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, help, _ := strings.Cut(out, "only runs with this result: ")
+	help, _, _ = strings.Cut(help, "\n")
+	for _, result := range exportResults {
+		if !strings.Contains(help, result) {
+			t.Errorf("--result doesn't name %s: %q", result, help)
+		}
+	}
+}

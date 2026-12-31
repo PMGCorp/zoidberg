@@ -367,8 +367,9 @@ By default each machine keeps its own state, locks and history (`--state-dir`). 
 the same tool from several machines can keep them in one S3 bucket instead (AWS S3, or a
 server that speaks its API, such as MinIO or Cloudflare R2). Then, across machines:
 
-- the lock is shared: two people can't run the same action against the same target at once, nor
-  two actions that [lock the same thing](../concepts.md#locking-what-an-action-changes);
+- the lock is shared: two people can't run the same action with the same values against the same
+  target at once, nor two runs that [lock the same thing](../concepts.md#locking-what-an-action-changes),
+  whatever their values or actions;
 - `runs`, `runs show`, `runs report` and the change records show everyone's runs, and a run
   that someone started can be continued with `--resume` by someone else, recorded as theirs;
 - an approved plan is applied once whichever machine applies it, and `--revert` sees a later run
