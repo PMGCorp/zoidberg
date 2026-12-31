@@ -376,7 +376,7 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 		}
 		if len(found.runs) > 0 {
 			fmt.Fprintln(env.Prompt, found.question(id))
-			err := fmt.Errorf("nothing was undone: %s changed since what run %s touched; resume it, or undo it anyway with --revert %s, not both: once a revert starts, the run can't be resumed", found.named(), short(id), id)
+			err := fmt.Errorf("nothing was undone: %s changed since what run %s touched; resume it or undo it anyway, not both, as once a revert starts the run can't be resumed. To undo it anyway: --revert %s", found.named(), short(id), id)
 			// Where the undo of a run nobody watches would have been read: as
 			// a gate that couldn't be asked, and on the webhook.
 			if env.Events != nil {
