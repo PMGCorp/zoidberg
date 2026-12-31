@@ -77,6 +77,8 @@ func postgresRoleRotate() cli.Action {
 	return cli.Action{
 		Name:  "rotate",
 		Short: "Move an application to a new database password with no failed connections: set it on the spare role, store it, restart the application, disable the old role",
+		// Two rotations of one secret at once could disable the role the other has just moved the application to.
+		Touches: []cli.Touch{{What: "app-secret", Param: "secret-name"}},
 		Params: []cli.Param{
 			{Name: "host", Usage: "the PostgreSQL server, a host name or address without a port; from the target", Required: true, Validate: checkBareHost},
 			{Name: "port", Usage: "the port PostgreSQL listens on", Type: cli.Int, Default: "5432", Validate: checkPort},

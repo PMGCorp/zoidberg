@@ -61,6 +61,8 @@ func employeeAccountOffboard() cli.Action {
 	return cli.Action{
 		Name:  "offboard",
 		Short: "Look up an employee at the identity provider, and after a confirmation suspend the account, end its sessions, deactivate its SaaS account and remove it from the GitHub organization; a person collects the equipment and hands over the files",
+		// One person is offboarded by one run at a time, whatever GitHub login it was given.
+		Touches: []cli.Touch{{What: "employee", Param: "employee"}},
 		Params: []cli.Param{
 			{Name: "employee", Usage: "the employee's user name at the identity provider, such as jo.smith@example.invalid; exactly one account must have it", Required: true, Validate: checkEmployee},
 			{Name: "github-login", Usage: "the employee's GitHub login; leave it out when they have none in the organization", Validate: checkLogin},

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/PMGCorp/zoidberg/cli"
+	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/httpexec"
 	"github.com/PMGCorp/zoidberg/processtest"
 	"github.com/PMGCorp/zoidberg/secret"
@@ -496,4 +499,49 @@ func TestADryRunOfAFirstRunGoesThrough(t *testing.T) {
 	if len(w.log) != 0 {
 		t.Errorf("a dry run changed something")
 	}
+}
+
+// duringStep runs f, the first time it is checked: its run holds then what it
+// holds at its question.
+type duringStep struct{ f func() }
+
+func (s *duringStep) Name() string { return "during" }
+
+func (s *duringStep) Check(context.Context, *engine.Env) (bool, error) {
+	if f := s.f; f != nil {
+		s.f = nil // the runs f starts check the step too
+		f()
+	}
+	return true, nil
+}
+
+func (s *duringStep) Apply(context.Context, *engine.Env) error { return nil }
+
+// While one run waits, a run of the same client, with another address is refused.
+// The action's steps are left out: what a run holds is what Touches says.
+func TestTwoRunsDontChangeOneThing(t *testing.T) {
+	act := clientAccountOnboard()
+	during := &duringStep{}
+	act.Build = func(cli.Values) ([]engine.Step, error) { return []engine.Step{during}, nil }
+	tool := processtest.New(t, act)
+	during.f = func() {
+		second := func() cli.Values {
+			v := maps.Clone(values)
+			v["address"] = "192.0.2.31"
+			return v
+		}()
+		res := tool.Args(second)
+		res.AssertCode(cli.ExitLocked)
+		if !strings.Contains(res.Stderr, "client acme-corp") {
+			t.Errorf("the refusal doesn't name client acme-corp:\n%s", res.Stderr)
+		}
+		// Another one is left free.
+		elsewhere := func() cli.Values {
+			v := maps.Clone(values)
+			v["client"] = "other-corp"
+			return v
+		}()
+		tool.Args(elsewhere).AssertOK()
+	}
+	tool.Run(values).AssertOK()
 }

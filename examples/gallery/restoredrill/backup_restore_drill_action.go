@@ -55,6 +55,8 @@ func backupRestoreDrill() cli.Action {
 	return cli.Action{
 		Name:  "drill",
 		Short: "Restore the newest backup into a scratch database on a scratch server, check the data, write a report and drop the scratch database",
+		// Two drills with one scratch database at once would drop it under each other.
+		Touches: []cli.Touch{{What: "scratch-database", Param: "drill-id"}},
 		Params: []cli.Param{
 			{Name: "scratch-host", Usage: "the scratch server, a host name or address without a port: the database, the dumps' disk and pg_restore are all here; from the target", Required: true, Validate: checkBareHost},
 			{Name: "port", Usage: "the port PostgreSQL listens on at the scratch server", Type: cli.Int, Default: "5432", Validate: checkPort},

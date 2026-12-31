@@ -39,7 +39,7 @@ Every action checks each step before changing anything, and takes these flags:
 | 1 | A step failed or was refused, or the run couldn't keep its state. `--resume` continues the run. |
 | 2 | A wrong command line, or a `--resume` that can't continue. |
 | 3 | A step needed a person, and the run couldn't ask. |
-| 4 | Another run of the same action holds the lock, this run lost its lock, or a revert found the history changed as it started. |
+| 4 | Another run of the same action holds the lock, or a run holds something this one locks; this run lost a lock it held; or a revert found the history changed as it started. |
 | 5 | A dry run with `--exit-code`, or `check`, found a step that would change something. |
 | 6 | `check` couldn't check an action (a check failed, or a run of it, or one that holds what it changes, is in progress), or checked none. |
 | 7 | The target's maintenance window is closed, and `--outside-window` wasn't given. |
@@ -126,6 +126,8 @@ passwordrotate postgres role rotate --target staging --role-new app_b --role-old
 # Rotate prod from app_a to app_b; the next rotation is --role-new app_a --role-old app_b
 passwordrotate postgres role rotate --target prod --role-new app_b --role-old app_a --new-password env:APP_DB_PASSWORD
 ```
+
+Locks the app-secret that `--secret-name` names: while it runs, no other run that locks one of these starts.
 
 Steps, as built for the command above:
 

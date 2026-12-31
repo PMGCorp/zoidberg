@@ -75,7 +75,8 @@ demo](https://github.com/PMGCorp/zoidberg/blob/main/docs/try-the-demo.md) runs a
 - **Safe to repeat.** A step whose check says it is done is skipped. [Writing
   actions](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/writing-actions.md)
 - **Resume, locks and history.** A failed run continues where it stopped, a second run of the
-  same action is refused while one is going, and `runs` lists who did what. [Run
+  same action with the same values is refused while one is going (what else it must not run beside, an
+  action [declares in `Touches`](https://github.com/PMGCorp/zoidberg/blob/main/docs/concepts.md#locking-what-an-action-changes)), and `runs` lists who did what. [Run
   history](https://github.com/PMGCorp/zoidberg/blob/main/docs/guides/run-history.md)
 - **Working as a team.** A team can share run state, locks and history through an S3-compatible bucket, with no
   server to run. [Working in a

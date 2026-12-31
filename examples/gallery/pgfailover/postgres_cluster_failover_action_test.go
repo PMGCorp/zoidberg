@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -653,4 +654,42 @@ func TestFailoverARestartThatTimesOutIsNotRunAgain(t *testing.T) {
 	if restarts != 1 {
 		t.Errorf("restart commands after --resume: %d", restarts)
 	}
+}
+
+// duringStep runs f, the first time it is checked: its run holds then what it
+// holds at its question.
+type duringStep struct{ f func() }
+
+func (s *duringStep) Name() string { return "during" }
+
+func (s *duringStep) Check(context.Context, *engine.Env) (bool, error) {
+	if f := s.f; f != nil {
+		s.f = nil // the runs f starts check the step too
+		f()
+	}
+	return true, nil
+}
+
+func (s *duringStep) Apply(context.Context, *engine.Env) error { return nil }
+
+// While one run waits, a run of the same cluster, to another standby is refused.
+// The action's steps are left out: what a run holds is what Touches says.
+func TestTwoRunsDontChangeOneThing(t *testing.T) {
+	act := postgresClusterFailover()
+	during := &duringStep{}
+	act.Build = func(cli.Values) ([]engine.Step, error) { return []engine.Step{during}, nil }
+	tool := processtest.New(t, act)
+	during.f = func() {
+		second := func() cli.Values {
+			v := maps.Clone(values)
+			v["candidate"] = "standby-2.example.invalid"
+			return v
+		}()
+		res := tool.Args(second)
+		res.AssertCode(cli.ExitLocked)
+		if !strings.Contains(res.Stderr, "database") {
+			t.Errorf("the refusal doesn't name database:\n%s", res.Stderr)
+		}
+	}
+	tool.Run(values).AssertOK()
 }
