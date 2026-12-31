@@ -130,6 +130,7 @@ Steps, as built for the command above:
    The run changes the version, waits up to 10 minutes for the error rate to be under 1%, and a person posts the status.
    Going back can be undone with --revert, which puts \<bad-version> on again; it doesn't undo what \<bad-version> changed in data.
 
+   Then it shows text it reads at that moment.
 3. `roll-back`: the change that stops the failures
 
    ```

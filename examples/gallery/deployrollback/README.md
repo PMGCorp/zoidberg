@@ -44,7 +44,7 @@ change `state`, `health` and `versionStep`, and the tests follow, because their 
 | Step | Done when | What it can't see |
 |---|---|---|
 | `diagnose` | (only reads, before any question) the service runs `--bad-version` or `--good-version`, and the run shows which, and its error rate; a third version, a health with no `error_rate`, a rate outside 0 to 1, or an answer that is not 200 fails the run here, and nothing is changed | why it fails: only that it does; and whether the platform's recent window is long enough to mean anything |
-| `confirm-rollback` | a person says yes (asked on every run) | |
+| `confirm-rollback` | a person says yes (asked on every run), to a question that holds the error rate read then | |
 | `roll-back` | the service runs `--good-version`; the step reads the version again after the change, and a platform that answers ok and changes nothing fails the step | what the version change did to anything but the version: a migration that ran with `--bad-version` stays |
 | `wait-for-recovery` | the service runs `--good-version` and its error rate is under `--max-error-percent` (strictly: exactly at the limit is not under it), looked at every 15 seconds for at most `--within` minutes; while it waits it says what it sees | errors the platform's health doesn't count: a failure the load balancer hides, a queue that is filling instead |
 | `post-status-and-open-follow-up` | never: a person is asked on every run | whether you did it |
@@ -54,15 +54,18 @@ change and the wait find their work done, and only the question and the person's
 
 ## What the person deciding sees
 
-The reading is printed to the person running the process, before the question: `checkout runs v42 (the bad
-version), and 8.3% of its requests fail; the limit is 1%.` The rate is shown to two decimals (0.99% is under a limit of 1%, 1.04% is not). The question itself is written when the steps are
-built, before anything is read, so it names the service, the two versions and the limit, and **not the
-measured rate**. That is a limit of what zoidberg can do today (a confirmation shows a fixed text, not a
-value a step read): the number is on the screen of the person running it, not in the question or the
-record of the confirmation. Prod has no second person for that reason too: the one on call decides with the
-number in front of them, and an incident can't wait for someone else to find it. A team that needs a
-second person adds a confirm rule, as in [offboard](../offboard/README.md#the-second-person), and then the
-other person sees only the fixed text.
+The reading is printed to the person running the process, before any question: `checkout runs v42 (the bad
+version), and 8.3% of its requests fail; the limit is 1%.` The rate is shown to two decimals (0.99% is under a
+limit of 1%, 1.04% is not). The question then reads the service again at the moment it asks, and holds what it
+found under its summary: `Read just now: checkout runs v42, and 8.3% of its requests fail; the limit is 1%.`
+(`Gate.Measured`, in the action.) If the platform has stopped answering by then, the question says it couldn't read and still
+asks, since that may be why you are rolling back. The `ask` event (`--output json`) and a saved plan hold the
+question with that line, a plan as it was when it was made; the audit log records who said yes, not the rate.
+
+Prod has no second person: the one on call decides with the number in front of them, and an incident can't
+wait for someone else to find it. A team that needs a second person adds a confirm rule, as in
+[offboard](../offboard/README.md#the-second-person). That person confirms with the summary and without the
+measured line, so they look at the service themselves.
 
 ## Undo
 
