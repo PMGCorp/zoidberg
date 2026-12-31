@@ -92,10 +92,10 @@ flowchart TD
     s5 --> s6
 ```
 
-- A rectangle is a step the run does itself, a slanted box is a manual step, and a diamond is
-  a gate: the run asks a person before it goes on.
-- A step with [limits](timeouts-and-retries.md) shows them on a second line, and a step with an
-  [undo](rollback.md) shows `undo:` and what `--revert` runs.
+- A step that says `by hand` is a manual step, and one that says `asks a person` is a gate: the
+  run asks before it goes on. Every other step the run does itself.
+- A step with [limits](timeouts-and-retries.md) says them under its name, and a step with an
+  [undo](rollback.md) says `undo:` and what `--revert` runs.
 - The first node lists the parameters the action takes, and a step whose check says it is
   already done is skipped on a run: the diagram shows the order, not what one run does.
 - An action built from parameters is drawn from the steps `docs` lists, which are the steps

@@ -177,10 +177,11 @@ func kindOf(s engine.Step) stepKind {
 
 // diagramLegend explains the pictures; docs writes it once, when any action
 // has one.
-const diagramLegend = "Each action starts with a diagram of its steps, in the order they run. A rectangle is a step the run does " +
-	"itself, a slanted box is one a person does by hand, and a diamond is a confirmation: the run asks before it goes on. " +
-	"A line `undo:` names what `--revert` runs for the step, and `has an undo` marks a step that undoes itself; " +
-	"a line with a time or a number of tries is the step's limit. " +
+const diagramLegend = "Each action starts with a diagram of its steps, in the order they run. A step that says `by hand` is one " +
+	"a person does, and one that says `asks a person` is a confirmation: the run asks before it goes on. Every other step the run " +
+	"does itself; where the steps of a used action are drawn as one, it says `asks a person` when any of them needs one. " +
+	"`undo:` names what `--revert` runs for the step, `has an undo` marks a step that undoes itself, " +
+	"and a time or a number of tries is the step's limit. " +
 	"A step whose check says it is already done is skipped when the action runs, so the diagram shows the order and not what one run does."
 
 // quote is a whole label, quoted and escaped.
