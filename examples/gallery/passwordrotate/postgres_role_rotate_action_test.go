@@ -444,9 +444,21 @@ func TestRotateStopsWhenTheNewPasswordIsStillRefused(t *testing.T) {
 	w := newWorld()
 	w.badPassword = map[string]bool{"app_b": true}
 	res := rotation(t, w).Run(values)
-	res.AssertFailed("set-new-password", "app_b still can't log in after ALTER ROLE: check pg_hba.conf and its CONNECT privilege on postgres. The secret and the application were not touched")
+	res.AssertFailed("set-new-password", "app_b still can't log in after ALTER ROLE: check pg_hba.conf, its CONNECT privilege on postgres, and whether its VALID UNTIL date has passed (ALTER ROLE here doesn't change it). The secret and the application were not touched")
 	if w.store != (creds{"app_a", oldPassword}) || w.restarts != 0 || w.count("put-secret") != 0 || !w.roles["app_a"].login {
 		t.Errorf("the secret %+v, restarts %d, changes %v", w.store, w.restarts, w.log)
+	}
+}
+
+// Before the apply a refused password is only "not done": a role-new that can
+// already log in, with another password, gets the new one and is rotated to.
+func TestRotateARoleWithAnotherPasswordIsRotated(t *testing.T) {
+	w := newWorld()
+	v, _ := sqlexec.ScramSHA256(oldPassword)
+	w.roles["app_b"] = &role{login: true, verifier: v}
+	rotation(t, w).Run(values).AssertOK()
+	if w.count("set-password") != 1 || w.store != (creds{"app_b", newPassword}) {
+		t.Errorf("the secret %+v, changes %v", w.store, w.log)
 	}
 }
 

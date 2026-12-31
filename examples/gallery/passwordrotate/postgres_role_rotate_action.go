@@ -193,7 +193,7 @@ func postgresRoleRotate() cli.Action {
 							return false, fmt.Errorf("the server refuses %s although the catalog says it can log in: check pg_hba.conf and its CONNECT privilege on %s (%w)", newRole, v["database"], err)
 						}
 						if err == nil && !ok && engine.Rechecking(ctx) {
-							return false, fmt.Errorf("%s still can't log in after ALTER ROLE: check pg_hba.conf and its CONNECT privilege on %s. The secret and the application were not touched", newRole, v["database"])
+							return false, fmt.Errorf("%s still can't log in after ALTER ROLE: check pg_hba.conf, its CONNECT privilege on %s, and whether its VALID UNTIL date has passed (ALTER ROLE here doesn't change it). The secret and the application were not touched", newRole, v["database"])
 						}
 						return ok, err
 					},
