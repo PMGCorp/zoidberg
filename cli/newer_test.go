@@ -34,6 +34,7 @@ type newerWorld struct {
 	// older or a newer version of the tool would.
 	without, untouched bool
 	all                bool // a service is one thing on every target
+	renamed            bool // deploy is called ship
 }
 
 const newerConfig = `{"targets": {
@@ -104,6 +105,9 @@ func (w *newerWorld) deploy() Action {
 	if w.untouched {
 		a.Touches = nil
 	}
+	if w.renamed {
+		a.Name = "ship"
+	}
 	return a
 }
 
@@ -130,7 +134,7 @@ func (w *newerWorld) systems() []System {
 		}},
 	}
 	if !w.without {
-		use := Use{Path: "s r deploy", Action: w.deploy}
+		use := Use{Path: "s r " + w.deploy().Name, Action: w.deploy}
 		// composite uses u, unless good is "own": then it only labels.
 		composite := func(name string, u Use, touches []Touch, with func(v Values) Values) Action {
 			return Action{Name: name, Uses: []Use{u}, Params: params, Touches: touches, Build: func(v Values) ([]engine.Step, error) {
@@ -653,6 +657,16 @@ func TestARevertAsksAboutAUseWithoutLoggedValues(t *testing.T) {
 			t.Errorf("%v\n%s", err, got)
 		}
 	})
+}
+
+// A log names a used action by the path it had then: renamed since, it may
+// have touched the same thing.
+func TestARevertAsksAboutAUseRenamedSince(t *testing.T) {
+	w := newNewerWorld(t)
+	r1 := w.rollback("checkout", "v41")
+	r2 := w.ran("s", "r", "release", "--service", "checkout", "--good", "v40")
+	w.renamed = true
+	w.asks(r1, []string{"run " + r2[:8] + ", s r release", "shares service (value unknown, so it may be the same one)"}, "--non-interactive")
 }
 
 // The gate's name stays short, and a name covers no run it wasn't made of.
