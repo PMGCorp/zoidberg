@@ -159,7 +159,7 @@ Steps, as built for the command above:
 
    ```
    check: <host> has a client session of <app-name> as <role-new>
-   apply: sudo systemctl restart <app-unit> on <app-host>
+   apply: sudo systemctl restart <app-unit> on <app-host>, once in a run; the further tries only check
    ```
 
 6. `wait-old-sessions-gone`: nothing of the application is left on the old role (waits up to 2m for its check to say done, checking every 5s)

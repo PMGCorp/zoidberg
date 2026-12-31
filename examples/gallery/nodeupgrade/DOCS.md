@@ -172,7 +172,7 @@ Steps, as built for the command above:
 
    ```
    check: the node reports kubelet v<version>
-   apply: sudo systemctl restart kubelet, on <host>
+   apply: sudo systemctl restart kubelet, on <host>, once in a run; the further tries only check
    ```
 
 8. `wait-ready`: the node is back in service before pods are placed on it again (waits up to 10m for its check to say done, checking every 10s)

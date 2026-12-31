@@ -144,7 +144,7 @@ func kubeNodeUpgrade() cli.Action {
 				// restart command that fails is an error at once.
 				engine.Limit(engine.Purpose(&nodeStep{
 					name:  "restart-kubelet",
-					doc:   "check: the node reports kubelet " + reported + "\napply: sudo systemctl restart kubelet, on " + v["host"],
+					doc:   "check: the node reports kubelet " + reported + "\napply: sudo systemctl restart kubelet, on " + v["host"] + ", once in a run; the further tries only check",
 					check: func(ctx context.Context) (bool, error) { return k.reports(ctx, node, reported) },
 					apply: func(ctx context.Context) error {
 						_, _, err := host.Run(ctx, sshexec.Quote("sudo", "-n", "systemctl", "restart", "kubelet"))

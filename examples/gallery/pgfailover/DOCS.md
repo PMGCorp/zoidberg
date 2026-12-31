@@ -163,7 +163,7 @@ Steps, as built for the command above:
 
    ```
    check: <candidate> has a client session with application_name <app-name>
-   apply: sudo systemctl restart <app-unit> on <app-host>
+   apply: sudo systemctl restart <app-unit> on <app-host>, once in a run; the further tries only check
    ```
 
 7. `rebuild-old-primary`, by hand: the run waits for the operator to confirm it is done.

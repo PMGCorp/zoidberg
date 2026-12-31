@@ -240,7 +240,7 @@ func postgresRoleRotate() cli.Action {
 				engine.Limit(engine.Purpose(&funcStep{
 					name: "restart-app",
 					doc: "check: " + v["host"] + " has a client session of " + app + " as " + newRole + "\n" +
-						"apply: sudo systemctl restart " + v["app-unit"] + " on " + v["app-host"],
+						"apply: sudo systemctl restart " + v["app-unit"] + " on " + v["app-host"] + ", once in a run; the further tries only check",
 					check: func(ctx context.Context) (bool, error) { return admin.Exists(ctx, qSession, newRole, app) },
 					apply: func(ctx context.Context) error {
 						_, _, err := appHost.Run(ctx, sshexec.Quote("sudo", "-n", "systemctl", "restart", v["app-unit"]))
