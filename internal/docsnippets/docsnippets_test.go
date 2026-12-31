@@ -21,6 +21,7 @@ import (
 var docs = map[string]int{
 	"../../README.md":                            1,
 	"../../docs/getting-started.md":              1,
+	"../../docs/comparison.md":                   1,
 	"../../docs/concepts.md":                     1,
 	"../../docs/organising-work.md":              2,
 	"../../docs/guides/cloud-clis.md":            5,
