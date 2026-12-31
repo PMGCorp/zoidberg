@@ -246,7 +246,7 @@ func clientAccountOnboard() cli.Action {
 				// already there.
 				&engine.Manual{
 					StepName:    "add-to-config-repo",
-					Instruction: fmt.Sprintf("Add %s to the config repository (open a pull request with the client's entry and merge it).\nThe run goes on when %s/%s can be read.", n.repoFile, v["config-url"], n.repoFile),
+					Instruction: fmt.Sprintf("Add %s to the config repository (open a pull request with the client's entry and merge it).\nThe run goes on when %s/%s can be read, or when you answer yes.", n.repoFile, v["config-url"], n.repoFile),
 					Done: func(ctx context.Context, _ *engine.Env) (bool, error) {
 						return fileMerged(ctx, v["config-url"], n.repoFile, v["config-token"])
 					},

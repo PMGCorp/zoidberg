@@ -1,9 +1,10 @@
 # pgfailover: move PostgreSQL's primary to a standby, with the old one fenced first
 
 `pgfailover postgres cluster failover` promotes a standby, points the application at it and restarts
-the application. The old primary is stopped first, by you, and the process waits for proof before it
-promotes anything: promoting while the old primary can still take writes is the split brain this
-process exists to prevent.
+the application. The old primary is stopped first, by you: promoting while it can still take writes is
+the split brain this process exists to prevent. Before it promotes anything, the process reads over ssh
+that the old primary is stopped. When it can't read that, it asks you, and goes on when you answer yes:
+it doesn't check your answer.
 
 ```sh
 pgfailover --target staging postgres cluster failover --dry-run
@@ -28,8 +29,11 @@ schedule: a person starts it, answers the gate and does the fence.
 
 A rerun after a finished failover changes nothing: the checks hold, and a person is asked at the gate,
 at the fence (when the old primary was rebuilt and runs again, nothing shows it stopped, and the
-answer is yes) and at the rebuild. The same holds for `--resume` after a failure past the
-promotion: it never promotes twice.
+answer is yes) and at the rebuild.
+
+`--resume` after a failure past the promotion never promotes twice. It doesn't look at a completed step
+again, so it neither reads the old primary nor asks you about it: if the old primary could have come back
+since (a reboot, a power-on), check it yourself before you resume.
 
 ## What is not proved
 
