@@ -226,7 +226,7 @@ func (n runNow) text(at time.Time) string {
 // notStarted are the steps of the list that the run has no line for, leaving out
 // the one it is at.
 func (r *runInfo) notStarted(n runNow, steps []engine.Step) []string {
-	if r.Result == "ok" {
+	if ranThrough(r.Result) {
 		return nil
 	}
 	seen := map[string]bool{n.step: true}

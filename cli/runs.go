@@ -698,7 +698,17 @@ func (r *runInfo) finish() {
 	}
 	r.Resumable = r.Resumable && r.Result != "ok" && r.Result != ""
 	r.judge()
+	// A revert that ran to its end and left a step not undone isn't plain ok,
+	// though its end line says so: the command exited 1. This goes by the step
+	// lines, so runs recorded before are told the same way.
+	if r.Result == "ok" && r.Reverts != "" && slices.ContainsFunc(r.Lines, func(l auditLine) bool { return l.Result == string(engine.NotUndone) }) {
+		r.Result = string(engine.NotUndone)
+	}
 }
+
+// ranThrough says that a run with this result went through all its steps: it
+// isn't resumed and its history changes no more.
+func ranThrough(result string) bool { return result == "ok" || result == string(engine.NotUndone) }
 
 // judge sets how long the run took from its first start to the last line it wrote
 // itself, what the first start line says it was to take, and whether that was within
@@ -782,7 +792,7 @@ type runsFilter struct {
 func (r *runsFilter) register(f *pflag.FlagSet) {
 	f.StringVar(&r.action, "action", "", `only runs of this action, such as "site release deploy", or of all actions under "site release"`)
 	f.StringVar(&r.target, "target", "", "only runs against this target")
-	f.StringVar(&r.result, "result", "", "only runs with this result: ok, failed, parked or unfinished")
+	f.StringVar(&r.result, "result", "", "only runs with this result: ok, failed, parked, unfinished or not-undone")
 	f.StringVar(&r.fleet, "fleet", "", "only the runs of this fleet run (--targets), by ID or the start of one; reads every log unless --action, --target or --limit narrow it")
 	f.StringVar(&r.change, "change", "", "only the runs made under this change ticket, exactly as it was given: a run counts if any of its invocations (a resume has its own) was made under it; reads every log unless --action, --target or --limit narrow it")
 	f.IntVar(&r.limit, "limit", 20, "show at most this many runs; 0 shows all")

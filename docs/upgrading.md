@@ -33,6 +33,8 @@ This release only fixes. What each exit code means stays the same.
 
 **Changed:** `--revert` of a run is no longer refused for good after a later run of the same steps. A later run stands in the way only while its change is still there in a step the revert would undo: not for a change a revert has undone since, nor for a step with no undo. The refusal names the newest run in the way, and says when another has to be reverted first.
 
+**Changed:** a revert that left a step not undone, which exits 1, is no longer listed as `ok`. `runs`, `runs show`, `runs watch` and `runs export` give its result as `not-undone`, also for runs recorded before, so a script that picks `result == "ok"` no longer gets it, and `--result not-undone` lists them. The run it reverted still counts as reverted, and the webhook said `failed` before and still does.
+
 **Changed:** `--revert` that can't read the run's history exits 1, as `apply` does. It exited 2, the code for a wrong command line.
 
 **Changed:** the diagrams in `<tool> docs` now say `has an undo` for a step that undoes itself, instead of `undo:` with the step's own name, and the legend on every page explains it. The legend also tells a manual step and a gate by what the diagram says on them, `by hand` and `asks a person`, instead of by their shapes. A tool's committed `DOCS.md` no longer matches the code after the upgrade, so `docs --check` fails: the `TestDocs` that `zoidberg init` writes fails in `go test ./...` until you regenerate the file once, with `go run . docs > DOCS.md`.

@@ -241,8 +241,8 @@ func watchScreen(ctx context.Context, in, out *os.File, v *view, rd *runReader, 
 			switch {
 			case again || got.isList != (v.open == nil):
 				ask() // what is shown changed while it was read
-			case got.err == nil && v.open != nil && v.open.r.Result == "ok":
-				// A run that ended ok changes no more.
+			case got.err == nil && v.open != nil && ranThrough(v.open.r.Result):
+				// A run that ran through changes no more.
 			default:
 				due = time.After(last)
 			}

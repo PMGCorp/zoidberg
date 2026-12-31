@@ -170,7 +170,7 @@ func (rd *runReader) read(ctx context.Context, of *runInfo) reading {
 func (rd *runReader) watched(ctx context.Context, r *runInfo) watched {
 	r, lock := probe(ctx, rd.st, r)
 	w := watched{r: r}
-	if r.Result == "ok" && r.process() == "" {
+	if ranThrough(r.Result) && r.process() == "" {
 		return w
 	}
 	key := r.ID + " " + r.process()

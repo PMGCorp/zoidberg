@@ -536,7 +536,7 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 		title += " on " + printable.Line(r.Target)
 	}
 	every := v.every
-	if r.Result == "ok" {
+	if ranThrough(r.Result) {
 		every = 0 // it isn't read again
 	}
 	head = v.head(title, v.read, every)
@@ -579,7 +579,7 @@ func (v *view) runLines(now time.Time) (body, head []string) {
 	default:
 		result, rest, _ := strings.Cut(r.resultText()+r.recoveryText()+r.revertText(), " ")
 		headline = strings.TrimSpace(strings.ToUpper(result) + " " + rest)
-		if r.Result != "ok" && r.Error != "" {
+		if !ranThrough(r.Result) && r.Error != "" {
 			headline += ": " + r.Error
 		}
 	}
