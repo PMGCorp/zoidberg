@@ -56,18 +56,21 @@ type world struct {
 	groupOf  map[string]string // role -> group role it is a member of
 	sessions []session
 	// The secret store holds what the application reads at start.
-	store          creds
-	storeBroken    int // answer this many requests with 503
-	failPut        int // answer this many PUTs with 500
-	storeStatus    int // answer every request with this status, when set
-	restarts       int
-	failRestart    int
-	serverDown     bool
-	denied         map[string]bool // roles pg_hba.conf refuses (28000), whatever their password
-	log            []string        // each change, in order
-	statements     []string        // every statement the admin connection ran
-	logins         []string        // every connection string opened
-	queriesAsAdmin int
+	store       creds
+	storeBroken int // answer this many requests with 503
+	failPut     int // answer this many PUTs with 500
+	storeStatus int // answer every request with this status, when set
+	restarts    int
+	failRestart int
+	// After a restart the application's sessions show only from the look after
+	// the first slowStart ones.
+	slowStart, unseen int
+	serverDown        bool
+	denied            map[string]bool // roles pg_hba.conf refuses (28000), whatever their password
+	log               []string        // each change, in order
+	statements        []string        // every statement the admin connection ran
+	logins            []string        // every connection string opened
+	queriesAsAdmin    int
 }
 
 func newWorld() *world {
@@ -147,6 +150,10 @@ func (w *world) admin(c sqlstep.Call) (bool, error) {
 		return w.groupOf[c.Args[1].(string)] == c.Args[0].(string), nil
 	case qSession:
 		user, app := c.Args[0].(string), c.Args[1].(string)
+		if w.unseen > 0 && user == w.store.Username && app == "shop" {
+			w.unseen--
+			return false, nil
+		}
 		for _, s := range w.sessions {
 			if s.user == user && s.app == app {
 				return true, nil
@@ -242,6 +249,7 @@ func (w *world) ssh(command string) ([]byte, []byte, error) {
 			return nil, nil, &sshexec.ExitError{Command: command, Code: 1}
 		}
 		w.restarts++
+		w.unseen = w.slowStart
 		old := w.sessions
 		w.sessions = nil
 		for _, s := range old {
@@ -365,6 +373,24 @@ func TestRotateAFailureIsFinishedByResumeOrByARerun(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// An application that takes a moment to connect is waited for, and restarted
+// once. One that never shows up fails the run, and was restarted once too.
+func TestRotateWaitsForTheRestartedApplication(t *testing.T) {
+	w := newWorld()
+	w.slowStart = 2 // it shows at the third look
+	rotation(t, w).FastWaits().Run(values).AssertOK()
+	if w.restarts != 1 {
+		t.Errorf("restarts %d", w.restarts)
+	}
+
+	w = newWorld()
+	w.slowStart = 1 << 30
+	rotation(t, w).FastWaits().Run(values).AssertFailed("restart-app", "applied, but its check still says not done")
+	if w.restarts != 1 || !w.roles["app_a"].login {
+		t.Errorf("restarts %d, changes %v", w.restarts, w.log)
 	}
 }
 

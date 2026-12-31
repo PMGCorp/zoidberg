@@ -38,6 +38,9 @@ type pg struct {
 	restarts int
 	// failRestart makes this many restarts fail.
 	failRestart int
+	// After a restart the application's session shows only from the look after
+	// the first slowStart ones.
+	slowStart, unseen int
 	// A client session with the app's name is on the candidate when the app
 	// reads the candidate's address from its file, has been restarted since, and
 	// the candidate takes writes.
@@ -95,6 +98,10 @@ func (p *pg) query(c sqlstep.Call) (bool, error) {
 	case qCaughtUp:
 		return p.recovery && p.caughtUp && p.lagOK, nil
 	case qSession:
+		if p.unseen > 0 {
+			p.unseen--
+			return false, nil
+		}
 		return c.Args[0] == "shop" && p.sessions(), nil
 	}
 	return false, errors.New("unexpected query: " + c.SQL)
@@ -152,6 +159,7 @@ func (p *pg) ssh(host string) func(string) ([]byte, []byte, error) {
 				return exit1()
 			}
 			p.restarts++
+			p.unseen = p.slowStart
 			p.appRestartedOnNew = true
 			return nil, nil, nil
 		}
@@ -410,13 +418,33 @@ func TestFailoverTheRestartCheckLooksForTheAppsName(t *testing.T) {
 	// never passes. Before the runner read each change back, the step said
 	// "applied" and a rerun restarted the app again; now it says the check
 	// still disagrees.
-	res := failover(t, p).Run(with(values, "app-name", "billing"))
+	res := failover(t, p).FastWaits().Run(with(values, "app-name", "billing"))
 	res.AssertFailed("restart-app", "applied, but its check still says not done")
 	if p.restarts != 1 {
 		t.Errorf("restarts %d", p.restarts)
 	}
-	res = failover(t, p).Run(with(values, "app-name", "billing"))
+	res = failover(t, p).FastWaits().Run(with(values, "app-name", "billing"))
 	res.AssertFailed("restart-app", "applied, but its check still says not done")
+}
+
+// An application that takes a moment to connect is waited for, and restarted
+// once. One that never shows up fails the run, and was restarted once too.
+func TestFailoverWaitsForTheRestartedApplication(t *testing.T) {
+	p := newPG()
+	p.oldActive, p.oldListening = "inactive", false
+	p.slowStart = 2 // it shows at the third look
+	failover(t, p).FastWaits().Run(values).AssertOK()
+	if p.restarts != 1 {
+		t.Errorf("restarts %d", p.restarts)
+	}
+
+	p = newPG()
+	p.oldActive, p.oldListening = "inactive", false
+	p.slowStart = 1 << 30
+	failover(t, p).FastWaits().Run(values).AssertFailed("restart-app", "applied, but its check still says not done")
+	if p.restarts != 1 {
+		t.Errorf("restarts %d", p.restarts)
+	}
 }
 
 // The promotion's own apply refuses a server that is not a standby, whatever

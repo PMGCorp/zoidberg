@@ -85,7 +85,7 @@ flowchart TD
     s2 --> s3
     s4["4. update-secret"]
     s3 --> s4
-    s5["5. restart-app<br/>times out after 2m"]
+    s5["5. restart-app<br/>times out after 2m<br/>tried up to 6 times, 2s apart, doubling"]
     s4 --> s5
     s6["6. wait-old-sessions-gone<br/>waits up to 2m for its check to say done, checking every 5s"]
     s5 --> s6
@@ -155,7 +155,7 @@ Steps, as built for the command above:
    apply: PUT it to the store, with the token from <store-token>
    ```
 
-5. `restart-app`: the application connects as the new role (times out after 2m)
+5. `restart-app`: the application connects as the new role (times out after 2m; tried up to 6 times, 2s apart, doubling)
 
    ```
    check: <host> has a client session of <app-name> as <role-new>

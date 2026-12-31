@@ -23,7 +23,7 @@ Every kubectl call names the context, so a run never uses whichever one is curre
 | `cordon` | the node is unschedulable, or it already reports the new kubelet (an upgrade that is finished is not cordoned again) | |
 | `drain` | cordoned, and only DaemonSet and static pods run on it (one line per pod, name then owner kind: a pod with no owner has no kind, wherever it is in the list) | pods that appear after the check; what a pod's data needs: `--delete-emptydir-data` discards emptyDir volumes |
 | `upgrade-kubelet` | the installed package is `kubelet=<version>-*` | that the running kubelet is the new one: that is the next step |
-| `restart-kubelet` | the node REPORTS the new version: the running kubelet, not the file on disk | |
+| `restart-kubelet` | the node REPORTS the new version: the running kubelet, not the file on disk. The step restarts the kubelet once, then looks for up to a minute | a kubelet that takes longer: the run waits, then fails with the node still cordoned, and `--resume` or a new run restarts it again if the node still reports the old version |
 | `wait-ready` | the node is Ready and reports the new version; it waits up to 10 minutes | whether the workloads that come back are healthy |
 | `uncordon` | the node is schedulable, or it doesn't carry the annotation (the cordon wasn't ours) | |
 | `unmark-node` | the node doesn't carry the annotation | |

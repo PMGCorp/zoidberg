@@ -89,7 +89,7 @@ flowchart TD
     s4 --> s5
     s6["6. upgrade-kubelet<br/>times out after 10m"]
     s5 --> s6
-    s7["7. restart-kubelet<br/>times out after 2m"]
+    s7["7. restart-kubelet<br/>times out after 2m<br/>tried up to 6 times, 2s apart, doubling"]
     s6 --> s7
     s8["8. wait-ready<br/>waits up to 10m for its check to say done, checking every 10s"]
     s7 --> s8
@@ -168,7 +168,7 @@ Steps, as built for the command above:
    apply: 'sudo' '-n' 'sh' '-c' 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-change-held-packages -o Dpkg::Options::=--force-confold "kubelet=$1-*"' 'sh' '<version>'
    ```
 
-7. `restart-kubelet`: the new kubelet is the one running (times out after 2m)
+7. `restart-kubelet`: the new kubelet is the one running (times out after 2m; tried up to 6 times, 2s apart, doubling)
 
    ```
    check: the node reports kubelet v<version>

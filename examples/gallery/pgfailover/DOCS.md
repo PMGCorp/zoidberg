@@ -87,7 +87,7 @@ flowchart TD
     s3 --> s4
     s5["5. repoint-app"]
     s4 --> s5
-    s6["6. restart-app<br/>times out after 2m"]
+    s6["6. restart-app<br/>times out after 2m<br/>tried up to 6 times, 2s apart, doubling"]
     s5 --> s6
     s7[/"7. rebuild-old-primary<br/>by hand"/]
     s6 --> s7
@@ -159,7 +159,7 @@ Steps, as built for the command above:
    apply: write a copy of the file with that line changed, and move it over the file (sudo -n)
    ```
 
-6. `restart-app`: the application connects to the new primary (times out after 2m)
+6. `restart-app`: the application connects to the new primary (times out after 2m; tried up to 6 times, 2s apart, doubling)
 
    ```
    check: <candidate> has a client session with application_name <app-name>

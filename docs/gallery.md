@@ -121,7 +121,7 @@ flowchart TD
     s4 --> s5
     s6["6. upgrade-kubelet<br/>times out after 10m"]
     s5 --> s6
-    s7["7. restart-kubelet<br/>times out after 2m"]
+    s7["7. restart-kubelet<br/>times out after 2m<br/>tried up to 6 times, 2s apart, doubling"]
     s6 --> s7
     s8["8. wait-ready<br/>waits up to 10m for its check to say done, checking every 10s"]
     s7 --> s8
@@ -173,7 +173,7 @@ flowchart TD
     s2 --> s3
     s4["4. update-secret"]
     s3 --> s4
-    s5["5. restart-app<br/>times out after 2m"]
+    s5["5. restart-app<br/>times out after 2m<br/>tried up to 6 times, 2s apart, doubling"]
     s4 --> s5
     s6["6. wait-old-sessions-gone<br/>waits up to 2m for its check to say done, checking every 5s"]
     s5 --> s6
@@ -200,7 +200,7 @@ flowchart TD
     s3 --> s4
     s5["5. repoint-app"]
     s4 --> s5
-    s6["6. restart-app<br/>times out after 2m"]
+    s6["6. restart-app<br/>times out after 2m<br/>tried up to 6 times, 2s apart, doubling"]
     s5 --> s6
     s7[/"7. rebuild-old-primary<br/>by hand"/]
     s6 --> s7

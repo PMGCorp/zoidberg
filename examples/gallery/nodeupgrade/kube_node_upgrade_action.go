@@ -139,15 +139,18 @@ func kubeNodeUpgrade() cli.Action {
 				// the restart fails, the check of upgrade-kubelet passes next time,
 				// and only this step's check, what the RUNNING kubelet reports to the
 				// API server, sees that the old one is still running.
+				// Restarted once: after a read-back that says not done, the runner only
+				// checks again (after 2s, 4s, 8s, 16s and 32s), it doesn't apply again. A
+				// restart command that fails is an error at once.
 				engine.Limit(engine.Purpose(&nodeStep{
 					name:  "restart-kubelet",
 					doc:   "check: the node reports kubelet " + reported + "\napply: sudo systemctl restart kubelet, on " + v["host"],
 					check: func(ctx context.Context) (bool, error) { return k.reports(ctx, node, reported) },
 					apply: func(ctx context.Context) error {
 						_, _, err := host.Run(ctx, sshexec.Quote("sudo", "-n", "systemctl", "restart", "kubelet"))
-						return err
+						return engine.NoRetry(err)
 					},
-				}, "the new kubelet is the one running"), engine.Limits{Timeout: 2 * time.Minute}),
+				}, "the new kubelet is the one running"), engine.Limits{Timeout: 2 * time.Minute, Attempts: 6, Wait: 2 * time.Second}),
 				engine.Purpose(engine.WaitUntilDone("wait-ready", "the node is Ready and reports kubelet "+reported,
 					func(ctx context.Context, _ *engine.Env) (bool, error) { return k.ready(ctx, node, reported) },
 					engine.Limits{Poll: readyPoll, Within: readyWithin}),
