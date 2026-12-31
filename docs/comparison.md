@@ -39,26 +39,27 @@ and it can fail halfway. zoidberg is for that.
 **Together.** A step can run Terraform, so that an infrastructure change is one step in a process
 that also has a confirmation before it and a manual step after it. The check needs care.
 `terraform plan -detailed-exitcode` exits 0 when nothing would change, 2 when something would,
-and 1 on an error. A [shell step](guides/executors.md#shell-commands) reads every non-zero exit
-as "not done", so it would take an error, such as expired credentials, for pending changes and
-go on to apply. A [script step](guides/script-steps.md) reads 0 as done, 1 as not done and
-anything else as an error, so a small script can map Terraform's codes onto those:
+and 1 on an error. A [shell step](guides/executors.md#shell-commands) by default reads every non-zero
+exit as "not done", so it would take an error, such as expired credentials, for pending changes and
+go on to apply. Name 2 as the only code that means "not done", with `NotDoneExit`, and any other
+failure stops the run:
 
-```sh
-case "$1" in
-check)
-	terraform plan -input=false -detailed-exitcode -out=tf.plan
-	case $? in 0) exit 0 ;; 2) exit 1 ;; *) exit 3 ;; esac
-	;;
-apply)
-	terraform apply tf.plan
-	;;
-esac
+```go
+var applyInfrastructure = &shell.Step{
+	StepName:    "apply-infrastructure",
+	CheckArgv:   []string{"terraform", "-chdir=infra", "plan", "-input=false", "-detailed-exitcode", "-out=tf.plan"},
+	ApplyArgv:   []string{"terraform", "-chdir=infra", "apply", "-input=false", "tf.plan"},
+	NotDoneExit: []int{2},
+}
 ```
 
-The check writes `tf.plan`, a local file that the apply then uses; it changes no infrastructure. Put that in an executable file that starts with `#!/bin/sh` and use it as the step's `Path`.
-`-input=false` makes a missing variable fail the check, since a script step has no one to answer
-Terraform's prompt.
+The check writes `infra/tf.plan`, a local file that the apply then uses; it changes no
+infrastructure. After the apply the check plans once more, so a configuration that still shows
+changes right after it was applied fails the step. `-input=false` makes a missing variable fail
+the command instead of waiting for an answer.
+
+The saved plan is applied without asking again, and it is made after any confirmation before the
+step. So run `terraform plan` and read it before you answer yes.
 
 ## Ansible
 
