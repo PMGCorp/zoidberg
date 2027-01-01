@@ -2,6 +2,9 @@ package cli
 
 import (
 	"errors"
+	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -132,7 +135,7 @@ func TestUndoOnFailureStoppedAtAManualStep(t *testing.T) {
 func TestAnAppliedRevertPlanReplacesTheStateAtOnce(t *testing.T) {
 	c := newRevCtx(t)
 	c.tool.manualUndo = &engine.Manual{StepName: "tell", Instruction: "tell them it is off"}
-	c.tool.c.applyErr = errors.New("boom")
+	c.tool.b.applyErr = errors.New("boom")
 	setClock(t, utcTime("2026-03-02 10:00"), "UTC")
 	as(t, "alice")
 	id := c.ship()
@@ -211,5 +214,226 @@ func TestResumeDueOfAParkedRevert(t *testing.T) {
 				t.Errorf("runs due: %v\n%s", err, out)
 			}
 		}
+	}
+}
+
+// A revert that can undo nothing leaves the failed run to be resumed, also the
+// one --undo-on-failure starts.
+func TestARevertThatUndoesNothingLeavesTheRunResumable(t *testing.T) {
+	for _, auto := range []bool{false, true} {
+		c := newRevCtx(t)
+		c.tool.noUndoA = true
+		c.tool.b.applyErr = errors.New("boom")
+		ship := []string{"--target", "prod", "s", "r", "ship", "--reason", "CHG-1", "--output", "json"}
+		var all string
+		if auto {
+			out, errOut, err := c.run(append(ship, "--undo-on-failure")...)
+			wantCode(t, err, ExitFailed, "boom")
+			all = out + errOut + err.Error()
+		} else {
+			out, _, err := c.run(ship...)
+			wantCode(t, err, ExitFailed, "boom")
+			out, errOut, err := c.undo(runIDOf(t, out))
+			wantCode(t, err, ExitFailed, "")
+			all = out + errOut + err.Error()
+		}
+		if !strings.Contains(all, "not-undone") && !strings.Contains(all, "not undone") {
+			t.Errorf("auto %v: nothing says a isn't undone:\n%s", auto, all)
+		}
+		if strings.Contains(all, "has replaced its state") {
+			t.Errorf("auto %v:\n%s", auto, all)
+		}
+		c.tool.b.applyErr = nil
+		c.mustRun("--target", "prod", "s", "r", "ship", "--reason", "CHG-1", "--resume")
+		if c.tool.a.applies != 1 || c.tool.c.applies != 1 {
+			t.Errorf("auto %v: a %d, c %d applies", auto, c.tool.a.applies, c.tool.c.applies)
+		}
+	}
+}
+
+// The note that the run can't be resumed waits until its state is replaced: a
+// step with no undo, passed on the way to a question, replaces nothing.
+func TestTheNoteWaitsForTheStateToBeReplaced(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.noUndoB = true
+	c.tool.manualUndo = &engine.Manual{StepName: "tell", Instruction: "tell them it is off"}
+	c.tool.c.applyErr = errors.New("boom")
+	id := c.ship()
+	c.in = "no\n"
+	out, errOut, err := c.undo(id)
+	wantCode(t, err, ExitFailed, "")
+	if strings.Contains(out+errOut, "has replaced its state") {
+		t.Errorf("stopped at its question:\n%s\n%s", out, errOut)
+	}
+}
+
+// onFirstRead calls do when the first answer is asked for.
+type onFirstRead struct {
+	do func()
+	r  io.Reader
+}
+
+func (o *onFirstRead) Read(p []byte) (int, error) {
+	if o.do != nil {
+		o.do()
+		o.do = nil
+	}
+	return o.r.Read(p)
+}
+
+// A yes to a manual undo that can't be written down says to revert again, and
+// not to resume: neither the general line about --resume nor the advice of
+// --undo-on-failure is said beside it.
+func TestAYesThatCantBeRecordedSaysNotToResume(t *testing.T) {
+	for _, auto := range []bool{false, true} {
+		c := newRevCtx(t)
+		c.tool.manualUndo = &engine.Manual{StepName: "tell", Instruction: "tell them it is off"}
+		c.tool.b.applyErr = errors.New("boom")
+		args := []string{"--target", "prod", "s", "r", "ship", "--reason", "CHG-1"}
+		if auto {
+			args = append(args, "--undo-on-failure")
+		} else {
+			out, _, err := c.run(append(args, "--output", "json")...)
+			wantCode(t, err, ExitFailed, "boom")
+			args = append(args, "--revert", runIDOf(t, out))
+		}
+		var dirs []string
+		in := &onFirstRead{r: strings.NewReader("yes\n"), do: func() {
+			filepath.WalkDir(c.state, func(path string, d fs.DirEntry, err error) error {
+				if err == nil && d.IsDir() {
+					dirs = append(dirs, path)
+					os.Chmod(path, 0o500)
+				}
+				return nil
+			})
+		}}
+		out, errOut, err := execute(t.Context(), c.state, c.tool.systems(), in, append([]string{"--config", c.cfg}, args...)...)
+		for _, d := range dirs {
+			os.Chmod(d, 0o700)
+		}
+		if err == nil || len(dirs) == 0 {
+			t.Fatalf("auto %v: %v, %d dirs", auto, err, len(dirs))
+		}
+		all := out + errOut + err.Error()
+		for _, want := range []string{"undo a", "your yes was not recorded (", "permission denied", "revert again with --revert ", "don't resume that run with --resume"} {
+			if !strings.Contains(all, want) {
+				t.Errorf("auto %v: no %q in:\n%s", auto, want, all)
+			}
+		}
+		for _, not := range []string{"same command with --resume", "so resume the run", "undo with --revert"} {
+			if strings.Contains(all, not) {
+				t.Errorf("auto %v: %q in:\n%s", auto, not, all)
+			}
+		}
+	}
+}
+
+// A plan that failed is spent once something of it was undone, not because a
+// revert of its run was started and stopped.
+func TestAPlanIsContinuedAfterARevertThatUndidNothing(t *testing.T) {
+	for _, auto := range []bool{false, true} {
+		c := newRevCtx(t)
+		c.tool.manualUndo = &engine.Manual{StepName: "tell", Instruction: "tell them it is off"}
+		c.tool.b.applyErr = errors.New("boom")
+		setClock(t, utcTime("2026-03-02 10:00"), "UTC")
+		as(t, "alice")
+		file := filepath.Join(t.TempDir(), "ship.plan")
+		c.mustRun("--target", "prod", "s", "r", "ship", "--plan", file, "--reason", "CHG-1")
+		as(t, "bob")
+		c.mustRun("plan", "approve", file)
+		if auto {
+			_, _, err := c.run("apply", file, "--undo-on-failure", "--non-interactive")
+			wantCode(t, err, ExitNeedsPerson, "")
+		} else {
+			out, _, err := c.run("apply", file, "--output", "json")
+			wantCode(t, err, ExitFailed, "boom")
+			c.in = "no\n"
+			_, _, err = c.run("--target", "prod", "s", "r", "ship", "--revert", runIDOf(t, out), "--reason", "CHG-2")
+			wantCode(t, err, ExitFailed, "")
+		}
+		c.in = ""
+		c.tool.b.applyErr = nil
+		c.mustRun("apply", file, "--resume")
+		if c.tool.a.applies != 1 || c.tool.c.applies != 1 {
+			t.Errorf("auto %v: a %d, c %d applies", auto, c.tool.a.applies, c.tool.c.applies)
+		}
+	}
+}
+
+// With the state gone or unreadable there is nothing to show that a revert of a
+// plan's run undid nothing, and the plan is spent.
+func TestAPlanWithARevertAndNoStateIsSpent(t *testing.T) {
+	for name, spoil := range map[string]func(string) error{
+		"gone":       os.Remove,
+		"unreadable": func(p string) error { return os.WriteFile(p, []byte("{"), 0o600) },
+	} {
+		c := newRevCtx(t)
+		c.tool.manualUndo = &engine.Manual{StepName: "tell", Instruction: "tell them it is off"}
+		c.tool.b.applyErr = errors.New("boom")
+		setClock(t, utcTime("2026-03-02 10:00"), "UTC")
+		as(t, "alice")
+		file := filepath.Join(t.TempDir(), "ship.plan")
+		c.mustRun("--target", "prod", "s", "r", "ship", "--plan", file, "--reason", "CHG-1")
+		as(t, "bob")
+		c.mustRun("plan", "approve", file)
+		out, _, err := c.run("apply", file, "--output", "json")
+		wantCode(t, err, ExitFailed, "boom")
+		c.in = "no\n"
+		_, _, err = c.run("--target", "prod", "s", "r", "ship", "--revert", runIDOf(t, out), "--reason", "CHG-2")
+		wantCode(t, err, ExitFailed, "")
+		found := 0
+		filepath.WalkDir(c.state, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && d.Name() == "state.json" {
+				found++
+				if err := spoil(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return nil
+		})
+		if found != 1 {
+			t.Fatalf("%s: %d state files", name, found)
+		}
+		_, _, err = c.run("apply", file, "--resume")
+		wantCode(t, err, ExitPlanRefused, "so it is spent")
+	}
+}
+
+// A revert plan of a parked run ends the park at once, and apply --resume
+// finishes it; apply without --resume names that command.
+func TestAnAppliedRevertPlanOfAParkedRun(t *testing.T) {
+	c := newRevCtx(t)
+	c.tool.soak = true
+	c.tool.manualUndo = &engine.Manual{StepName: "tell", Instruction: "tell them it is off"}
+	setClock(t, utcTime("2026-03-02 10:00"), "UTC")
+	as(t, "alice")
+	out, _, err := c.run("--target", "prod", "s", "r", "ship", "--reason", "CHG-1", "--output", "json")
+	wantCode(t, err, ExitParked, "parked")
+	file := filepath.Join(t.TempDir(), "undo.plan")
+	c.mustRun("--target", "prod", "s", "r", "ship", "--revert", runIDOf(t, out), "--plan", file, "--reason", "CHG-2")
+	as(t, "bob")
+	c.mustRun("plan", "approve", file)
+	out, errOut, err := c.run("apply", file, "--non-interactive")
+	wantCode(t, err, ExitNeedsPerson, "")
+	if !strings.Contains(errOut, "ended the park") {
+		t.Errorf("no note:\n%s\n%s", out, errOut)
+	}
+	setClock(t, utcTime("2026-03-02 12:00"), "UTC")
+	for _, args := range [][]string{{"runs"}, {"runs", "due"}, {"runs", "resume-due"}} {
+		// The park is over everywhere.
+		out := c.mustRun(args...)
+		want := map[string]string{"runs": "abandoned", "due": "no run is parked", "resume-due": "nothing is due"}[args[len(args)-1]]
+		if !strings.Contains(out, want) || strings.Contains(out, " parked  ") {
+			t.Errorf("%v: no %q, or a parked run:\n%s", args, want, out)
+		}
+	}
+	_, _, err = c.run("apply", file)
+	if err == nil || !strings.Contains(err.Error(), "apply "+file+" --resume") {
+		t.Errorf("apply again: %v", err)
+	}
+	c.in = "yes\n"
+	c.mustRun("apply", file, "--resume")
+	if c.tool.a.applies != 1 || c.tool.b.applies != 0 {
+		t.Errorf("a %d, b %d applies", c.tool.a.applies, c.tool.b.applies)
 	}
 }

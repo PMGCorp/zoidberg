@@ -454,6 +454,10 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", dir.refused))
 	}
 	if err != nil {
+		// A manual undo that couldn't be kept says itself what to do.
+		if se, ok := errors.AsType[*engine.StepError](err); ok && se.Phase == "record" {
+			return false, errors.Join(failure, fmt.Errorf("undoing it failed: %w", err))
+		}
 		next := "continue the undo with --revert " + id + " --resume"
 		if !kept {
 			next = "it stopped before it changed anything, so resume the run, or undo it with --revert " + id

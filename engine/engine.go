@@ -384,8 +384,10 @@ type Runner struct {
 // run's credentials taken out of its message, so that a program that reads it
 // can't show them either; errors.Is and As still find what it wraps.
 type StepError struct {
-	Step  string
-	Phase string // "check", "apply", "verify" (the check after the apply), "wait" or "ask"
+	Step string
+	// Phase is "check", "apply", "verify" (the check after the apply), "wait",
+	// "ask", or "record": a revert's manual undo is done and couldn't be kept.
+	Phase string
 	Err   error
 }
 
@@ -830,10 +832,10 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		return nil
 	}
 
-	// A revert keeps the state an earlier run left until it changes something, so
-	// that one stopped at its questions leaves that run as it was. A plan is
-	// applied with the revert's own state from the start, since apply --resume
-	// continues only that; except over a parked run.
+	// A revert keeps the state an earlier run left until it starts to undo
+	// something, so that one stopped at its questions, or with nothing it can
+	// undo, leaves that run as it was. A plan is applied with the revert's own
+	// state from the start, since apply --resume continues only that.
 	var held *priorLease
 	var endedPark *Abandoned // the parked run that this run, a revert of it, replaces
 	if keepsState && !env.DryRun {
@@ -849,7 +851,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				if prior.Parked != nil {
 					endedPark = &Abandoned{RunID: prior.RunID, Step: prior.Parked.Step, Due: prior.Parked.Due}
 				}
-				if r.Reverts != "" && (prior.Parked != nil || r.Plan == nil) {
+				if r.Reverts != "" && r.Plan == nil {
 					held = &priorLease{Lease: lease, prior: prior}
 				}
 			case errors.Is(err, store.ErrNotAnswering):
@@ -865,6 +867,8 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			lease = held
 		} else if err := saveState(ctx, lease, st); err != nil {
 			return err
+		} else if endedPark != nil && r.ParkEnded != nil {
+			r.ParkEnded(*endedPark)
 		}
 	}
 
@@ -1247,7 +1251,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			if asks {
 				if _, gate := q.question(); !gate {
 					if err := replace(); err != nil {
-						return err
+						return r.unrecorded(name, "it was found done, and that", scrub.err(err))
 					}
 				}
 			}
@@ -1281,7 +1285,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			} else if err := replace(); err != nil {
 				// Before the yes is on record: the step was done by hand, and the
 				// earlier run's state would have a resume skip it.
-				return err
+				return r.unrecorded(name, "your yes", scrub.err(err))
 			}
 			if err = write(rec, nil); err == nil {
 				err = complete(name)
@@ -1298,10 +1302,8 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	if env.DryRun && undoable && len(left) > 0 {
 		fmt.Fprintf(prompt, "note: %s\n", stepkind.Note("--revert", left))
 	}
-	if keepsState && !env.DryRun {
-		if err := replace(); err != nil {
-			return err
-		}
+	// A revert that undid nothing leaves the earlier run's state as it is.
+	if keepsState && !env.DryRun && (held == nil || held.ended) {
 		if err := unpark(); err != nil {
 			return err
 		}
@@ -1313,6 +1315,13 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		}
 	}
 	return nil
+}
+
+// unrecorded is the failure of a revert that couldn't keep that a manual undo
+// is done: the earlier run's state is still there, and a resume of that run
+// would skip the step that was undone.
+func (r *Runner) unrecorded(step, what string, err error) error {
+	return &StepError{Step: step, Phase: "record", Err: fmt.Errorf("%s was not recorded (%w): revert again with --revert %s, and don't resume that run with --resume, which would skip what was undone", what, err, r.Reverts)}
 }
 
 // park records that the run waits at step until due, and ends it with a

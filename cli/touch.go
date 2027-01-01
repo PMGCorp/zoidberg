@@ -376,10 +376,12 @@ func lockThings(ctx context.Context, st store.Store, g *globals, things []thing,
 			return fail(fmt.Errorf("lock %s: %w", h.label, err))
 		}
 		// A holder that is still recorded ended without saying so.
-		if u := rec.Holder; u != nil {
+		// One whose run the state doesn't hold, a revert stopped at its questions,
+		// takes nothing away from what was said of the run before it.
+		if u := rec.Holder; u != nil && u.RunID != "" && stillThere(ctx, st, *u) {
 			rec.Unfinished = append(slices.DeleteFunc(rec.Unfinished, func(x thingUse) bool { return x.Key == u.Key }), *u)
-			rec.Holder = nil
 		}
+		rec.Holder = nil
 		rec.Unfinished = slices.DeleteFunc(rec.Unfinished, func(u thingUse) bool { return u.RunID == "" || !stillThere(ctx, st, u) })
 		h.rec = rec
 		if err := h.save(ctx, &me); err != nil {

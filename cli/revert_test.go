@@ -21,6 +21,8 @@ type revTool struct {
 	noUndoA    bool        // a has no undo
 	manualUndo engine.Step // a's undo, when set, is this step
 	askBeforeC bool        // a manual step before c
+	noUndoB    bool        // b has no undo
+	soak       bool        // a wait between a and b
 }
 
 func newRevTool() *revTool {
@@ -45,7 +47,15 @@ func (rt *revTool) systems() []System {
 			if !rt.noUndoC {
 				c = engine.Undo(rt.c, rt.uc)
 			}
-			steps := []engine.Step{a, engine.Undo(rt.b, rt.ub)}
+			b := engine.Step(engine.Undo(rt.b, rt.ub))
+			if rt.noUndoB {
+				b = rt.b
+			}
+			steps := []engine.Step{a}
+			if rt.soak {
+				steps = append(steps, engine.WaitFor("soak", time.Hour))
+			}
+			steps = append(steps, b)
 			if rt.askBeforeC {
 				steps = append(steps, &engine.Manual{StepName: "tell", Instruction: "tell them"})
 			}

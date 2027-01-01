@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"io/fs"
 	"os"
@@ -210,6 +211,41 @@ func TestARunThatDidNotFinishIsSaidToTheNext(t *testing.T) {
 		return id
 	}
 
+	// A revert killed at its question is on record as holding the thing, with a
+	// run no state holds: what was said of the failed run stays.
+	t.Run("after a revert that was killed at its question", func(t *testing.T) {
+		dir, systems, _ := setup(t)
+		var records []string
+		filepath.WalkDir(filepath.Join(dir, thingsDir), func(path string, d fs.DirEntry, err error) error {
+			if err == nil && d.Name() == "state.json" {
+				records = append(records, path)
+			}
+			return nil
+		})
+		if len(records) != 1 {
+			t.Fatalf("records: %q", records)
+		}
+		var rec thingRecord
+		data, err := os.ReadFile(records[0])
+		if err == nil {
+			err = json.Unmarshal(data, &rec)
+		}
+		if err != nil || len(rec.Unfinished) != 1 {
+			t.Fatalf("the record: %v, %s", err, data)
+		}
+		killed := rec.Unfinished[0]
+		killed.RunID = "0199a000-0000-7000-8000-000000000000"
+		rec.Holder = &killed
+		if data, err = json.Marshal(rec); err == nil {
+			err = os.WriteFile(records[0], data, 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out := upgrade(t, dir, systems); !strings.Contains(out, note) {
+			t.Errorf("no note:\n%s", out)
+		}
+	})
 	t.Run("the next run is told, and runs", func(t *testing.T) {
 		dir, systems, _ := setup(t)
 		for range 2 { // and so is the one after it
