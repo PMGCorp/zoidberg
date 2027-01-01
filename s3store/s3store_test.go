@@ -911,6 +911,80 @@ func TestOpenFromSettings(t *testing.T) {
 	}
 }
 
+// Between what Unlock reads and what it then does, the holder can let go and
+// another run take the lock. That run's lock and state are left as they are,
+// and the caller is told who holds the lock now.
+func TestUnlockLeavesAnotherRunsLock(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before string // bob's first request of this kind, which waits for the change
+		takes  bool   // carol takes the lock alice let go
+		held   string
+		err    string
+	}{
+		"taken before the fence":  {before: "PUT state.json", takes: true, err: "carol, since "},
+		"taken before the delete": {before: "DELETE lock", takes: true, held: "alice", err: "the run of alice, since "},
+		"gone before the delete":  {before: "DELETE lock", held: "alice"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, bucket := setup(t)
+			alice, carol := machine(t, srv, bucket, "alice"), machine(t, srv, bucket, "carol")
+			const key = "s/r/a/target-prod"
+			al, err := alice.Dir(key).Lock(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer al.Close()
+			var cl store.Lease
+			changed := false
+			c := testConfig(srv.Endpoint, bucket)
+			c.HTTPClient = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+				if !changed && r.Method+" "+r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] == tc.before {
+					changed = true
+					if err := al.Close(); err != nil {
+						t.Error(err)
+					}
+					if tc.takes {
+						var err error
+						if cl, err = carol.Dir(key).Lock(t.Context()); err != nil {
+							t.Error(err)
+						}
+					}
+				}
+				return http.DefaultTransport.RoundTrip(r)
+			})}
+			bob, err := New(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			held, err := bob.Dir(key).(store.Unlocker).Unlock(t.Context())
+			if tc.held == "" && held != "" || !strings.HasPrefix(held, tc.held) {
+				t.Errorf("held = %q, want %q", held, tc.held)
+			}
+			switch {
+			case tc.err == "":
+				if err != nil {
+					t.Errorf("Unlock: %v", err)
+				}
+			case !errors.Is(err, store.ErrLocked) || !strings.Contains(err.Error(), tc.err) || !strings.Contains(err.Error(), "carol, since "):
+				t.Errorf("Unlock: %v", err)
+			}
+			if !changed {
+				t.Fatalf("bob never made the request %q", tc.before)
+			}
+			if cl == nil {
+				return
+			}
+			defer cl.Close()
+			if err := cl.SaveState(t.Context(), []byte(`{"run_id":"c"}`)); err != nil {
+				t.Errorf("the new holder's save: %v", err)
+			}
+			if _, err := alice.Dir(key).Lock(t.Context()); !errors.Is(err, store.ErrLocked) {
+				t.Errorf("the new holder's lock: %v", err)
+			}
+		})
+	}
+}
+
 // Unlock fences the holder before it frees the lock, so a run that takes the
 // lock the moment it is free never meets the unlock's write.
 func TestUnlockFencesBeforeItFreesTheLock(t *testing.T) {

@@ -639,40 +639,87 @@ func (l *lease) RemoveState(ctx context.Context) error { return l.write(ctx, nil
 // Tidy does nothing: a bucket has no directories to leave behind.
 func (l *lease) Tidy(context.Context) {}
 
+// unlockTries is how often Unlock looks again when the holder wrote in between.
+// A holder writes its lock once a Renew, so one more look is usually enough.
+const unlockTries = 5
+
 // Unlock writes the state again under a lease of its own, which refuses
-// whatever the holder writes after this, and then deletes the lock object,
-// whoever holds it: the holder loses the lease at once, or at its next renewal.
-// The next Lock fences again, as it does after any takeover.
+// whatever the holder writes after this, and then deletes the lock object of
+// the run it first saw there: the holder loses the lease at once, or at its
+// next renewal. The next Lock fences again, as it does after any takeover.
+//
+// A holder that renews meanwhile is still that run, so the delete is tried
+// again on the new version. A lock that is another run's by then is left.
+//
+// An error with held set says that run was fenced although the lock wasn't
+// deleted.
 func (d *dir) Unlock(ctx context.Context) (string, error) {
-	rec, o, err := d.readLock(ctx)
-	if errors.Is(err, store.ErrNotExist) {
-		return "", nil
+	var held, of string // whose lock it was when first seen, and its token
+	fenced := false
+	left := func(err error) (string, error) {
+		if !fenced {
+			return "", err
+		}
+		return held, fmt.Errorf("%w; the run of %s can't save any more", err, held)
 	}
-	if err != nil && !errors.Is(err, errUnreadable) {
-		return "", err // one that can't be read is what unlock is for
-	}
-	// The state first, so the holder is fenced before the lock is free: a run
-	// that takes the lock after the delete fences itself on a state that
-	// nothing of ours changes under it.
-	st, err := d.s.getObject(ctx, d.stateKey())
-	if errors.Is(err, store.ErrNotAnswering) {
-		return "", err // the holder can't be fenced, so the lock stays
-	}
-	if err == nil {
-		if data, uerr := unwrapState(st.data); uerr == nil {
-			if _, err := d.s.putOwn(ctx, d.stateKey(), wrapState("unlocked-"+token(), data), st.etag, false); err != nil && !isConflict(err) {
-				return "", err
+	for try := range unlockTries {
+		// The state is read before the lock. A run that takes the lock after
+		// the lock was read writes the state after this read of it, so the
+		// fence can't replace what that run wrote.
+		var st object
+		serr := store.ErrNotExist
+		if !fenced {
+			st, serr = d.s.getObject(ctx, d.stateKey())
+			if errors.Is(serr, store.ErrNotAnswering) {
+				return "", serr // the holder can't be fenced, so the lock stays
 			}
 		}
-	}
-	if err := d.s.del(ctx, d.lockKey(), o.etag); err != nil && !isNotFound(err) {
-		if isConflict(err) {
-			return "", fmt.Errorf("%w: the lock of %s changed while it was being unlocked; look again", store.ErrLocked, d)
+		rec, o, err := d.readLock(ctx)
+		switch {
+		case errors.Is(err, store.ErrNotExist):
+			if fenced {
+				return held, nil
+			}
+			return "", nil
+		case err != nil && !errors.Is(err, errUnreadable):
+			return left(err) // one that can't be read is what unlock is for
+		case try == 0:
+			if held, of = rec.String(), rec.Token; err != nil || rec.Who == "" {
+				held = "an unreadable lock"
+			}
+		case err == nil && rec.Token != of:
+			return left(fmt.Errorf("%w: %s holds the lock of %s now, and it was left", store.ErrLocked, rec, d))
 		}
-		return "", err
+		// The state first, so the holder is fenced before the lock is free: a
+		// run that takes the lock after the delete fences itself on a state
+		// that nothing of ours changes under it.
+		if serr == nil {
+			if data, uerr := unwrapState(st.data); uerr == nil {
+				_, err := d.s.putOwn(ctx, d.stateKey(), wrapState("unlocked-"+token(), data), st.etag, false)
+				switch {
+				case err == nil:
+					fenced = true
+				case isConflict(err):
+					if try < unlockTries-1 {
+						continue // written since it was read
+					}
+				case status(err) == 0:
+					return "", fmt.Errorf("%w; whether the run of %s can still save isn't known", err, held)
+				default:
+					return "", err
+				}
+			}
+		}
+		err = d.s.del(ctx, d.lockKey(), o.etag)
+		switch {
+		case err == nil || isNotFound(err):
+			return held, nil
+		case isConflict(err):
+		case status(err) == 0:
+			return left(fmt.Errorf("%w; whether the lock of %s was removed isn't known", err, d))
+		default:
+			return left(err)
+		}
 	}
-	if rec.Who == "" {
-		return "an unreadable lock", nil
-	}
-	return rec.String(), nil
+	return left(fmt.Errorf("%w: the lock of %s changed each time it was being unlocked; unlock again", store.ErrLocked, d))
 }
