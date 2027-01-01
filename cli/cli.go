@@ -766,9 +766,17 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if o.apply != nil && o.apply.Started != nil {
 		// A revert that stopped before it undid anything leaves the state the
 		// run's own, and the plan can still be continued.
-		by := undoneBy(cmd.Context(), dir.Audit(), o.apply.Started.RunID)
-		if by != "" && stateRunID(cmd.Context(), dir) != o.apply.Started.RunID {
-			return refused("plan %s was applied, failed, and was undone (by run %s), so it is spent; make a new plan", o.apply.id(), short(by))
+		if id := o.apply.Started.RunID; stateRunID(cmd.Context(), dir) != id {
+			reverted, undid := revertsOf(cmd.Context(), dir.Audit(), id)
+			// A run this history lacks, or that has no state here, may be
+			// resumable where it ran.
+			_, unread := dir.LoadState(cmd.Context())
+			switch {
+			case undid != "":
+				return refused("plan %s was applied, failed, and was undone (by run %s), so it is spent; make a new plan", o.apply.id(), short(undid))
+			case reverted || !resume && unread == nil && ranPlan(cmd.Context(), dir.Audit(), id):
+				return refused("plan %s was applied and didn't finish, and its run can't be resumed any more, so it is spent; make a new plan", o.apply.id())
+			}
 		}
 	}
 	if startedRefusal != "" {
@@ -932,7 +940,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	}
 	if o.apply != nil && resume {
 		if id := stateRunID(cmd.Context(), dir); id == "" || id != o.apply.Started.RunID {
-			return refused("the last run of %s against this target isn't plan %s's own, so --resume can't continue it", strings.Join(path, " "), o.apply.id())
+			return refused("the last run of %s against this target isn't plan %s's own, so --resume can't continue it; make a new plan", strings.Join(path, " "), o.apply.id())
 		}
 	}
 	if resume {

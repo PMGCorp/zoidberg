@@ -454,3 +454,77 @@ func TestTheWaysPrintedOverAParkedPlanWork(t *testing.T) {
 		})
 	}
 }
+
+// A plan whose run lost its state is spent, and is said to be undone only when
+// something was.
+func TestASpentPlanSaysWhatBecameOfItsRun(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		after   string // what took the state of the failed run
+		undoErr error
+		undone  bool
+	}{
+		{name: "a revert that undid it", after: "revert", undone: true},
+		{name: "a revert that undid nothing", after: "revert", undoErr: errors.New("undo boom")},
+		{name: "a later run", after: "run"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			as(t, "alice")
+			p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}, "require_reason": true}}}`)
+			p.tool.a.done = false
+			tool := p.tool.systems()
+			build := tool[0].Resources[0].Actions[0].Build
+			tool[0].Resources[0].Actions[0].Build = func(v Values) ([]engine.Step, error) {
+				steps, err := build(v)
+				steps[0] = engine.Undo(steps[0], &fakeStep{name: "un-a"})
+				steps[1] = engine.Undo(steps[1], &fakeStep{name: "un-b", applyErr: tc.undoErr})
+				return steps, err
+			}
+			run := func(in string, args ...string) (string, string, error) {
+				t.Helper()
+				return execute(t.Context(), p.state, tool, strings.NewReader(in), append([]string{"--config", p.cfg}, args...)...)
+			}
+			ship := []string{"--target", "prod", "s", "r", "ship", "--reason", "CHG-1"}
+			if _, errOut, err := run("", append(slices.Clone(ship), "--plan", p.plan)...); err != nil {
+				t.Fatalf("plan: %v\n%s", err, errOut)
+			}
+			as(t, "bob")
+			if _, errOut, err := run("", "plan", "approve", p.plan); err != nil {
+				t.Fatalf("approve: %v\n%s", err, errOut)
+			}
+			as(t, "alice")
+			p.tool.c.applyErr = errors.New("boom")
+			if _, _, err := run("", "apply", p.plan, "--yes"); err == nil {
+				t.Fatal("the apply didn't fail")
+			}
+			p.tool.c.applyErr = nil
+			if tc.after == "revert" {
+				runs, _, err := run("", "runs", "--output", "json")
+				if err != nil {
+					t.Fatal(err)
+				}
+				id := regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(runs)[1]
+				_, errOut, err := run("", append(slices.Clone(ship), "--revert", id, "--yes")...)
+				if (err != nil) != (tc.undoErr != nil) {
+					t.Fatalf("revert: %v\n%s", err, errOut)
+				}
+			} else if _, errOut, err := run("", append(slices.Clone(ship), "--yes")...); err != nil {
+				t.Fatalf("later run: %v\n%s", err, errOut)
+			}
+			for _, resume := range [][]string{nil, {"--resume"}} {
+				_, _, err := run("", append([]string{"apply", p.plan, "--yes"}, resume...)...)
+				wantCode(t, err, ExitPlanRefused, "make a new plan")
+				if got := strings.Contains(err.Error(), "was undone"); got != tc.undone {
+					t.Errorf("%v: says undone %v: %v", resume, got, err)
+				}
+				cant := "its run can't be resumed any more"
+				if tc.after == "run" && resume != nil {
+					cant = "--resume can't continue it"
+				}
+				if !tc.undone && !strings.Contains(err.Error(), cant) {
+					t.Errorf("%v: %v", resume, err)
+				}
+			}
+		})
+	}
+}
