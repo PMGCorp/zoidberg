@@ -1073,7 +1073,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		// Said under the lock: only there is it known that the run didn't finish.
 		checked.locked = func(ctx context.Context) {
 			if reverting.unfinished && stateRunID(ctx, dir) == reverting.id && parkedRunID(ctx, dir) != reverting.id {
-				fmt.Fprintf(env.Prompt, "note: run %s didn't finish, and this revert replaces its state, so it can't be resumed afterwards\n", short(reverting.id))
+				// Said when it happens: a revert stopped at its questions
+				// leaves the run to be resumed.
+				checked.replaced = func() {
+					fmt.Fprintf(env.Prompt, "note: run %s didn't finish, and this revert has replaced its state, so it can't be resumed any more\n", short(reverting.id))
+				}
 			}
 		}
 		r.Dir = checked
@@ -1220,6 +1224,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			name, changed.Started, changed.Now)
 	case errors.Is(err, engine.ErrLocked):
 		err = inProgress(name)
+	case isRevertMismatch(err) && reverting != nil && resume:
+		if m, _ := errors.AsType[*engine.RevertMismatchError](err); m.Started == "" {
+			// A revert stopped at its questions keeps no state of its own.
+			err = fmt.Errorf("%w; a revert that changed nothing is started again with --revert %s, without --resume", err, reverting.id)
+		}
 	case errors.Is(err, engine.ErrAbandoned):
 		err = fmt.Errorf("the parked run of %s was abandoned, so there is nothing to resume; run without --resume to start over", name)
 	case errors.Is(err, engine.ErrParked):

@@ -556,7 +556,7 @@ func TestUndoOnFailureDoesNotTakeAwayANewerChange(t *testing.T) {
 	sent = nil
 
 	out, errOut, err := w.exec("", append(forward, "--resume", "--undo-on-failure")...)
-	wantCode(t, err, ExitFailed, "nothing was undone: run "+r2[:8]+" changed since what run "+id[:8]+" touched; resume it or undo it anyway, not both, as once a revert starts the run can't be resumed. To undo it anyway: --revert "+id)
+	wantCode(t, err, ExitFailed, "nothing was undone: run "+r2[:8]+" changed since what run "+id[:8]+" touched; resume it or undo it anyway, not both, as once a revert changes something the run can't be resumed. To undo it anyway: --revert "+id)
 	if w.undos != 0 || w.now["checkout"] != "v40" {
 		t.Errorf("%d undos, checkout %s", w.undos, w.now["checkout"])
 	}

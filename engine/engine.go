@@ -352,8 +352,8 @@ type Options struct {
 	// program sets it to test what happens on a later day.
 	Clock func() time.Time
 	// ParkEnded, if set, is called once when a revert of a parked run (Reverts is
-	// the parked run's ID) replaces the parked run's state, which it does after
-	// its first step: the parked run can no longer be resumed.
+	// the parked run's ID) replaces the parked run's state, which it does at the
+	// first step that changes something: the parked run can no longer be resumed.
 	ParkEnded func(Abandoned)
 	// Awaiting, if set, is called once when a run starts to await a
 	// handed-off step: for a message to the person who must answer.
@@ -830,25 +830,28 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		return nil
 	}
 
+	// A revert keeps the state an earlier run left until it changes something, so
+	// that one stopped at its questions leaves that run as it was. A plan is
+	// applied with the revert's own state from the start, since apply --resume
+	// continues only that; except over a parked run.
+	var held *priorLease
 	var endedPark *Abandoned // the parked run that this run, a revert of it, replaces
-	var priorParked state
-	var pe *parkEndLease // until it ends the park, the state kept is the parked run's
 	if keepsState && !env.DryRun {
 		if !r.Resume {
 			// A fresh run replaces the earlier state, and what it says of
 			// credentials that were not revoked comes with it, until they are.
 			switch prior, err := loadState(ctx, dir); {
-			case err == nil && prior.Parked != nil && r.Reverts != "" && r.Reverts == prior.RunID:
-				// The revert of the parked run undoes it. Its state stays as it is
-				// until the revert has got past its first step, so a revert that is
-				// declined at the target's gate leaves the run parked and resumable.
-				endedPark, priorParked = &Abandoned{RunID: prior.RunID, Step: prior.Parked.Step, Due: prior.Parked.Due}, prior
-				st.Credentials = prior.Credentials
-			case err == nil && prior.Parked != nil:
+			case err == nil && prior.Parked != nil && (r.Reverts == "" || r.Reverts != prior.RunID):
 				// A parked run is not finished: starting would replace it.
 				return &ParkedError{Step: prior.Parked.Step, Due: prior.Parked.Due, RunID: prior.RunID, Fresh: true}
 			case err == nil:
 				st.Credentials = prior.Credentials
+				if prior.Parked != nil {
+					endedPark = &Abandoned{RunID: prior.RunID, Step: prior.Parked.Step, Due: prior.Parked.Due}
+				}
+				if r.Reverts != "" && (prior.Parked != nil || r.Plan == nil) {
+					held = &priorLease{Lease: lease, prior: prior}
+				}
 			case errors.Is(err, store.ErrNotAnswering):
 				// Unread, the state may be a parked run's, which this run would replace.
 				return err
@@ -858,9 +861,8 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			}
 		}
 		// A fresh run replaces any earlier state; a resumed run rewrites what it loaded.
-		if endedPark != nil {
-			pe = &parkEndLease{Lease: lease, prior: priorParked}
-			lease = pe
+		if held != nil {
+			lease = held
 		} else if err := saveState(ctx, lease, st); err != nil {
 			return err
 		}
@@ -916,6 +918,20 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		}
 	}
 
+	// replace puts the revert's own state over the one it has held.
+	replace := func() error {
+		if held == nil || held.ended {
+			return nil
+		}
+		if err := held.end(ctx, st); err != nil {
+			return err
+		}
+		if endedPark != nil && r.ParkEnded != nil {
+			r.ParkEnded(*endedPark)
+		}
+		return nil
+	}
+
 	// The credentials made for the run are revoked when it ends, whatever the
 	// outcome (this runs before the end line above is written).
 	ctx, endCredentials := r.trackCredentials(ctx, env, scrub, prompt, emit, &st, lease, appendTo, &audit, dir, keepsAudit)
@@ -938,15 +954,15 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			}
 			return err
 		}
-		// A revert of a parked run ends the park once it goes on: at the first step
-		// that doesn't ask (the target's gate comes first, and a no there leaves the
-		// run parked).
-		if _, asks := s.(question); pe != nil && !pe.ended && !asks {
-			if err := r.endPark(ctx, pe, st, endedPark); err != nil {
+		name := s.Name()
+		// The first step that may change something: not a gate or a manual step,
+		// which replace when they are answered yes, and not one with no undo.
+		_, isQuestion := s.(question)
+		if _, none := s.(notUndoneStep); !isQuestion && !none {
+			if err := replace(); err != nil {
 				return err
 			}
 		}
-		name := s.Name()
 		if completed[name] {
 			env.ran[name] = true
 			if err := record(name, Resumed, nil); err != nil {
@@ -1214,6 +1230,14 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 				res, rec.Checks, rec.Waited = Waited, checks, short(r.clock().Sub(started).Round(time.Second))
 			}
 			rec.Result = res
+			// A manual undo found done: what it undid is no longer there.
+			if asks {
+				if _, gate := q.question(); !gate {
+					if err := replace(); err != nil {
+						return err
+					}
+				}
+			}
 			if err = write(rec, nil); err == nil {
 				err = complete(name)
 			}
@@ -1241,6 +1265,10 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 					st.GateParams = map[string]map[string]string{}
 				}
 				st.GateParams[name] = r.Params
+			} else if err := replace(); err != nil {
+				// Before the yes is on record: the step was done by hand, and the
+				// earlier run's state would have a resume skip it.
+				return err
 			}
 			if err = write(rec, nil); err == nil {
 				err = complete(name)
@@ -1258,10 +1286,8 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		fmt.Fprintf(prompt, "note: %s\n", stepkind.Note("--revert", left))
 	}
 	if keepsState && !env.DryRun {
-		if pe != nil && !pe.ended {
-			if err := r.endPark(ctx, pe, st, endedPark); err != nil {
-				return err
-			}
+		if err := replace(); err != nil {
+			return err
 		}
 		// Only a resume needs the outputs, and a finished run has nothing to
 		// resume: don't leave them on disk.
@@ -1269,18 +1295,6 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		if err := saveState(ctx, lease, st); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-// endPark replaces the parked run's state with the revert's, which says the park
-// is over, and tells ParkEnded.
-func (r *Runner) endPark(ctx context.Context, pe *parkEndLease, st state, ended *Abandoned) error {
-	if err := pe.end(ctx, st); err != nil {
-		return err
-	}
-	if r.ParkEnded != nil {
-		r.ParkEnded(*ended)
 	}
 	return nil
 }
