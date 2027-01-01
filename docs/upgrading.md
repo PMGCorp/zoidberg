@@ -23,7 +23,7 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Changed:** a `--revert` on an S3 store that stops answering while the revert, holding its locks, looks at the history again now says that the store didn't answer, that nothing was applied and that its lock may be left, and exits 1. It could end with "the lock was lost" and exit 4.
 
-**Changed:** a run on an S3 store whose lock is lost while its state is being written now says that the lock was lost, and exits 4. It could say "context canceled" and exit 1.
+**Changed:** a run on an S3 store whose lock is lost while its state is being written now says that the lock was lost, as does its line in the history, and exits 4. It could say "context canceled" and exit 1.
 
 ## v0.31.0
 

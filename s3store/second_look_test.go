@@ -121,6 +121,40 @@ func lockObjects(t *testing.T, dir string) (found []string) {
 	return found
 }
 
+// A run unlocked while it saves its state can hear of it first from the lock of
+// a thing it holds: its line in the history gives the same reason it prints.
+func TestTheHistoryOfAWriteCutOffByALostLock(t *testing.T) {
+	sh := newShared(t, `{"prod": {}}`)
+	sh.tool.touches = true
+	alice := sh.machine("alice")
+	s3store.SetTimings(t.Cleanup, 2*time.Second, 200*time.Millisecond, 200*time.Millisecond)
+	s3store.SetRequestTimeout(t.Cleanup, 10*time.Second)
+	var saving atomic.Bool
+	var writes atomic.Int32
+	s3store.SetHTTPClient(t.Cleanup, s3store.Requests(func(r *http.Request, send func() (*http.Response, error)) (*http.Response, error) {
+		// The writes of the state are the take's, the run's first and step a's.
+		// From there the thing's lock isn't renewed, and the write waits.
+		// A thing's lock has a state.json too, which isn't the run's.
+		state := r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/state.json") && !strings.Contains(r.URL.Path, "_touch")
+		if state && writes.Add(1) == 3 {
+			saving.Store(true)
+		} else if !saving.Load() || !strings.Contains(r.URL.Path, "_touch") || !s3store.IsLockRequest(r, http.MethodPut) {
+			return send()
+		}
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}))
+	_, _, err := alice.run("--target", "prod", "s", "r", "ship")
+	if exitCode(err) != cli.ExitLocked || !strings.Contains(fmt.Sprint(err), "the lock was lost") {
+		t.Fatalf("exit %d: %v", exitCode(err), err)
+	}
+	id := strings.Fields(strings.Split(alice.mustRun("runs"), "\n")[1])[8]
+	line := alice.mustRun("runs", "show", id, "--output", "json")
+	if !strings.Contains(line, "the lock was lost") || strings.Contains(line, "context canceled") {
+		t.Errorf("the history: %s", line)
+	}
+}
+
 // An --unlock that doesn't know whether it cut the run off has a line in the
 // history all the same.
 func TestTheHistoryOfAnUnlockThatMayHaveCutARunOff(t *testing.T) {
