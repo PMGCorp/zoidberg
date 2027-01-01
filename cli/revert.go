@@ -263,14 +263,19 @@ func (d *revertDir) Lock(ctx context.Context) (store.Lease, error) {
 	}
 	// A run stopped here ends as one stopped just before or after does: what
 	// the read says then is of the stop, not of the history.
-	if err != nil && ctx.Err() != nil && !silent {
+	if ctx.Err() != nil && !silent {
 		return nil, lockleft.Add(ctx.Err(), lockleft.Note(lease.Close()))
 	}
 	if err != nil {
 		note := lockleft.Note(lease.Close())
 		// A lease that lapsed while the store was silent left its lock there.
+		// One that Close let go is not lost, and nothing is left of it.
 		if l, ok := lease.(interface{ Left() string }); ok && silent && note == "" {
-			note = l.Left()
+			select {
+			case <-lease.Lost():
+				note = l.Left()
+			default:
+			}
 		}
 		err = lockleft.Add(err, note)
 		d.refused = err
