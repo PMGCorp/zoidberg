@@ -223,6 +223,10 @@ type revertDir struct {
 	// found before the lock.
 	look  func(context.Context) (newerRuns, error)
 	newer []string
+	// signals, set for a revert that is a command of its own, is that
+	// command's context: done when the run is stopped, not when it loses a
+	// lock.
+	signals context.Context
 	// refused is why Lock gave no lock after taking it.
 	refused error
 }
@@ -236,23 +240,39 @@ func (d *revertDir) Lock(ctx context.Context) (store.Lease, error) {
 	if err != nil {
 		return nil, err
 	}
-	now, err := revertOf(ctx, d.Dir, d.rv.id, d.steps, d.o)
+	// Read under d.signals: a lock lost meanwhile doesn't cut a read off, so a
+	// store that has stopped answering is still heard to be the reason.
+	read := ctx
+	if d.signals != nil {
+		read = d.signals
+	}
+	now, err := revertOf(read, d.Dir, d.rv.id, d.steps, d.o)
 	if err == nil && now.history() != d.rv.history() {
 		err = fmt.Errorf("the history of run %s %w", short(d.rv.id), errRevertStale)
 	}
 	if err == nil && d.look != nil {
 		var found newerRuns
-		if found, err = d.look(ctx); err == nil && !slices.Equal(found.ids(), d.newer) {
+		if found, err = d.look(read); err == nil && !slices.Equal(found.ids(), d.newer) {
 			err = fmt.Errorf("the newer changes to what run %s touched %w", short(d.rv.id), errRevertStale)
 		}
 	}
+	// Not for an undo after a failure: its run has applied steps.
+	silent := d.signals != nil && d.signals.Err() == nil && errors.Is(err, store.ErrNotAnswering)
+	if silent {
+		err = fmt.Errorf("%w; nothing was applied", err)
+	}
 	// A run stopped here ends as one stopped just before or after does: what
 	// the read says then is of the stop, not of the history.
-	if err != nil && ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil && !silent {
 		return nil, lockleft.Add(ctx.Err(), lockleft.Note(lease.Close()))
 	}
 	if err != nil {
-		err = lockleft.Add(err, lockleft.Note(lease.Close()))
+		note := lockleft.Note(lease.Close())
+		// A lease that lapsed while the store was silent left its lock there.
+		if l, ok := lease.(interface{ Left() string }); ok && silent && note == "" {
+			note = l.Left()
+		}
+		err = lockleft.Add(err, note)
 		d.refused = err
 		return nil, err
 	}
