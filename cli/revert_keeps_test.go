@@ -315,6 +315,9 @@ func TestAYesThatCantBeRecordedSaysNotToResume(t *testing.T) {
 			t.Fatalf("auto %v: %v, %d dirs", auto, err, len(dirs))
 		}
 		all := out + errOut + err.Error()
+		if strings.Contains(all, resumeHint) {
+			t.Errorf("auto %v: says to resume beside an error that says not to:\n%s", auto, all)
+		}
 		for _, want := range []string{"undo a", "the yes was not recorded (", "permission denied", "revert again with --revert ", "don't resume that run with --resume"} {
 			if !strings.Contains(all, want) {
 				t.Errorf("auto %v: no %q in:\n%s", auto, want, all)
