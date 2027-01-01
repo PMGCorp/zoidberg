@@ -557,6 +557,10 @@ func (l *lease) verify(ctx context.Context) error {
 	return err
 }
 
+// Left is what to say of the lock when the store can't be asked about it. Close
+// says nothing of a lease that has lapsed, whose object may still be there.
+func (l *lease) Left() string { return l.d.mayBeLeft() }
+
 // Close lets the lock go, unless it was lost, in which case it isn't ours to
 // delete. The error, when there is one, says that the lock may be left.
 func (l *lease) Close() (closed error) {

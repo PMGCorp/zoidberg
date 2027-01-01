@@ -1085,7 +1085,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	var checked *revertDir
 	if reverting != nil && !dryRun {
 		was := engine.Options{Version: act.Version, Target: targetName}
-		checked = &revertDir{Dir: dir, rv: reverting, steps: actionSteps, o: was, look: lookAgain, newer: newer}
+		checked = &revertDir{Dir: dir, rv: reverting, steps: actionSteps, o: was, look: lookAgain, newer: newer, signals: signals}
 		// Said under the lock: only there is it known that the run didn't finish.
 		checked.locked = func(ctx context.Context) {
 			// The run the state holds, which is the one being undone or a newer one.

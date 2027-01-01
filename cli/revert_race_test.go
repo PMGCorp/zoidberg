@@ -207,9 +207,10 @@ func TestRevertStoppedWhileTheHistoryIsReadAgain(t *testing.T) {
 				}
 
 				lost, taken, stopped := make(chan struct{}), 0, false
-				s.taking = func(_ context.Context, key string) error {
+				var locked context.Context // what the run's lock was taken under
+				s.taking = func(run context.Context, key string) error {
 					if strings.HasPrefix(key, "postgres/") {
-						taken++
+						taken, locked = taken+1, run
 					} else {
 						s.lost[key] = lost // the lock of what the action changes
 					}
@@ -223,8 +224,9 @@ func TestRevertStoppedWhileTheHistoryIsReadAgain(t *testing.T) {
 					if tc.signal != 0 {
 						cancel(signalError{tc.signal})
 					} else {
+						// A lost lock doesn't cut the read off.
 						close(lost)
-						<-run.Done()
+						<-locked.Done()
 					}
 					return run.Err()
 				}
