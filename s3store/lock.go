@@ -603,7 +603,14 @@ func (l *lease) Close() (closed error) {
 
 // write replaces the state with data (none, for no state) if no one has
 // written it since this lease last did.
-func (l *lease) write(ctx context.Context, data []byte) error {
+func (l *lease) write(ctx context.Context, data []byte) (failed error) {
+	// A renewal that finds the lock gone stops the run, which cuts a write off:
+	// what failed it is the lost lock.
+	defer func() {
+		if errors.Is(failed, context.Canceled) && l.check() != nil {
+			failed = store.ErrLost
+		}
+	}()
 	if err := l.check(); err != nil {
 		return err
 	}
