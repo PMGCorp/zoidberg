@@ -17,9 +17,9 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
-## Unreleased
+## v0.31.0
 
-This release only fixes. What each exit code means stays the same.
+This release mostly fixes. What each exit code means stays the same, but some commands now end with another one than before, and a script that reverts runs can now be stopped by a question (exit 3) where it ran through. The entries below say which commands changed: check a script that acts on exit codes against them.
 
 **Changed:** the command printed after a failed `--undo-on-failure`, `--revert RUN --resume`, now works on a target with `confirm: true`: it asks that question and goes on with the undo. It was refused with exit 2, as if the steps had changed. A parked undo that `--undo-on-failure` started now names that command too.
 
@@ -31,7 +31,7 @@ This release only fixes. What each exit code means stays the same.
 
 **Changed:** `runs` and `runs watch` refuse a `--result` no run can have, with exit 2 and the list of results, as `runs export` does. `runs` printed `no runs` and exited 0. The list now has `dry-run`, the result of a dry run that made a credential, which `runs export` refused.
 
-**Changed:** `--revert` of a run of an action that declares `Touches` now asks before it starts when a newer run, with other values or of another action, changed the same thing and that change is still there: see [Newest first](guides/rollback.md). It undid the earlier run without a word, which could take the newer change away. **A script that reverts such an action without `--yes` can now stop with exit 3, with nothing changed.** `--undo-on-failure` doesn't undo over a newer change, also with `--yes`: the run ends failed and says which run is newer. A `--revert` also exits 1, also with `--yes`, when it can't read another run's history that may matter. And a revert of a failed run, of any action, now leaves that run to be resumed with `--resume` until it starts its first undo, that undo's check included (so a check that fails ends it too): stopped before then, at this question, at the target's `confirm` or at a manual step, or with no step it can undo, it leaves the run as it was. It replaced the run's state as it started, and the run couldn't be resumed.
+**Changed:** `--revert` of a run of an action that declares `Touches` now asks before it starts when a newer run, with other values or of another action, changed the same thing and that change is still there: see [Newest first](guides/rollback.md). It undid the earlier run without a word, which could take the newer change away. **A script that reverts such an action without `--yes` can now stop with exit 3, with nothing changed.** `--undo-on-failure` doesn't undo over a newer change, also with `--yes`: the run ends failed and says which run is newer. A `--revert` also exits 1, also with `--yes`, when it can't read another run's history that may matter. And a revert of a failed run, of any action, now leaves that run to be resumed with `--resume` until it starts its first undo, that undo's check included (so a check that fails ends it too): stopped before then, at this question, at the target's `confirm` or at a manual step, or with no step it can undo, it leaves the run as it was. It replaced the run's state as it started, and the run couldn't be resumed. Applying the plan of a revert still does: it replaces the state as `apply` starts, which also ends the park of a parked run.
 
 **Changed:** a revert of a parked run whose first undo is a manual step now ends the park when that step is answered yes. The park stayed until a later step ran, so a revert that stopped in between left `--resume` of the run to skip, as done, a step that had been undone by hand.
 
@@ -68,6 +68,8 @@ This release only fixes. What each exit code means stays the same.
 **Changed:** the questions a run asks say `Type yes or y`, since `y` was already accepted. A script that waits for the old words no longer finds them.
 
 **New:** `zoidberg version` prints what `zoidberg --version` does.
+
+**Changed, for programs that use the `engine` package:** `engine.RunChanges.Later` lists only the later runs whose change is still there; it also listed those a revert has undone since. `engine.StepError` has one more `Phase`, `record`: a revert's manual undo was done, and the answer couldn't be saved.
 
 ## v0.30.1
 
