@@ -149,6 +149,8 @@ func TestAManualUndoAnsweredYesReplacesTheState(t *testing.T) {
 }
 
 // savingDir records every state saved, and fails the saves fail names.
+var errDiskFull = errors.New("the disk is full")
+
 type savingDir struct {
 	store.Dir
 	saved []state
@@ -175,7 +177,7 @@ func (l savingLease) SaveState(ctx context.Context, data []byte) error {
 	}
 	st.Outputs, _ = loadOutputs(st.Saved)
 	if l.d.fail != nil && l.d.fail(st) {
-		return errors.New("the disk is full")
+		return errDiskFull
 	}
 	l.d.saved = append(l.d.saved, st)
 	return l.Lease.SaveState(ctx, data)
@@ -294,7 +296,7 @@ func TestARevertThatUndoesNothingKeepsTheRun(t *testing.T) {
 func TestAManualUndoThatCantBeRecorded(t *testing.T) {
 	found := manual("first by hand")
 	found.Done = func(context.Context, *Env) (bool, error) { return true, nil }
-	for what, first := range map[string]Step{"your yes": manual("first by hand"), "it was found done, and that": found} {
+	for what, first := range map[string]Step{"the yes": manual("first by hand"), "it was found done, and that": found} {
 		v := &vault{}
 		p, before := failedRun(t, v)
 		dir := &savingDir{Dir: store.Files(p.state, p.audit), fail: func(st state) bool { return st.RunID != before.RunID }}
@@ -308,6 +310,9 @@ func TestAManualUndoThatCantBeRecorded(t *testing.T) {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: no %q in %v", what, want, err)
 			}
+		}
+		if !errors.Is(err, errDiskFull) {
+			t.Errorf("%s: the cause is lost: %v", what, err)
 		}
 		if after := loadKept(t, p); !sameRun(before, after) {
 			t.Errorf("%s: %+v", what, after)
