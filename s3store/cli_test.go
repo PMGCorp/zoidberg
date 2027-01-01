@@ -126,6 +126,13 @@ type shared struct {
 	tool   *tool
 }
 
+// roomyTakes is for a test of something else than a lease's timing, called
+// after newShared: a take is given up after half the TTL, which a busy machine
+// can use up with the short one.
+func roomyTakes(t *testing.T) {
+	s3store.SetTimings(t.Cleanup, time.Minute, 500*time.Millisecond, 500*time.Millisecond)
+}
+
 func newShared(t *testing.T, targets string) *shared {
 	t.Helper()
 	srv := versitytest.Start(t)
@@ -600,6 +607,7 @@ func TestBadSettingsAreSaidOnce(t *testing.T) {
 // a second machine's fleet finds the targets the first holds locked.
 func TestFleetOverTheSharedStore(t *testing.T) {
 	sh := newShared(t, `{"prod": {}, "qa": {}, "staging": {}}`)
+	roomyTakes(t)
 	for _, s := range []*step{sh.tool.a, sh.tool.b, sh.tool.c} {
 		s.always = true // each target's run applies them
 	}

@@ -44,6 +44,7 @@ func isLockRequest(r *http.Request, method string) bool {
 // returns. Whatever becomes of that renewal, Lock gives no lost lease, another
 // run's lock stays, and ours is gone or the error says it may be left.
 func TestTheRenewalOfASlowTake(t *testing.T) {
+	t.Parallel()
 	type send = func() (*http.Response, error)
 	// unanswered keeps the renewal in pending, to be carried out when the case says.
 	unanswered := func(r *http.Request, s send, pending *send) (*http.Response, error) {
@@ -61,7 +62,7 @@ func TestTheRenewalOfASlowTake(t *testing.T) {
 		{name: "answered after the deadline", act: func(_ *testing.T, r *http.Request, s send, _ store.Dir, _ *send) (*http.Response, error) {
 			resp, err := s()
 			if isLockRequest(r, http.MethodPut) && r.Header.Get("If-Match") != "" {
-				time.Sleep(400 * time.Millisecond)
+				time.Sleep(3 * time.Second) // a Renew, which takes it past the deadline
 			}
 			return resp, err
 		}},
@@ -101,19 +102,17 @@ func TestTheRenewalOfASlowTake(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			old := failedTimeout
-			failedTimeout = 500 * time.Millisecond
-			t.Cleanup(func() { failedTimeout = old })
+			t.Parallel()
 			srv, bucket := setup(t)
-			other := machine(t, srv, bucket, "other").Dir("s/r/a")
-			cfg := testConfig(srv.Endpoint, bucket)
+			other := opened(t, roomy(srv.Endpoint, bucket)).Dir("s/r/a")
+			cfg := roomy(srv.Endpoint, bucket)
 			slept := false
 			var pending send
 			cfg.HTTPClient = requests(func(r *http.Request, s send) (*http.Response, error) {
 				if !slept && isLockRequest(r, http.MethodPut) {
 					slept = true
 					resp, err := s()
-					time.Sleep(testTTL/2 - testRenew*3/4) // past a Renew, short of the deadline
+					time.Sleep(cfg.TTL/2 - cfg.Renew*3/4) // past a Renew, short of the deadline
 					return resp, err
 				}
 				return c.act(t, r, s, other, &pending)
