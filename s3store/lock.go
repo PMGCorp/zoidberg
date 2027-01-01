@@ -650,6 +650,12 @@ func (l *lease) RemoveState(ctx context.Context) error { return l.write(ctx, nil
 // Tidy does nothing: a bucket has no directories to leave behind.
 func (l *lease) Tidy(context.Context) {}
 
+// mayHaveLanded is a failed write that the store may have done all the same:
+// one that wasn't answered, or was answered with an error of the store's own.
+func mayHaveLanded(err error) bool {
+	return status(err) == 0 || status(err) >= http.StatusInternalServerError
+}
+
 // unlockTries is how often Unlock looks again when the holder wrote in between.
 // A holder writes its lock once a Renew, so one more look is usually enough.
 const unlockTries = 5
@@ -662,8 +668,9 @@ const unlockTries = 5
 // A holder that renews meanwhile is still that run, so the delete is tried
 // again on the new version. A lock that is another run's by then is left.
 //
-// An error with held set says that run was fenced although the lock wasn't
-// deleted.
+// An error with held set says that run was, or may have been, cut off although
+// the lock wasn't deleted: it was fenced, or the store didn't say whether the
+// fence or the delete was done.
 func (d *dir) Unlock(ctx context.Context) (string, error) {
 	var held, of string // whose lock it was when first seen, and its token
 	fenced := false
@@ -714,8 +721,8 @@ func (d *dir) Unlock(ctx context.Context) (string, error) {
 					if try < unlockTries-1 {
 						continue // written since it was read
 					}
-				case status(err) == 0:
-					return "", fmt.Errorf("%w; whether the run of %s can still save isn't known", err, held)
+				case mayHaveLanded(err):
+					return held, fmt.Errorf("%w; whether the run of %s can still save isn't known", err, held)
 				default:
 					return "", err
 				}
@@ -726,8 +733,12 @@ func (d *dir) Unlock(ctx context.Context) (string, error) {
 		case err == nil || isNotFound(err):
 			return held, nil
 		case isConflict(err):
-		case status(err) == 0:
-			return left(fmt.Errorf("%w; whether the lock of %s was removed isn't known", err, d))
+		case mayHaveLanded(err):
+			err = fmt.Errorf("%w; whether the lock of %s was removed isn't known", err, d)
+			if fenced {
+				return left(err)
+			}
+			return held, err // without its lock the holder would be cut off
 		default:
 			return left(err)
 		}

@@ -603,3 +603,63 @@ func TestAStateWriteCutOffByALostLock(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A write the store did and then answered with an error of its own, or didn't
+// answer, may have cut the holder off: Unlock says what it doesn't know, and
+// gives the holder, for the history to name.
+func TestUnlockSaysWhatAStoresErrorLeavesUnknown(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, object string
+		answered             bool // with a 500, every time
+		says                 []string
+	}{
+		{"the fence, answered 500", http.MethodPut, "/state.json", true, []string{"whether the run of alice, since ", "can still save isn't known"}},
+		{"the fence, not answered", http.MethodPut, "/state.json", false, []string{"whether the run of alice, since ", "can still save isn't known"}},
+		{"the delete, answered 500", http.MethodDelete, "/lock", true, []string{"was removed isn't known", "can't save any more"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			SetRequestTimeout(t.Cleanup, 2*time.Second)
+			srv, bucket := setup(t)
+			al, err := machine(t, srv, bucket, "alice").Dir("s/r/a").Lock(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer al.Close()
+			did := false
+			c := testConfig(srv.Endpoint, bucket)
+			c.HTTPClient = requests(func(r *http.Request, send func() (*http.Response, error)) (*http.Response, error) {
+				if r.Method != tc.method || !strings.HasSuffix(r.URL.Path, tc.object) {
+					return send()
+				}
+				if !did {
+					did = true
+					landed(send)
+				}
+				if tc.answered {
+					return storeAnswer(r, 500, "InternalError"), nil
+				}
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			})
+			bob, err := New(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			held, err := bob.Dir("s/r/a").(store.Unlocker).Unlock(ctx)
+			if !strings.HasPrefix(held, "alice") || err == nil {
+				t.Fatalf("held = %q, err %v", held, err)
+			}
+			for _, w := range tc.says {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("no %q in: %v", w, err)
+				}
+			}
+			// It did land: the holder is cut off.
+			if err := al.SaveState(t.Context(), []byte(`{"run_id":"a"}`)); !errors.Is(err, store.ErrLost) {
+				t.Errorf("the holder's save: %v", err)
+			}
+		})
+	}
+}

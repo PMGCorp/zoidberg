@@ -46,8 +46,7 @@ type Unlocker interface {
 	// ("" when nothing was locked), and fences the holder: what it writes
 	// after this is refused, as when its lease is lost.
 	//
-	// An error with held set says that holder was fenced although its lock
-	// wasn't taken away; with held "", nothing was changed unless the error
-	// says so.
+	// An error with held set says that holder was, or may have been, fenced
+	// although its lock wasn't taken away; with held "", nothing was changed.
 	Unlock(ctx context.Context) (held string, err error)
 }
