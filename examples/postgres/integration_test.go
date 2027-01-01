@@ -257,7 +257,7 @@ func TestUserResumesAfterFailedGrant(t *testing.T) {
 	s.must("with dsn=\"\" name=app\napplied     create-role\n", "", "postgres", "role", "create", "--name", "app")
 	out, err = s.pgops(pw, func(e sqlexec.Executor) sqlexec.Executor { return &failGrant{Executor: e} },
 		"postgres", "user", "create", "--name", "alice", "--role", "app")
-	if err == nil || out != "with dsn=\"\" name=alice role=app\nskipped     require-role\napplied     create-user\nfailed      grant-role\nError: step \"grant-role\": apply: context deadline exceeded\n" {
+	if err == nil || out != "with dsn=\"\" name=alice role=app\nskipped     require-role\napplied     create-user\nfailed      grant-role\nError: step \"grant-role\": apply: context deadline exceeded\nto go on from there, run the same command with --resume\n" {
 		t.Fatalf("failing grant: err = %v\n%s", err, out)
 	}
 	if !s.exists("SELECT 1 FROM pg_roles WHERE rolname = 'alice'") || s.canLogIn("alice", pw, "app") {

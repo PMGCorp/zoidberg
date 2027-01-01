@@ -435,7 +435,7 @@ func TestConfirmAsksForYes(t *testing.T) {
 		t.Errorf("without a terminal: exit %d, %v", ExitCode(err), err)
 	}
 	// Anything but yes leaves it waiting.
-	if _, errOut, err := w.exec("no\n", "runs", "confirm", run, "promote"); ExitCode(err) != ExitFailed || !strings.Contains(errOut, "Type yes to confirm") {
+	if _, errOut, err := w.exec("no\n", "runs", "confirm", run, "promote"); ExitCode(err) != ExitFailed || !strings.Contains(errOut, "Type yes or y to confirm") {
 		t.Errorf("answering no: exit %d, %v\n%s", ExitCode(err), err, errOut)
 	}
 	if got := w.ofStep("promote"); len(got) != 2 { // awaiting, failed

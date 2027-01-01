@@ -243,7 +243,16 @@ time, since the list replaces the step's; a shorter list removes a module.`,
 
 	releaseCmd.Flags().StringArrayVar(&releasePrivate, "private", nil, "a private module the tool imports, as written in go.mod, such as github.com/acme-consulting/steps (repeatable; one owner; give all of them, since the list replaces the step's): the workflows get a step that gives git a token for it, added or updated in place")
 
-	root.AddCommand(initCmd, newCmd, recordCmd(), releaseCmd, skillCommand())
+	versionCmd := &cobra.Command{
+		Use:   "version",
+		Short: "Print the version, as --version does",
+		Args:  cobra.NoArgs,
+		Run: func(cmd *cobra.Command, _ []string) {
+			fmt.Fprintf(cmd.OutOrStdout(), "zoidberg version %s\n", root.Version)
+		},
+	}
+
+	root.AddCommand(initCmd, newCmd, recordCmd(), releaseCmd, skillCommand(), versionCmd)
 	return root
 }
 

@@ -59,6 +59,7 @@ applied     create-dir
 applied     write-page
 failed      publish
 Error: step "publish": apply: publish-site /srv/site: exit status 1: publish target unavailable
+to go on from there, run the same command with --resume
 $ ops site page publish --resume
 resumed     create-dir
 resumed     write-page

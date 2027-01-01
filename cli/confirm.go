@@ -268,7 +268,7 @@ func answerRun(cmd *cobra.Command, g *globals, runArg, step string, decline, yes
 		if in == nil {
 			return withCode(ExitNeedsPerson, errors.New("confirm needs you to type yes, and input is not a terminal; add --yes to confirm without being asked"))
 		}
-		fmt.Fprint(errOut, "Type yes to confirm; anything else leaves it waiting: ")
+		fmt.Fprint(errOut, "Type yes or y to confirm; anything else leaves it waiting: ")
 		line, err := bufio.NewReader(in).ReadString('\n')
 		if err != nil && line == "" {
 			return withCode(ExitFailed, errors.New("no answer: input ended"))

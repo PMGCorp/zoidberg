@@ -110,11 +110,13 @@ with dsn=env:LOCAL_DSN name=bob role=readers
 on target local
 failed      require-role
 Error: step "require-role": check: group role "readers" doesn't exist; create it first with: pgops postgres role create --name readers
+to go on from there, run the same command with --resume
 $ ./pgops postgres user create --name bob --role alice
 with dsn=env:LOCAL_DSN name=bob role=alice
 on target local
 failed      require-role
 Error: step "require-role": check: role "alice" is a login role, not a group role; grant users a role that can't log in
+to go on from there, run the same command with --resume
 ```
 
 A run against `prod` asks first. At a terminal, it shows the target's values and the plan,

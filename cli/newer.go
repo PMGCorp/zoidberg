@@ -387,6 +387,24 @@ func (n newerRuns) gateName() string {
 	return fmt.Sprintf("%s%s+%s+%d more %x", newerGate, ids[0], ids[1], len(ids)-2, sum[:6])
 }
 
+// unnamed are the runs in n that none of gates, by name, lists: all of n when a
+// gate only counted some of its runs, since which those were can't be told.
+func (n newerRuns) unnamed(gates []string) newerRuns {
+	named := map[string]bool{}
+	for _, name := range gates {
+		if list, ok := strings.CutPrefix(name, newerGate); ok {
+			for id := range strings.SplitSeq(list, "+") {
+				if strings.Contains(id, " more ") {
+					return n
+				}
+				named[id] = true
+			}
+		}
+	}
+	n.runs = slices.DeleteFunc(slices.Clone(n.runs), func(r newerRun) bool { return named[short(r.id)] })
+	return n
+}
+
 // coveredBy says whether gates, by name, asked about every run in n. A name
 // covers the runs whose IDs it lists, and one that counts the rest covers those
 // only as the very set it was made of.

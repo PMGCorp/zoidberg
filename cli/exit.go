@@ -62,13 +62,21 @@ func ExitCode(err error) int {
 type exitError struct {
 	code int
 	err  error
+	// hint is a last line for the person reading the error, on what to do
+	// next. It isn't part of the error in the end event.
+	hint string
 }
 
 // Error is the error's text with its control characters shown as escapes:
 // it is what the tool prints after "Error: ", and an error from a shell
 // command or an SSH host carries that program's stderr, which can hold
 // escape sequences. raw is the text itself.
-func (e *exitError) Error() string { return printable.Text(e.err.Error()) }
+func (e *exitError) Error() string {
+	if e.hint != "" {
+		return printable.Text(e.err.Error()) + "\n" + e.hint
+	}
+	return printable.Text(e.err.Error())
+}
 
 func (e *exitError) raw() string   { return e.err.Error() }
 func (e *exitError) Unwrap() error { return e.err }
@@ -80,7 +88,7 @@ func withCode(code int, err error) error {
 	if s, ok := errors.AsType[*stoppedError](err); ok {
 		code = s.code // stopped by a signal: that is the code, whoever wraps it
 	}
-	return &exitError{code, err}
+	return &exitError{code: code, err: err}
 }
 
 // stoppedError says a command was stopped by a signal before a run began, with

@@ -111,6 +111,11 @@ func csvCell(s string) string {
 // records that stand for themselves (refused, unlocked) or have no end (unfinished).
 var exportResults = []string{"ok", "failed", "parked", "abandoned", "unfinished", "refused", "unlocked", "not-undone"}
 
+// resultUsage is the help of a --result flag.
+func resultUsage() string {
+	return "only runs with this result: " + strings.Join(exportResults[:len(exportResults)-1], ", ") + " or " + exportResults[len(exportResults)-1]
+}
+
 // logTarget is the target of the audit log whose key in the store this is, or "".
 func logTarget(key string) string {
 	_, target, _ := keyParts(key)
@@ -238,7 +243,7 @@ history keeps attempts.`,
 	f.StringVar(&until, "until", "now", "the end of the period, not included: a date, an RFC 3339 time, how long ago, or now")
 	f.StringVar(&action, "action", "", `only runs of this action, such as "site release deploy", or of all actions under "site release"`)
 	f.StringVar(&target, "target", "", "only runs against this target")
-	f.StringVar(&result, "result", "", "only runs with this result: "+strings.Join(exportResults[:len(exportResults)-1], ", ")+" or "+exportResults[len(exportResults)-1])
+	f.StringVar(&result, "result", "", resultUsage())
 	f.StringVar(&change, "change", "", "only the runs made under this change ticket, exactly as it was given: any invocation of a run counts")
 	f.StringVar(&output, "output", "csv", "csv, or json for one JSON object per run")
 	return cmd

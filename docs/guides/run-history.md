@@ -38,8 +38,8 @@ continue it with: guide site release deploy --notice=5 --version=1.4.0 --resume
 - **`runs`** shows when each run started, the action, the target, the result and the step it
   failed at, who started it, the start of its ID, its values and its first `--reason`.
   `--action` keeps the runs of one action, or of all actions under a system or resource
-  (`--action "site release"`); `--target` and `--result` (`ok`, `failed`, `unfinished` or
-  `not-undone`) filter too, and `--limit` (20 by default, 0 for all) caps the list. `--change CHG-1234` keeps the
+  (`--action "site release"`); `--target` and `--result` (`ok`, `failed`, `parked` and
+  the other words of [`runs export --result`](#exporting-runs-for-an-audit)) filter too, and `--limit` (20 by default, 0 for all) caps the list. `--change CHG-1234` keeps the
   runs made under that [change ticket](targets.md#reasons-and-webhooks), as it was given: a run counts if any of its
   invocations did, and the REASON column starts with `[CHG-1234]` for a run that has one.
 - **`runs show RUN`** takes an ID, or enough of its start to name one run. It shows each

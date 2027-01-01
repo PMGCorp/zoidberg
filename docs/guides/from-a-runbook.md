@@ -36,7 +36,7 @@ asking      page-the-on-call
     Use this when the primary is lost.
 
     **Page the on-call DBA** in [#db-oncall](https://chat.example.com/db).
-Type yes when this is done; anything else stops the run: yes
+Type yes or y when this is done; anything else stops the run: yes
 confirmed   page-the-on-call
 asking      stop-the-writers
     Stop the writers:
@@ -46,25 +46,26 @@ asking      stop-the-writers
     ```
 
     Wait for the queue to drain.
-Type yes when this is done; anything else stops the run: yes
+Type yes or y when this is done; anything else stops the run: yes
 confirmed   stop-the-writers
 asking      restore-the-latest-snapshot
     Restore the latest snapshot with `pg_restore`.
     - check the `--jobs` flag
-Type yes when this is done; anything else stops the run: no
+Type yes or y when this is done; anything else stops the run: no
 refused     restore-the-latest-snapshot
 Error: step "restore-the-latest-snapshot": ask: not confirmed
+to go on from there, run the same command with --resume
 $ go run . db orders restore --resume
 resumed     page-the-on-call
 resumed     stop-the-writers
 asking      restore-the-latest-snapshot
     Restore the latest snapshot with `pg_restore`.
     - check the `--jobs` flag
-Type yes when this is done; anything else stops the run: yes
+Type yes or y when this is done; anything else stops the run: yes
 confirmed   restore-the-latest-snapshot
 asking      confirm-the-row-count
     Confirm the row count looks right.
-Type yes when this is done; anything else stops the run: yes
+Type yes or y when this is done; anything else stops the run: yes
 confirmed   confirm-the-row-count
 ```
 

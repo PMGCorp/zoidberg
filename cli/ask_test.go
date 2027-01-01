@@ -175,7 +175,7 @@ func TestPromptOnStderr(t *testing.T) {
 	if want := "confirmed   confirm\nconfirmed   tell-users\napplied     drop\n"; stdout.String() != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", stdout.String(), want)
 	}
-	for _, want := range []string{"Drops every user.", "Proceed?", "Tell the users.", "Type yes when this is done"} {
+	for _, want := range []string{"Drops every user.", "Proceed?", "Tell the users.", "Type yes or y when this is done"} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr.String())
 		}

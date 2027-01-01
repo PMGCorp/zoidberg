@@ -183,7 +183,8 @@ func wantEnd(t *testing.T, stdout string, code int, err error) {
 	}
 	want := endEvent{V: engine.EventVersion, Event: "end", Result: endResults[code], ExitCode: code}
 	if err != nil {
-		want.Error = err.Error()
+		// The line on --resume is for the person, not part of the error.
+		want.Error = strings.TrimSuffix(err.Error(), "\n"+resumeHint)
 	}
 	if end != want {
 		t.Errorf("end event %+v, want %+v", end, want)

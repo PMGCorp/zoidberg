@@ -131,7 +131,7 @@ Every action takes these, besides its own parameters. A parameter can't have one
 | `runs --fleet` | Only the runs of this fleet run, by ID or the start of one. |
 | `runs --limit` | Show at most this many runs. 20 when left out; 0 shows all. |
 | `runs --output` | `text`, or `json` for one JSON object per run. |
-| `runs --result` | Only runs with this result: `ok`, `failed`, `parked`, `unfinished` or `not-undone`. |
+| `runs --result` | Only runs with this result: `ok`, `failed`, `parked`, `abandoned`, `unfinished`, `refused`, `unlocked` or `not-undone`. |
 | `runs --target` | Only runs against this target. |
 | `runs export --action` | Only runs of this action, or of the actions under a system or resource. |
 | `runs export --change` | Only runs made under this change ticket, as it was given: any invocation of a run counts. |

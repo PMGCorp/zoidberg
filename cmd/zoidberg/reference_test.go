@@ -148,3 +148,21 @@ func TestPrivateStepOnPage(t *testing.T) {
 		docrows.Compare(t, "organising-work.md, the access step", "line of "+name, step, onPage)
 	}
 }
+
+// version is a command too, and prints what --version does.
+func TestVersionCommand(t *testing.T) {
+	out := func(arg string) string {
+		t.Helper()
+		var b strings.Builder
+		root := command()
+		root.SetOut(&b)
+		root.SetArgs([]string{arg})
+		if err := root.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	if got, want := out("version"), out("--version"); got != want {
+		t.Errorf("version %q, --version %q", got, want)
+	}
+}
