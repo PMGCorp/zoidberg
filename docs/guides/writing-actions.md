@@ -281,6 +281,7 @@ applied     releases-dir
 applied     build
 failed      upload
 Error: step "upload": check: env:GUIDE_UPLOAD_TOKEN: the variable is not set
+to go on from there, run the same command with --resume
 exit status 1
 ```
 
@@ -317,11 +318,11 @@ applied     upload
 asking      go-live
     would-ask   announce
     would-apply make-current
-Proceed? Type yes to go on; anything else stops the run: yes
+Proceed? Type yes or y to go on; anything else stops the run: yes
 confirmed   go-live
 asking      announce
     Post in #releases that 1.4.0 goes live in 5 minutes.
-Type yes when this is done; anything else stops the run: yes
+Type yes or y when this is done; anything else stops the run: yes
 confirmed   announce
 applied     make-current
 ```
@@ -338,7 +339,7 @@ skipped     upload
 asking      go-live
     would-skip  announce
     would-skip  make-current
-Proceed? Type yes to go on; anything else stops the run: yes
+Proceed? Type yes or y to go on; anything else stops the run: yes
 confirmed   go-live
 skipped     announce
 skipped     make-current

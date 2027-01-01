@@ -239,9 +239,9 @@ func ask(ctx context.Context, env *Env, prompt io.Writer, in *answers, q questio
 
 	fmt.Fprintf(prompt, "%-11s %s\n", "asking", printable.Line(q.Name()))
 	indent(prompt, text)
-	question := "Type yes when this is done; anything else stops the run: "
+	question := "Type yes or y when this is done; anything else stops the run: "
 	if gate {
-		question = "Proceed? Type yes to go on; anything else stops the run: "
+		question = "Proceed? Type yes or y to go on; anything else stops the run: "
 	}
 	if d, ok := env.In.(discarder); ok {
 		_ = d.Discard() // best effort: if it fails, earlier input may answer

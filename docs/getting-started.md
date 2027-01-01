@@ -48,6 +48,7 @@ would-apply todo
 $ go run . app backup run
 failed      todo
 Error: step "todo": apply: app backup run is not implemented yet
+to go on from there, run the same command with --resume
 exit status 1
 ```
 
@@ -125,6 +126,7 @@ applied     backups-dir
 failed      archive
 Error: step "archive": apply: sh -c tar -czf "$1.tmp" data && mv "$1.tmp" "$1" sh backups/data.tar.gz: ...
 ...
+to go on from there, run the same command with --resume
 exit status 1
 ```
 

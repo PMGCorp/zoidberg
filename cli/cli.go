@@ -535,29 +535,26 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if o.apply != nil {
 		o.revert = o.apply.Reverts // a plan of a revert applies the revert
 	}
-	if dryRun || o.apply != nil || o.revert != "" || o.undoOnFailure || o.runID != nil || len(act.Touches) > 0 || len(act.Uses) > 0 {
-		// The plan is made from the dry run's events, and an applied plan
-		// records the run it started.
-		env.Observe = func(e engine.Event) {
-			planEvents = append(planEvents, e)
-			if e.Event == "start" && locks != nil {
-				locks.started(context.WithoutCancel(cmd.Context()), e.RunID, env.Prompt)
+	// What the run reports: for a plan made from a dry run, and the run's ID.
+	env.Observe = func(e engine.Event) {
+		planEvents = append(planEvents, e)
+		if e.Event == "start" && locks != nil {
+			locks.started(context.WithoutCancel(cmd.Context()), e.RunID, env.Prompt)
+		}
+		if e.Event == "start" && forwardID == "" {
+			forwardID = e.RunID
+			if o.runID != nil {
+				*o.runID = e.RunID
 			}
-			if e.Event == "start" && forwardID == "" {
-				forwardID = e.RunID
-				if o.runID != nil {
-					*o.runID = e.RunID
-				}
-			}
-			if e.Event == "start" && o.apply != nil && !resume && o.apply.Started == nil {
-				// The run's ID goes into the plan as the run starts, so a
-				// kill -9 leaves a plan that --resume can continue.
-				a := o.apply
-				a.Started = &planStarted{By: operator(), At: now().UTC().Truncate(time.Second), RunID: e.RunID}
-				a.Started.Sum = a.Started.sum(a.Approved.Sum)
-				if werr := a.write(o.planPath, true); werr != nil {
-					fmt.Fprintf(env.Prompt, "warning: %s couldn't be marked as started: %v\n", o.planPath, werr)
-				}
+		}
+		if e.Event == "start" && o.apply != nil && !resume && o.apply.Started == nil {
+			// The run's ID goes into the plan as the run starts, so a
+			// kill -9 leaves a plan that --resume can continue.
+			a := o.apply
+			a.Started = &planStarted{By: operator(), At: now().UTC().Truncate(time.Second), RunID: e.RunID}
+			a.Started.Sum = a.Started.sum(a.Approved.Sum)
+			if werr := a.write(o.planPath, true); werr != nil {
+				fmt.Fprintf(env.Prompt, "warning: %s couldn't be marked as started: %v\n", o.planPath, werr)
 			}
 		}
 	}
@@ -866,7 +863,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				planned[i] = s.Step
 			}
 			if !found.coveredBy(planned) {
-				return refused("%s changed since what run %s touched, which plan %s doesn't say; make the plan again", found.named(), short(reverting.id), o.apply.id())
+				return refused("%s changed since what run %s touched, which plan %s doesn't say; make the plan again", found.unnamed(planned).named(), short(reverting.id), o.apply.id())
 			}
 		}
 		var passed []string
@@ -1085,6 +1082,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	if o.undoOnFailure {
 		noteNotUndoable(env.Prompt, strings.Join(path, " "), r.Steps)
 	}
+	saidResume := false // the error says already what to do about resuming
 	err = r.Run(ctx, env)
 	switch {
 	case !dryRun:
@@ -1141,10 +1139,12 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				origin := revertOrigin{tgt: tgt, key: actionKey(path, tgt, run), run: forwardID, things: things}
 				return origin.look(ctx, g, st)
 			}
+			failure := err
 			whole, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, look, err, codeOf, func() *webhook {
 				return newWebhook(g.tool, strings.Join(path, " "), tgt, values, reason, change, forwardID, false, outside, standard, env.Prompt)
 			})
 			undone = whole && !left
+			saidResume = err != failure
 		}
 	}
 	if err == nil && reverting != nil {
@@ -1235,7 +1235,23 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		parked, _ := errors.AsType[*engine.ParkedError](err)
 		err = &parkedError{msg: parkedMessage(name, parked, parkedReverts(cmd.Context(), dir)), p: parked}
 	}
-	return withCode(code, err)
+	hint := ""
+	// Where the failure is read, say that the run can be continued, when it can:
+	// a step failed or was refused, and the state kept is this run's. A fleet says
+	// how it is continued once, for all its targets.
+	if se, ok := errors.AsType[*engine.StepError](err); ok && (se.Phase != "ask" || errors.Is(err, engine.ErrRefused)) &&
+		!dryRun && !resume && o.fleet == "" && ctx.Err() == nil && !strings.Contains(se.Error(), "--resume") {
+		after, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 3*time.Second)
+		defer cancel()
+		if forwardID != "" && stateRunID(after, dir) == forwardID && !saidResume {
+			hint = "to go on from there, run the same command with --resume"
+		}
+	}
+	out := withCode(code, err)
+	if e, ok := out.(*exitError); ok {
+		e.hint = hint
+	}
+	return out
 }
 
 // planUnfit is why a plan of name can't be applied. A history that couldn't be

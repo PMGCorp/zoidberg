@@ -43,6 +43,7 @@ applied     create-dir
 applied     write-page
 failed      publish
 Error: step "publish": apply: sh -c [ -n "$DEMO_PUBLISH_OK" ] || { echo "publish target unavailable (set DEMO_PUBLISH_OK=1)" >&2; exit 1; }; touch "$1" sh /tmp/zoidberg-demo/PUBLISHED: exit status 1: publish target unavailable (set DEMO_PUBLISH_OK=1)
+to go on from there, run the same command with --resume
 exit status 1
 ```
 
@@ -75,7 +76,7 @@ input from a pipe or a script it stops at the first question, changes nothing an
 `exit status 3` and exits 1 itself, whatever the tool's code was: `go build -o demo ./examples/demo` gives a binary whose exit code you can read
 with `echo $?`). It asks before changing anything,
 showing the plan of its steps, and one step is done by hand: it waits until you say it's done.
-Any answer but `yes` stops the run, and `--resume` asks again:
+Any answer but `yes` or `y` stops the run, and `--resume` asks again:
 
 ```console
 $ go run ./examples/demo notes site unpublish
@@ -85,12 +86,12 @@ asking      confirm
         remove file /tmp/zoidberg-demo/PUBLISHED (0 bytes)
     would-apply delete-dir
         remove directory /tmp/zoidberg-demo and the 2 entries in it
-Proceed? Type yes to go on; anything else stops the run: yes
+Proceed? Type yes or y to go on; anything else stops the run: yes
 confirmed   confirm
 asking      tell-readers
     Post a notice that the notes site is going away.
     Link to the archive at https://example.com/notes-archive.
-Type yes when this is done; anything else stops the run: yes
+Type yes or y when this is done; anything else stops the run: yes
 confirmed   tell-readers
 applied     unpublish
 applied     delete-dir

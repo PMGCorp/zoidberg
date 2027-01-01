@@ -795,7 +795,7 @@ type runsFilter struct {
 func (r *runsFilter) register(f *pflag.FlagSet) {
 	f.StringVar(&r.action, "action", "", `only runs of this action, such as "site release deploy", or of all actions under "site release"`)
 	f.StringVar(&r.target, "target", "", "only runs against this target")
-	f.StringVar(&r.result, "result", "", "only runs with this result: ok, failed, parked, unfinished or not-undone")
+	f.StringVar(&r.result, "result", "", resultUsage())
 	f.StringVar(&r.fleet, "fleet", "", "only the runs of this fleet run (--targets), by ID or the start of one; reads every log unless --action, --target or --limit narrow it")
 	f.StringVar(&r.change, "change", "", "only the runs made under this change ticket, exactly as it was given: a run counts if any of its invocations (a resume has its own) was made under it; reads every log unless --action, --target or --limit narrow it")
 	f.IntVar(&r.limit, "limit", 20, "show at most this many runs; 0 shows all")

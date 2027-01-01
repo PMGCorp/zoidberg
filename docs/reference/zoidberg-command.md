@@ -13,6 +13,7 @@ and [Install](../install.md) show it in use.
 | `record` | Do the work in a shell and have it become an action: `zoidberg record <system> <resource> <action>`. It starts your shell (bash or zsh), and when you type `exit` makes the action from the commands you ran, as `new --from` a script does, after listing them with what became of each. A failed command, and one that only looks, is left out; an interactive session is a manual step; a secret on a command line is replaced by a variable. See [Recording a session](../guides/recording-a-session.md). |
 | `skill install` | Put the zoidberg skill where Claude Code and Codex find it the next time they start, so you can describe a procedure in plain words and the assistant writes it as a tool: `~/.claude/skills/zoidberg` for Claude Code and `~/.agents/skills/zoidberg` for Codex, for each of them you use. It copies the skill that came with this command, with a `.zoidberg-skill` file that says it is ours and what its files were; run it again after upgrading zoidberg. A folder named `zoidberg` that it did not make, or one of its own that was edited since, is never touched: it says so, shows the `rm -r` that replaces it, and exits 1 (as every command does for any error). It prints what it did and how to undo it. |
 | `release-setup` | Add a GoReleaser config and a release workflow to the tool in the current directory, for a project made before `init` wrote them. It leaves the project's own CI alone and replaces no file. |
+| `version` | Print the installed version, as `--version` does. |
 
 ## Flags
 

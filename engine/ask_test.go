@@ -56,9 +56,9 @@ func TestManualAndGateConfirmed(t *testing.T) {
 		t.Errorf("after applied %d times, want 1", after.applies)
 	}
 	want := "asking      rotate\n    Rotate the key.\n\n    Then tell the team.\n" +
-		"Type yes when this is done; anything else stops the run: confirmed   rotate\n" +
+		"Type yes or y when this is done; anything else stops the run: confirmed   rotate\n" +
 		"asking      go\n    Restarts production.\n" +
-		"Proceed? Type yes to go on; anything else stops the run: confirmed   go\n" +
+		"Proceed? Type yes or y to go on; anything else stops the run: confirmed   go\n" +
 		"applied     after\n"
 	if out.String() != want {
 		t.Errorf("output:\n%s\nwant:\n%s", out.String(), want)
@@ -243,7 +243,7 @@ func TestGatePlan(t *testing.T) {
 		"    would-apply todo\n" +
 		"    would-ask   by-hand\n" +
 		"    unknown     broken (check failed: no db yet)\n" +
-		"Proceed? Type yes to go on; anything else stops the run: refused     go\n"
+		"Proceed? Type yes or y to go on; anything else stops the run: refused     go\n"
 	if out.String() != want {
 		t.Errorf("output:\n%s\nwant:\n%s", out.String(), want)
 	}
@@ -296,9 +296,9 @@ func TestPromptSeparateFromOut(t *testing.T) {
 	want := "asking      go\n" +
 		"    would-ask   by-hand\n" +
 		"    would-apply after\n" +
-		"Proceed? Type yes to go on; anything else stops the run: " +
+		"Proceed? Type yes or y to go on; anything else stops the run: " +
 		"asking      by-hand\n    Do it.\n" +
-		"Type yes when this is done; anything else stops the run: "
+		"Type yes or y when this is done; anything else stops the run: "
 	if prompt.String() != want {
 		t.Errorf("prompt:\n%s\nwant:\n%s", prompt.String(), want)
 	}

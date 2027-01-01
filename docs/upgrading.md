@@ -53,6 +53,12 @@ This release only fixes. What each exit code means stays the same.
 
 **Changed:** `runs resume-due` goes on with a parked revert, which it refused with exit 2 on every call. And a resume of a parked run or revert that stops at a question before it gets past the park leaves it parked: it stopped being parked, and `resume-due` no longer took it up.
 
+**Changed:** when a step of a run fails or is refused, and `--resume` can go on from there, the error printed after `Error:` has one more line saying so. The `error` of the `end` event in JSON is unchanged.
+
+**Changed:** the questions a run asks say `Type yes or y`, since `y` was already accepted. A script that waits for the old words no longer finds them.
+
+**New:** `zoidberg version` prints what `zoidberg --version` does.
+
 ## v0.30.1
 
 This release only fixes. Some commands now end with another exit code than before, where the old one was wrong. What each code means stays the same, and the entries below say which commands changed. A script that acts on these exit codes should be checked against them.

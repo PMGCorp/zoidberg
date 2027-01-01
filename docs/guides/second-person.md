@@ -63,7 +63,7 @@ values      standby=db2
 run by      carol, waiting since 14:02:11
 manual step   promote
     Promote the replica in the console.
-Type yes to confirm; anything else leaves it waiting:
+Type yes or y to confirm; anything else leaves it waiting:
 ```
 
 `runs confirm` first shows what is being confirmed, then checks that:
