@@ -221,18 +221,29 @@ func isFreshOverParked(err error) bool {
 // person or the cron line that meets it. reverts is the run the parked one
 // undoes, when it is a revert. undoing is set for the undo --undo-on-failure
 // started, and planned where the target takes a revert only with an approved
-// plan, so a parked one can't be gone on with by --resume.
-func parkedMessage(tool, name string, p *engine.ParkedError, reverts string, undoing, planned bool) string {
+// plan, so a parked one can't be gone on with by --resume: fromPlan says that
+// it applied one, which can.
+func parkedMessage(tool, name string, p *engine.ParkedError, reverts string, undoing, planned, fromPlan bool) string {
 	due := p.Due.UTC().Format("Mon 2006-01-02 15:04 UTC")
 	replan := func(id string) string {
 		return "the target takes a revert only with an approved plan, so end the parked undo with --abandon --reason WHY, then undo the rest with " +
 			undoCommand(tool, id, false, true) + "; the wait starts again"
 	}
+	resume := "once it is due, go on with it with " + tool + " apply FILE --resume, where FILE is the plan it applied"
+	drop := "drop it with --abandon --reason WHY"
 	switch {
+	case p.Fresh && reverts != "" && fromPlan:
+		return fmt.Sprintf("a revert of run %s of %s is parked at step %q until %s: %s; or %s", short(reverts), name, p.Step, due, resume, drop)
 	case p.Fresh && reverts != "" && planned:
 		return fmt.Sprintf("a revert of run %s of %s is parked at step %q until %s: %s", short(reverts), name, p.Step, due, replan(short(reverts)))
 	case p.Fresh && reverts != "":
 		return fmt.Sprintf("a revert of run %s of %s is parked at step %q until %s: continue it with --revert %s --resume, or drop it with --abandon", short(reverts), name, p.Step, due, short(reverts))
+	case p.Fresh && planned:
+		ways := drop + ", or undo what it changed with " + undoCommand(tool, short(p.RunID), false, true)
+		if fromPlan {
+			ways = resume + "; or " + ways
+		}
+		return fmt.Sprintf("a run of %s is parked at step %q until %s: %s", name, p.Step, due, ways)
 	case p.Fresh:
 		return fmt.Sprintf("a run of %s is parked at step %q until %s: continue it with --resume, drop it with --abandon, or undo what it changed with --revert %s", name, p.Step, due, short(p.RunID))
 	case p.Still:
