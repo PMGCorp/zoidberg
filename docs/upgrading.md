@@ -21,7 +21,7 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 This release only fixes. What each exit code means stays the same.
 
-**Changed:** `--revert` of a run of an action that declares `Touches` now asks before it starts when a newer run, with other values or of another action, changed the same thing and that change is still there: see [Newest first](guides/rollback.md). It undid the earlier run without a word, which could take the newer change away. **A script that reverts such an action without `--yes` can now stop with exit 3, with nothing changed.** `--undo-on-failure` doesn't undo over a newer change, also with `--yes`: the run ends failed and says which run is newer. A `--revert` also exits 1, also with `--yes`, when it can't read another run's history that may matter. And a revert of a failed run, of any action, now leaves that run to be resumed with `--resume` until it changes something: stopped at this question, at the target's `confirm` or at a manual step, it changed nothing. It replaced the run's state as it started, and the run couldn't be resumed.
+**Changed:** `--revert` of a run of an action that declares `Touches` now asks before it starts when a newer run, with other values or of another action, changed the same thing and that change is still there: see [Newest first](guides/rollback.md). It undid the earlier run without a word, which could take the newer change away. **A script that reverts such an action without `--yes` can now stop with exit 3, with nothing changed.** `--undo-on-failure` doesn't undo over a newer change, also with `--yes`: the run ends failed and says which run is newer. A `--revert` also exits 1, also with `--yes`, when it can't read another run's history that may matter. And a revert of a failed run, of any action, now leaves that run to be resumed with `--resume` until it starts its first undo, that undo's check included (so a check that fails ends it too): stopped before then, at this question, at the target's `confirm` or at a manual step, or with no step it can undo, it leaves the run as it was. It replaced the run's state as it started, and the run couldn't be resumed.
 
 **Changed:** a revert of a parked run whose first undo is a manual step now ends the park when that step is answered yes. The park stayed until a later step ran, so a revert that stopped in between left `--resume` of the run to skip, as done, a step that had been undone by hand.
 
@@ -53,7 +53,7 @@ This release only fixes. What each exit code means stays the same.
 
 **Changed:** `runs resume-due` goes on with a parked revert, which it refused with exit 2 on every call. And a resume of a parked run or revert that stops at a question before it gets past the park leaves it parked: it stopped being parked, and `resume-due` no longer took it up.
 
-**Changed:** when a step of a run fails or is refused, and `--resume` can go on from there, the error printed after `Error:` has one more line saying so. The `error` of the `end` event in JSON is unchanged.
+**Changed:** when a step of a run fails or is refused, and `--resume` can go on from there, the error printed after `Error:` has one more line saying so; a resume that fails again and a fleet's runs don't print it. The `error` of the `end` event in JSON is unchanged.
 
 **Changed:** the questions a run asks say `Type yes or y`, since `y` was already accepted. A script that waits for the old words no longer finds them.
 

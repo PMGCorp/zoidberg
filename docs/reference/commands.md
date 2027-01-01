@@ -103,7 +103,7 @@ Every action takes these, besides its own parameters. A parameter can't have one
 | `apply --change` | The plan's own change ticket is used; a different one is refused. |
 | `apply --reason` | Why you apply it. The plan's own reason is used when this is left out. |
 | `apply --resume` | Continue the plan's own apply, which stopped part-way, while the plan is still good. |
-| `apply --undo-on-failure` | When a step fails, undo the steps this apply changed. The plan can't be resumed after that, since its run was undone. |
+| `apply --undo-on-failure` | When a step fails, undo the steps this apply changed. A plan whose run was undone can't be resumed. |
 | `apply --yes` | As for an action. |
 | `check --action` | Only this action, such as `"site release deploy"`, or all the actions under `"site release"` or `"site"`. |
 | `check --output` | `text`, or `json` for one JSON object per action. |
