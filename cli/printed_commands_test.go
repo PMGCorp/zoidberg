@@ -331,3 +331,126 @@ func TestTheWayPrintedForAParkedUndoFinishesIt(t *testing.T) {
 		})
 	}
 }
+
+var (
+	printedApplyResume = regexp.MustCompile(`go on with it with tool (apply FILE --resume), where FILE is the plan it applied`)
+	printedDrop        = regexp.MustCompile(`drop it with (--abandon --reason) WHY`)
+	printedUndoPlan    = regexp.MustCompile(`undo what it changed with (--revert \S+ --plan FILE), have someone else approve it with tool plan approve FILE, then run tool apply FILE`)
+)
+
+// A run or a revert that a plan started and that is parked, on a target that
+// needs an approved plan: every way the refusal over it names goes through.
+func TestTheWaysPrintedOverAParkedPlanWork(t *testing.T) {
+	const wait = 300 * time.Millisecond
+	for _, tc := range []struct {
+		name   string
+		revert bool // the parked one is a revert applied from a plan
+		way    string
+	}{
+		{name: "a run, gone on with", way: "resume"},
+		{name: "a run, dropped", way: "drop"},
+		{name: "a run, undone", way: "undo"},
+		{name: "a revert, gone on with", revert: true, way: "resume"},
+		{name: "a revert, dropped", revert: true, way: "drop"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			as(t, "alice")
+			p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}, "require_reason": true, "require_plan": true}}}`)
+			p.tool.a.done = false
+			undoA := &fakeStep{name: "un-a"}
+			tool := p.tool.systems()
+			build := tool[0].Resources[0].Actions[0].Build
+			tool[0].Resources[0].Actions[0].Build = func(v Values) ([]engine.Step, error) {
+				steps, err := build(v)
+				steps[0] = engine.Undo(steps[0], undoA)
+				if tc.revert {
+					steps[1] = engine.Undo(steps[1], engine.WaitFor("drain", wait))
+					steps[2] = engine.Undo(steps[2], &fakeStep{name: "un-c"})
+				} else {
+					steps[1] = engine.WaitFor("drain", wait)
+				}
+				return steps, err
+			}
+			run := func(in string, args ...string) (string, string, error) {
+				t.Helper()
+				return execute(t.Context(), p.state, tool, strings.NewReader(in), append([]string{"--config", p.cfg}, args...)...)
+			}
+			action := []string{"--target", "prod", "s", "r", "ship"}
+			ship := append(slices.Clone(action), "--reason", "CHG-1")
+			n := 0
+			planned := func(flags ...string) string {
+				t.Helper()
+				n++
+				file := filepath.Join(t.TempDir(), "x.plan")
+				args := append(slices.Clone(ship), flags...)
+				if i := slices.Index(args, "FILE"); i >= 0 {
+					args[i] = file
+				} else {
+					args = append(args, "--plan", file)
+				}
+				if out, errOut, err := run("", args...); err != nil {
+					t.Fatalf("%v: %v\n%s\n%s", args, err, out, errOut)
+				}
+				as(t, "bob")
+				if _, errOut, err := run("", "plan", "approve", file); err != nil {
+					t.Fatalf("approve: %v\n%s", err, errOut)
+				}
+				as(t, "alice")
+				return file
+			}
+			first := planned()
+			var other, parked string // other is a plan to meet the refusal with
+			if tc.revert {
+				p.tool.c.applyErr = nil
+				if out, errOut, err := run("", "apply", first); err != nil {
+					t.Fatalf("apply: %v\n%s\n%s", err, out, errOut)
+				}
+				runs, _, err := run("", "runs", "--output", "json")
+				if err != nil {
+					t.Fatal(err)
+				}
+				rid := regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(runs)[1]
+				parked = planned("--revert", rid)
+				other = planned("--revert", rid)
+				_, _, err = run("y\n", "apply", parked)
+				wantCode(t, err, ExitParked, "")
+			} else {
+				parked, other = first, planned()
+				_, _, err := run("", "apply", parked)
+				wantCode(t, err, ExitParked, "")
+			}
+			_, _, err := run("y\n", "apply", other)
+			wantCode(t, err, ExitLocked, "is parked")
+			match := func(re *regexp.Regexp) []string {
+				t.Helper()
+				m := re.FindStringSubmatch(err.Error())
+				if m == nil {
+					t.Fatalf("%v not in %v", re, err)
+				}
+				return strings.Fields(m[1])
+			}
+			resume, drop := match(printedApplyResume), match(printedDrop)
+			var undo []string
+			if !tc.revert {
+				undo = match(printedUndoPlan)
+			}
+			time.Sleep(wait)
+			var args []string
+			switch tc.way {
+			case "resume":
+				resume[1] = parked
+				args = resume
+			case "drop":
+				args = append(append(slices.Clone(action), drop...), "CHG-2")
+			case "undo":
+				args = []string{"apply", planned(undo...)}
+			}
+			if out, errOut, err := run("y\n", args...); err != nil {
+				t.Fatalf("%v: %v\n%s\n%s", args, err, out, errOut)
+			}
+			if tc.way == "undo" && undoA.applies != 1 {
+				t.Errorf("undo a: %d applies", undoA.applies)
+			}
+		})
+	}
+}

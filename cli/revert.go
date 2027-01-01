@@ -499,6 +499,25 @@ func undoCommand(tool, id string, resume, planned bool) string {
 // short is the start of a run's ID that runs shows.
 func short(id string) string { return id[:min(8, len(id))] }
 
+// ranPlan says whether the run with this ID applied a plan, from its start
+// line in an audit log.
+func ranPlan(ctx context.Context, audit store.Audit, id string) bool {
+	applied := false
+	audit.Read(ctx, func(line store.Line) bool {
+		var l struct {
+			RunID string          `json:"run_id"`
+			Run   string          `json:"run"`
+			Plan  *engine.PlanRef `json:"plan"`
+		}
+		if json.Unmarshal(line.Data, &l) == nil && l.Run == "start" && l.RunID == id {
+			applied = l.Plan != nil
+			return false
+		}
+		return true
+	})
+	return applied
+}
+
 // undoneBy gives the run that undid the run with this ID, from the start lines
 // of an audit log, or "" when none did.
 func undoneBy(ctx context.Context, audit store.Audit, id string) string {

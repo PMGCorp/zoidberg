@@ -1247,7 +1247,8 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		err = fmt.Errorf("the parked run of %s was abandoned, so there is nothing to resume; run without --resume to start over", name)
 	case errors.Is(err, engine.ErrParked):
 		parked, _ := errors.AsType[*engine.ParkedError](err)
-		err = &parkedError{msg: parkedMessage(g.tool, name, parked, parkedReverts(cmd.Context(), dir), saidResume, planned), p: parked}
+		fromPlan := planned && parked.Fresh && ranPlan(cmd.Context(), dir.Audit(), parked.RunID)
+		err = &parkedError{msg: parkedMessage(g.tool, name, parked, parkedReverts(cmd.Context(), dir), saidResume, planned, fromPlan), p: parked}
 	}
 	hint := ""
 	// Where the failure is read, say that the run can be continued, when it can:
