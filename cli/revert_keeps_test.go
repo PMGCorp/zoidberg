@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PMGCorp/zoidberg/engine"
 )
@@ -146,4 +147,69 @@ func TestAnAppliedRevertPlanReplacesTheStateAtOnce(t *testing.T) {
 	}
 	c.in = "yes\n"
 	c.mustRun("apply", file, "--resume")
+}
+
+// slotTool is the action s r ship, one run a slot, on one database. The undo of
+// its first step waits, so a revert of it parks.
+func slotTool() ([]System, map[string]*[4]*fakeStep) {
+	slots := map[string]*[4]*fakeStep{}
+	return []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{{
+		Name: "ship", Params: []Param{{Name: "slot", Required: true}}, Touches: []Touch{{What: "db"}},
+		Build: func(v Values) ([]engine.Step, error) {
+			f := slots[v["slot"]]
+			if f == nil {
+				f = &[4]*fakeStep{{name: "a"}, {name: "b"}, {name: "un-b"}, {name: "after"}}
+				slots[v["slot"]] = f
+			}
+			return []engine.Step{engine.Undo(f[0], engine.WaitFor("cool", time.Hour)), engine.Undo(f[1], f[2])}, nil
+		},
+	}}}}}}, slots
+}
+
+// resume-due goes on with a parked revert, and one that finds a newer change it
+// would have to ask about stays parked for a person.
+func TestResumeDueOfAParkedRevert(t *testing.T) {
+	for _, newer := range []bool{false, true} {
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		state := t.TempDir()
+		tool, _ := slotTool()
+		run := func(args ...string) (string, string, error) {
+			t.Helper()
+			return execute(t.Context(), state, tool, strings.NewReader(""), args...)
+		}
+		setClock(t, utcTime("2026-03-02 09:00"), "UTC")
+		out, _, err := run("s", "r", "ship", "--slot", "one", "--output", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := runIDOf(t, out)
+		_, _, err = run("s", "r", "ship", "--slot", "one", "--revert", id)
+		wantCode(t, err, ExitParked, "parked")
+		if newer {
+			setClock(t, utcTime("2026-03-02 09:30"), "UTC")
+			if _, _, err := run("s", "r", "ship", "--slot", "two"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setClock(t, utcTime("2026-03-02 11:00"), "UTC")
+		for range 2 {
+			out, errOut, err := run("runs", "resume-due")
+			if !newer {
+				if err != nil || !strings.Contains(out, "resumed") {
+					t.Fatalf("resume-due: %v\n%s\n%s", err, out, errOut)
+				}
+				break
+			}
+			// Twice: it is still parked after the first.
+			if ExitCode(err) != ExitNeedsPerson || !strings.Contains(out, "needs person") {
+				t.Fatalf("resume-due over a newer change: %v (exit %d)\n%s\n%s", err, ExitCode(err), out, errOut)
+			}
+		}
+		if newer {
+			out, _, err := run("runs", "due")
+			if err != nil || !strings.Contains(out, "undo a") {
+				t.Errorf("runs due: %v\n%s", err, out)
+			}
+		}
+	}
 }

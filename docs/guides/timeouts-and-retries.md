@@ -245,10 +245,12 @@ across actions and targets, so a team writes one line, once, and nothing per run
 */5 * * * *  mytool runs resume-due --reason "CHG-1234 scheduled cut-over"
 ```
 
-Each run is resumed as its action's `--resume` would, with the values it recorded, held to the target's rules, window and reason and to the
+Each run is resumed as its action's `--resume` would, and a parked revert as `--revert RUN --resume` would, with the values it recorded, held to the target's rules, window and reason and to the
 check that the process didn't change, and the history names who resumed it: the user the cron line runs as. Runs not yet due are left
 alone and write nothing. Only parked runs are resumed: a run that stopped for another reason waits for a person to decide. The runs go one
-at a time, oldest due first, without a terminal, so a step that needs a person stops that run. A line says how each ended:
+at a time, oldest due first, without a terminal, so a step that needs a person stops that run. A resume that stops at a
+question before it gets past the park (a gate before the step it waited at, or a revert that found a newer change) leaves
+the run parked, for a person or the next call. A line says how each ended:
 
 ```text
 resumed            db replica cutover on prod-eu (run 1a2b3c4d)

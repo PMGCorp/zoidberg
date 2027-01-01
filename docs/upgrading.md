@@ -51,6 +51,8 @@ This release only fixes. What each exit code means stays the same.
 
 **Changed:** the diagrams in `<tool> docs` now say `has an undo` for a step that undoes itself, instead of `undo:` with the step's own name, and the legend on every page explains it. The legend also tells a manual step and a gate by what the diagram says on them, `by hand` and `asks a person`, instead of by their shapes. A tool's committed `DOCS.md` no longer matches the code after the upgrade, so `docs --check` fails: the `TestDocs` that `zoidberg init` writes fails in `go test ./...` until you regenerate the file once, with `go run . docs > DOCS.md`.
 
+**Changed:** `runs resume-due` goes on with a parked revert, which it refused with exit 2 on every call. And a resume of a parked run or revert that stops at a question before it gets past the park leaves it parked: it stopped being parked, and `resume-due` no longer took it up.
+
 ## v0.30.1
 
 This release only fixes. Some commands now end with another exit code than before, where the old one was wrong. What each code means stays the same, and the entries below say which commands changed. A script that acts on these exit codes should be checked against them.

@@ -257,16 +257,18 @@ func runsResumeDueCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "resume-due",
 		Short: "Go on with every parked run that is due: one cron line for all of them",
-		Long: `Go on with every parked run whose due time has passed, as '--resume' of its action would:
-the same values, the target's rules, window and reason, the check that the process didn't
-change, the run's lock, and the history names who resumed it. It is meant for one cron or CI
+		Long: `Go on with every parked run whose due time has passed, as '--resume' of its action would,
+and a parked revert as '--revert RUN --resume' would: the same values, the target's rules,
+window and reason, the check that the process didn't change, the run's lock, and the history
+names who resumed it. It is meant for one cron or CI
 schedule line, such as:
 
   */5 * * * *  mytool runs resume-due --reason "CHG-1234 scheduled cut-over"
 
 Runs not yet due are left alone and write nothing. Only parked runs are resumed: a run that
 stopped for another reason waits for a person to decide. It runs one at a time, oldest due
-first, without a terminal, so a step that needs a person stops that run (exit 3).
+first, without a terminal, so a step that needs a person stops that run (exit 3). One that
+stops at a question before it gets past the park stays parked, for a person or the next call.
 
 Each run gets a line: resumed; parked again (a step parked it again); waiting for the window
 (the target's maintenance window is closed: it stays parked, and --outside-window is for a
@@ -473,7 +475,7 @@ func resumeDueRun(cmd *cobra.Command, g *globals, cfg *config, r *runInfo, reaso
 	gt := *g
 	gt.target = &name
 	err := runAction(sub, &gt, it.path, it.act, &runOpts{
-		resume: true, resumeParked: true, nonInteractive: true, output: "text", reason: reason, change: change, flagValues: flags, cfg: cfg,
+		resume: true, resumeParked: true, revert: r.Reverts, nonInteractive: true, output: "text", reason: reason, change: change, flagValues: flags, cfg: cfg,
 	})
 	res.ExitCode = ExitCode(err)
 	switch parked, isParked := errors.AsType[*engine.ParkedError](err); {

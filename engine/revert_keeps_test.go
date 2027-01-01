@@ -214,3 +214,31 @@ func TestARevertKeepsOneStateOrTheOther(t *testing.T) {
 		}
 	}
 }
+
+// A parked run that a resume can't get past a question of stays parked, and is
+// recorded as parked, for the next resume.
+func TestAResumeStoppedAtAQuestionLeavesTheRunParked(t *testing.T) {
+	before, after := &keptStep{name: "lower"}, &keptStep{name: "raise"}
+	p := newParkRig(t, before, WaitFor("soak", time.Hour), after)
+	if err := p.run(false, nil); !errors.Is(err, ErrParked) {
+		t.Fatal(err)
+	}
+	p.clock = p.clock.Add(2 * time.Hour)
+	p.steps = append([]Step{&Gate{StepName: "newer changes"}}, p.steps...)
+	r := &Runner{Steps: p.steps, StatePath: p.state, AuditPath: p.audit, Resume: true, AllowChanged: true, now: func() time.Time { return p.clock }}
+	if err := r.Run(t.Context(), &Env{Out: io.Discard}); !errors.Is(err, ErrNeedsPerson) {
+		t.Fatalf("resume: %v", err)
+	}
+	if st := loadKept(t, p); st.Parked == nil || after.applies != 0 {
+		t.Fatalf("parked %v, %d applies", st.Parked != nil, after.applies)
+	}
+	if got := p.results(); got[len(got)-1] != "end parked" {
+		t.Errorf("history: %q", got)
+	}
+	if err := r.Run(t.Context(), &Env{Out: io.Discard, Yes: true}); err != nil {
+		t.Fatalf("resume that may pass: %v", err)
+	}
+	if st := loadKept(t, p); st.Parked != nil || after.applies != 1 || before.applies != 1 {
+		t.Errorf("parked %v, lower %d, raise %d", st.Parked != nil, before.applies, after.applies)
+	}
+}
