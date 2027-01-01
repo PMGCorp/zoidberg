@@ -809,6 +809,9 @@ func (r *runsFilter) query(cmd *cobra.Command) (runQuery, error) {
 	if cmd.Flags().Changed("change") && strings.TrimSpace(r.change) == "" {
 		return q, withCode(ExitUsage, errors.New("--change needs the ID of a change ticket, such as CHG-1234"))
 	}
+	if err := checkResultFlag(r.result); err != nil {
+		return q, err
+	}
 	q.keep = runFilter(r.result, r.fleet, strings.TrimSpace(r.change))
 	return q, nil
 }

@@ -108,12 +108,21 @@ func csvCell(s string) string {
 }
 
 // exportResults are the results a run can have: how its last invocation ended, or one of the
-// records that stand for themselves (refused, unlocked) or have no end (unfinished).
-var exportResults = []string{"ok", "failed", "parked", "abandoned", "unfinished", "refused", "unlocked", "not-undone"}
+// records that stand for themselves (refused, unlocked) or have no end (unfinished). A dry run is listed
+// only when it made a credential.
+var exportResults = []string{"ok", "failed", "parked", "abandoned", "unfinished", "refused", "unlocked", "not-undone", "dry-run"}
 
 // resultUsage is the help of a --result flag.
 func resultUsage() string {
 	return "only runs with this result: " + strings.Join(exportResults[:len(exportResults)-1], ", ") + " or " + exportResults[len(exportResults)-1]
+}
+
+// checkResultFlag refuses a --result that no run can have.
+func checkResultFlag(result string) error {
+	if result != "" && !slices.Contains(exportResults, result) {
+		return withCode(ExitUsage, fmt.Errorf("--result must be one of %s, not %q", strings.Join(exportResults, ", "), result))
+	}
+	return nil
 }
 
 // logTarget is the target of the audit log whose key in the store this is, or "".
@@ -155,8 +164,8 @@ history keeps attempts.`,
 			if strings.TrimSpace(since) == "" {
 				return withCode(ExitUsage, errors.New(`--since is needed: the start of the period, such as --since 2026-10-01 (with --until 2027-01-01 to end it), or "all"`))
 			}
-			if result != "" && !slices.Contains(exportResults, result) {
-				return withCode(ExitUsage, fmt.Errorf("--result must be one of %s, not %q", strings.Join(exportResults, ", "), result))
+			if err := checkResultFlag(result); err != nil {
+				return err
 			}
 			if cmd.Flags().Changed("change") && strings.TrimSpace(change) == "" {
 				return withCode(ExitUsage, errors.New("--change needs the ID of a change ticket, such as CHG-1234"))

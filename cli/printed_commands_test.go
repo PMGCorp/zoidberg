@@ -615,3 +615,22 @@ func TestResumeDueAtAGatePrintsTheResumeByHand(t *testing.T) {
 		t.Fatalf("%s: %v\n%s\n%s", m[1], err, out, errOut)
 	}
 }
+
+// A result no run can have is refused wherever runs are filtered by one, and
+// not answered with an empty list.
+func TestAResultNoRunCanHaveIsRefused(t *testing.T) {
+	c := newRevCtx(t)
+	c.ship()
+	for _, cmd := range [][]string{{"runs"}, {"runs", "watch"}, {"runs", "export", "--since", "all"}} {
+		out, errOut, err := c.run(append(cmd, "--result", "nope")...)
+		wantCode(t, err, ExitUsage, `--result must be one of ok, failed, parked, abandoned, unfinished, refused, unlocked, not-undone, dry-run, not "nope"`)
+		if strings.Contains(out+errOut, "no runs") {
+			t.Errorf("%v:\n%s\n%s", cmd, out, errOut)
+		}
+	}
+	for _, result := range exportResults {
+		if _, errOut, err := c.run("runs", "--result", result); err != nil {
+			t.Errorf("--result %s: %v\n%s", result, err, errOut)
+		}
+	}
+}
