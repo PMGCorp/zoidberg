@@ -895,7 +895,9 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		defer func() {
 			end := auditRecord{Run: "end", Result: "ok"}
 			switch {
-			case errors.Is(runErr, ErrParked):
+			case errors.Is(runErr, ErrParked), runErr != nil && r.Resume && st.Parked != nil && !env.DryRun:
+				// A resume that stopped before it got past its questions: the run
+				// is still parked, and listed as such.
 				end.Result, end.Error = Parked, runErr.Error()
 			case runErr != nil:
 				end.Result, end.Error = Failed, runErr.Error()
@@ -907,17 +909,23 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	}
 
 	// Once the park is due it is over: the step it waited at checks again, and
-	// parks again if it must.
+	// parks again if it must. The state says parked until the resume has got past
+	// the questions before that step, so one that can't answer them leaves the
+	// run for the next.
 	var parked *parkRecord
-	if r.Resume && st.Parked != nil && !env.DryRun {
-		parked, st.Parked = st.Parked, nil
-		if keepsState {
-			if err := saveState(ctx, lease, st); err != nil {
-				return err
-			}
-		}
+	if r.Resume && !env.DryRun {
+		parked = st.Parked
 	}
-
+	unpark := func() error {
+		if parked == nil || st.Parked == nil {
+			return nil
+		}
+		st.Parked = nil
+		if !keepsState {
+			return nil
+		}
+		return saveState(ctx, lease, st)
+	}
 	// replace puts the revert's own state over the one it has held.
 	replace := func() error {
 		if held == nil || held.ended {
@@ -961,6 +969,11 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		if _, none := s.(notUndoneStep); !isQuestion && !none {
 			if err := replace(); err != nil {
 				return err
+			}
+			if !completed[name] {
+				if err := unpark(); err != nil {
+					return err
+				}
 			}
 		}
 		if completed[name] {
@@ -1287,6 +1300,9 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 	}
 	if keepsState && !env.DryRun {
 		if err := replace(); err != nil {
+			return err
+		}
+		if err := unpark(); err != nil {
 			return err
 		}
 		// Only a resume needs the outputs, and a finished run has nothing to
