@@ -23,6 +23,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Changed:** a `--revert` on an S3 store that stops answering while the revert is starting now says that the store didn't answer, that nothing was applied and that its lock may be left, and exits 1. It could end with "the lock was lost" and exit 4.
 
+**Changed:** a run on an S3 store whose lock is lost while its state is being written now says that the lock was lost, and exits 4. It could say "context canceled" and exit 1.
+
 ## v0.31.0
 
 This release mostly fixes. What each exit code means stays the same, but some commands now end with another one than before, and a script that reverts runs can now be stopped by a question (exit 3) where it ran through. The entries below say which commands changed: check a script that acts on exit codes against them.

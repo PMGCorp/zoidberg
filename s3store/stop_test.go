@@ -571,3 +571,35 @@ func TestOutliveIsReleasedTwice(t *testing.T) {
 	release()
 	release()
 }
+
+// A renewal that finds the lock gone stops the run while its state is being
+// written. The write that is cut off says the lock was lost, which is what
+// happened, not that it was cancelled.
+func TestAStateWriteCutOffByALostLock(t *testing.T) {
+	srv, bucket := setup(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var held *lease
+	cfg := testConfig(srv.Endpoint, bucket)
+	cfg.HTTPClient = requests(func(r *http.Request, send func() (*http.Response, error)) (*http.Response, error) {
+		if held != nil && r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/state.json") {
+			held.lose()
+			cancel() // as the run does once it hears of it
+			return nil, r.Context().Err()
+		}
+		return send()
+	})
+	st, err := New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := st.Dir("s/r/a").Lock(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	held = l.(*lease)
+	if err := l.SaveState(ctx, []byte("{}")); !errors.Is(err, store.ErrLost) {
+		t.Error(err)
+	}
+}
