@@ -148,9 +148,9 @@ func TestAManualUndoAnsweredYesReplacesTheState(t *testing.T) {
 	}
 }
 
-// savingDir records every state saved, and fails the saves fail names.
 var errDiskFull = errors.New("the disk is full")
 
+// savingDir records every state saved, and fails the saves fail names.
 type savingDir struct {
 	store.Dir
 	saved []state
