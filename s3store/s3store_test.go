@@ -948,6 +948,7 @@ func TestOpenFromSettings(t *testing.T) {
 func TestUnlockLeavesAnotherRunsLock(t *testing.T) {
 	for name, tc := range map[string]struct {
 		before string // bob's first request of this kind, which waits for the change
+		after  bool   // the change comes after its answer instead
 		takes  bool   // carol takes the lock alice let go
 		held   string
 		err    string
@@ -955,6 +956,8 @@ func TestUnlockLeavesAnotherRunsLock(t *testing.T) {
 		"taken before the fence":  {before: "PUT state.json", takes: true, err: "carol, since "},
 		"taken before the delete": {before: "DELETE lock", takes: true, held: "alice", err: "the run of alice, since "},
 		"gone before the delete":  {before: "DELETE lock", held: "alice"},
+		// The state is read before the lock, so this is not what is fenced.
+		"taken after the lock is read": {before: "GET lock", after: true, takes: true, err: "carol, since "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, bucket := setup(t)
@@ -968,9 +971,12 @@ func TestUnlockLeavesAnotherRunsLock(t *testing.T) {
 			var cl store.Lease
 			changed := false
 			c := testConfig(srv.Endpoint, bucket)
-			c.HTTPClient = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+			c.HTTPClient = requests(func(r *http.Request, send func() (*http.Response, error)) (resp *http.Response, err error) {
 				if !changed && r.Method+" "+r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] == tc.before {
 					changed = true
+					if tc.after {
+						resp, err = send()
+					}
 					if err := al.Close(); err != nil {
 						t.Error(err)
 					}
@@ -981,8 +987,11 @@ func TestUnlockLeavesAnotherRunsLock(t *testing.T) {
 						}
 					}
 				}
-				return http.DefaultTransport.RoundTrip(r)
-			})}
+				if resp != nil || err != nil {
+					return resp, err
+				}
+				return send()
+			})
 			bob, err := New(t.Context(), c)
 			if err != nil {
 				t.Fatal(err)
