@@ -764,7 +764,10 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	}
 
 	if o.apply != nil && o.apply.Started != nil {
-		if by := undoneBy(cmd.Context(), dir.Audit(), o.apply.Started.RunID); by != "" {
+		// A revert that stopped before it undid anything leaves the state the
+		// run's own, and the plan can still be continued.
+		by := undoneBy(cmd.Context(), dir.Audit(), o.apply.Started.RunID)
+		if by != "" && stateRunID(cmd.Context(), dir) != o.apply.Started.RunID {
 			return refused("plan %s was applied, failed, and was undone (by run %s), so it is spent; make a new plan", o.apply.id(), short(by))
 		}
 	}

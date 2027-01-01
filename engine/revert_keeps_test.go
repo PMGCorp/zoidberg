@@ -242,3 +242,93 @@ func TestAResumeStoppedAtAQuestionLeavesTheRunParked(t *testing.T) {
 		t.Errorf("parked %v, lower %d, raise %d", st.Parked != nil, before.applies, after.applies)
 	}
 }
+
+// A revert that undoes nothing leaves the earlier run's state, whether that run
+// failed, finished or is parked; so does one that passes a step with no undo and
+// stops at the question after it.
+func TestARevertThatUndoesNothingKeepsTheRun(t *testing.T) {
+	for _, kind := range []string{"failed", "ok", "parked"} {
+		for _, asks := range []bool{false, true} {
+			var p *parkRig
+			var before state
+			first := &keptStep{name: "first"}
+			v := &vault{} // the failed run's can't be revoked, so its note stays
+			switch kind {
+			case "failed":
+				p, before = failedRun(t, v)
+			case "ok":
+				p = newParkRig(t, first, &keptStep{name: "second"})
+				if err := p.run(false, nil); err != nil {
+					t.Fatal(err)
+				}
+				before = loadKept(t, p)
+			case "parked":
+				p = newParkRig(t, first, &keptStep{name: "second"}, WaitFor("soak", time.Hour))
+				if err := p.run(false, nil); !errors.Is(err, ErrParked) {
+					t.Fatal(err)
+				}
+				before = loadKept(t, p)
+			}
+			process := slices.Clone(p.steps)
+			if asks {
+				// The oldest step has a manual undo, asked after the others.
+				process[0] = Undo(process[0], manual("take it back"))
+			}
+			ended := false
+			r := &Runner{Steps: Revert(process, before.Completed), StatePath: p.state, AuditPath: p.audit, Reverts: before.RunID,
+				RevokeCredential: v.revoke, ParkEnded: func(Abandoned) { ended = true }, now: func() time.Time { return p.clock }}
+			err := r.Run(t.Context(), &Env{Out: io.Discard, In: strings.NewReader("no\n")})
+			if asks != errors.Is(err, ErrRefused) || !asks && err != nil {
+				t.Fatalf("%s, asks %v: %v", kind, asks, err)
+			}
+			after := loadKept(t, p)
+			if !sameRun(before, after) || (after.Parked != nil) != (kind == "parked") || ended {
+				t.Errorf("%s, asks %v: run %s (was %s), parked %v, completed %q, park ended %v", kind, asks, after.RunID, before.RunID, after.Parked != nil, after.Completed, ended)
+			}
+		}
+	}
+}
+
+// A manual undo that is done and can't be written down fails as "record": it
+// says to revert again and not to resume the run.
+func TestAManualUndoThatCantBeRecorded(t *testing.T) {
+	found := manual("first by hand")
+	found.Done = func(context.Context, *Env) (bool, error) { return true, nil }
+	for what, first := range map[string]Step{"your yes": manual("first by hand"), "it was found done, and that": found} {
+		v := &vault{}
+		p, before := failedRun(t, v)
+		dir := &savingDir{Dir: store.Files(p.state, p.audit), fail: func(st state) bool { return st.RunID != before.RunID }}
+		r := &Runner{Steps: []Step{first}, Dir: dir, Reverts: before.RunID, RevokeCredential: v.revoke}
+		err := r.Run(t.Context(), &Env{Out: io.Discard, In: strings.NewReader("yes\n")})
+		se, ok := errors.AsType[*StepError](err)
+		if !ok || se.Phase != "record" || se.Step != "first by hand" {
+			t.Fatalf("%s: %v", what, err)
+		}
+		for _, want := range []string{`"first by hand"`, what + " was not recorded (", "the disk is full", "revert again with --revert " + before.RunID, "don't resume that run with --resume"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: no %q in %v", what, want, err)
+			}
+		}
+		if after := loadKept(t, p); !sameRun(before, after) {
+			t.Errorf("%s: %+v", what, after)
+		}
+	}
+}
+
+// A plan of a revert takes a parked run's place at once, and says the park ended.
+func TestARevertPlanEndsAParkAtOnce(t *testing.T) {
+	p := newParkRig(t, &keptStep{name: "make"}, WaitFor("soak", time.Hour))
+	if err := p.run(false, nil); !errors.Is(err, ErrParked) {
+		t.Fatal(err)
+	}
+	before := loadKept(t, p)
+	ended := 0
+	r := &Runner{Steps: []Step{manual("by hand")}, StatePath: p.state, AuditPath: p.audit, Reverts: before.RunID, Plan: &PlanRef{},
+		ParkEnded: func(Abandoned) { ended++ }, now: func() time.Time { return p.clock }}
+	if err := r.Run(t.Context(), &Env{Out: io.Discard, In: strings.NewReader("no\n")}); !errors.Is(err, ErrRefused) {
+		t.Fatal(err)
+	}
+	if after := loadKept(t, p); after.RunID == before.RunID || after.Parked != nil || ended != 1 {
+		t.Errorf("run %s (was %s), parked %v, park ended %d times", after.RunID, before.RunID, after.Parked != nil, ended)
+	}
+}
