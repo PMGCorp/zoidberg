@@ -3,7 +3,9 @@
 package s3store_test
 
 import (
+	"io/fs"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,10 +23,12 @@ func TestAStoreThatStopsDuringTheSecondLook(t *testing.T) {
 		name    string
 		request time.Duration // the limit of one request; the lease is safe for a second
 		stops   bool          // the store stops answering, not only the renewals
+		only    bool          // the second look isn't answered, everything else is
 	}{
-		{"the lease lapses first", 3 * time.Second, true},
-		{"the request ends first", 500 * time.Millisecond, true},
-		{"only the lock is lost", 10 * time.Second, false},
+		{"the lease lapses first", 3 * time.Second, true, false},
+		{"the request ends first", 500 * time.Millisecond, true, false},
+		{"only the lock is lost", 10 * time.Second, false, false},
+		{"only the second look isn't answered", 500 * time.Millisecond, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sh := newShared(t, `{"prod": {}}`)
@@ -42,11 +46,12 @@ func TestAStoreThatStopsDuringTheSecondLook(t *testing.T) {
 				if armed.Load() && r.URL.Query().Has("delimiter") && looked.CompareAndSwap(false, true) {
 					if c.stops {
 						silent.Store(true)
-					} else {
+					} else if !c.only {
 						time.Sleep(2 * time.Second) // until the things' lock has lapsed
 					}
 				}
-				if silent.Load() || looked.Load() && !c.stops && touch && s3store.IsLockRequest(r, http.MethodPut) {
+				if silent.Load() || c.only && looked.Load() && r.URL.Query().Has("delimiter") ||
+					looked.Load() && !c.stops && !c.only && touch && s3store.IsLockRequest(r, http.MethodPut) {
 					<-r.Context().Done()
 					return nil, r.Context().Err()
 				}
@@ -65,8 +70,21 @@ func TestAStoreThatStopsDuringTheSecondLook(t *testing.T) {
 				t.Fatalf("the second look was never reached: %s", said)
 			}
 			want, code := []string{"the store didn't answer", "nothing was applied", "lock may be left: it lapses by itself after"}, cli.ExitFailed
-			if !c.stops {
+			switch {
+			case c.only:
+				want = []string{"the store didn't answer", "nothing was applied"}
+				if strings.Contains(said, "may be left") {
+					t.Errorf("the lock was let go: %s", said)
+				}
+				if left := lockObjects(t, filepath.Join(sh.srv.Dir(), sh.bucket)); len(left) != 0 {
+					t.Errorf("lock objects left: %v", left)
+				}
+			case !c.stops:
 				want, code = []string{"the lock was lost"}, cli.ExitLocked
+				// The lock is gone, not the state of the earlier run.
+				if strings.Contains(said, "couldn't be read") {
+					t.Errorf("a warning about a state that can be read: %s", said)
+				}
 			}
 			if exitCode(err) != code {
 				t.Errorf("exit %d, not %d: %s", exitCode(err), code, said)
@@ -84,4 +102,19 @@ func TestAStoreThatStopsDuringTheSecondLook(t *testing.T) {
 			}
 		})
 	}
+}
+
+// lockObjects are the lock objects under dir, a bucket of the local server.
+func lockObjects(t *testing.T, dir string) (found []string) {
+	t.Helper()
+	err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err == nil && e.Name() == "lock" {
+			found = append(found, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
 }
