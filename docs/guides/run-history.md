@@ -354,7 +354,7 @@ mytool runs export --since all --change CHG-1234 --output json
   written: check the exit code before an audit file is handed over. A half-written line, the front of a record cut short, which is what a crash or
   a full disk leaves, is not damage: the export warns on stderr, naming the file and the line, skips it and exits 0 when
   nothing else is wrong. The run it belonged to may read as unfinished, so look at the warning when a run you expect is not there. `--result` takes one of `ok`, `failed`, `parked`,
-  `abandoned`, `unfinished`, `refused`, `unlocked` or `not-undone`; another word is refused, so a typo isn't an empty file.
+  `abandoned`, `unfinished`, `refused`, `unlocked`, `not-undone` or `dry-run` (a dry run is listed only when it made a credential); another word is refused, so a typo isn't an empty file.
 - **Not covered:** each step (`runs show`), the values, a PDF, and a signature or checksum of the file
   (`sha256sum` it, and keep the sum with it).
 
