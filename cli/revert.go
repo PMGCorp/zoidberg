@@ -215,6 +215,10 @@ type revertDir struct {
 	o     engine.Options
 	// locked, when set, is called once the check has passed.
 	locked func(context.Context)
+	// replaced, when set, is called once the revert's own state has taken the
+	// place of the one an earlier run left, which the revert can be stopped
+	// before (see engine.Runner). It may be set by locked.
+	replaced func()
 	// look, when set, looks over the other logs again, and newer is the runs it
 	// found before the lock.
 	look  func(context.Context) (newerRuns, error)
@@ -255,7 +259,39 @@ func (d *revertDir) Lock(ctx context.Context) (store.Lease, error) {
 	if d.locked != nil {
 		d.locked(ctx)
 	}
-	return lease, nil
+	return &revertLease{Lease: lease, dir: d, earlier: savedRunID(d.Dir.LoadState(ctx))}, nil
+}
+
+// revertLease tells a revertDir when the state saved stops being the one of the
+// earlier run.
+type revertLease struct {
+	store.Lease
+	dir     *revertDir
+	earlier string // the run the state held, "" when none could be read
+	told    bool
+}
+
+func (l *revertLease) SaveState(ctx context.Context, data []byte) error {
+	if err := l.Lease.SaveState(ctx, data); err != nil {
+		return err
+	}
+	if !l.told && l.dir.replaced != nil && savedRunID(data, nil) != l.earlier {
+		l.told = true
+		l.dir.replaced()
+	}
+	return nil
+}
+
+// savedRunID is the run a state is of, as it was loaded or is saved; "" when
+// that can't be told. Unlike stateRunID it names an abandoned run too.
+func savedRunID(data []byte, err error) string {
+	var st struct {
+		RunID string `json:"run_id"`
+	}
+	if err != nil || json.Unmarshal(data, &st) != nil {
+		return ""
+	}
+	return st.RunID
 }
 
 // history is what a revert read in the audit log, to compare two reads of it.
@@ -376,7 +412,7 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 		}
 		if len(found.runs) > 0 {
 			fmt.Fprintln(env.Prompt, found.question(id))
-			err := fmt.Errorf("nothing was undone: %s changed since what run %s touched; resume it or undo it anyway, not both, as once a revert starts the run can't be resumed. To undo it anyway: --revert %s", found.named(), short(id), id)
+			err := fmt.Errorf("nothing was undone: %s changed since what run %s touched; resume it or undo it anyway, not both, as once a revert changes something the run can't be resumed. To undo it anyway: --revert %s", found.named(), short(id), id)
 			// Where the undo of a run nobody watches would have been read: as
 			// a gate that couldn't be asked, and on the webhook.
 			if env.Events != nil {
@@ -402,12 +438,10 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 	before := env.NotUndone
 	// The undo is a run like any other: the target's webhook hears of it.
 	wh := hook()
-	// The engine calls this once the undo's state is kept: only then is there one to resume.
-	started := false
-	o.Started = func() {
-		started = true
-		wh.start(ctx)
-	}
+	o.Started = func() { wh.start(ctx) }
+	// Only once the undo's own state is kept is there an undo to resume.
+	kept := false
+	dir.replaced = func() { kept = true }
 	err = (&engine.Runner{Steps: rv.steps, Options: o}).Run(ctx, env)
 	if errors.Is(err, context.Canceled) {
 		err = lostErr(ctx, err) // lost while the engine took the run's own lock again
@@ -421,8 +455,8 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 	}
 	if err != nil {
 		next := "continue the undo with --revert " + id + " --resume"
-		if !started {
-			next = "it never began, so undo the run with --revert " + id
+		if !kept {
+			next = "it stopped before it changed anything, so resume the run, or undo it with --revert " + id
 		}
 		return false, errors.Join(failure, fmt.Errorf("undoing it failed: %w; %s", err, next))
 	}

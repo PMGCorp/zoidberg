@@ -138,18 +138,17 @@ var (
 	ErrAbandoned = errors.New("the run was abandoned")
 )
 
-// parkEndLease is the lease of a revert of a parked run, until the revert goes on:
-// what it saves is the parked run's own state, with the credential notes the
-// revert adds or drops, so a revert that is declined at the target's gate
-// leaves the run parked, resumable, and with no note lost. end replaces the
-// parked state with the revert's, at the one point the run goes on.
-type parkEndLease struct {
+// priorLease is the lease of a revert until it changes something: what it saves
+// is the earlier run's own state, with the credential notes the revert adds or
+// drops, so a revert stopped at its questions leaves that run resumable, and
+// parked if it was, with no note lost. end replaces it with the revert's.
+type priorLease struct {
 	store.Lease
 	prior state
 	ended bool
 }
 
-func (l *parkEndLease) SaveState(ctx context.Context, data []byte) error {
+func (l *priorLease) SaveState(ctx context.Context, data []byte) error {
 	if l.ended {
 		return l.Lease.SaveState(ctx, data)
 	}
@@ -164,8 +163,8 @@ func (l *parkEndLease) SaveState(ctx context.Context, data []byte) error {
 	return saveState(ctx, l.Lease, kept)
 }
 
-// end saves st, the revert's own state, over the parked run's.
-func (l *parkEndLease) end(ctx context.Context, st state) error {
+// end saves st, the revert's own state, over the earlier run's.
+func (l *priorLease) end(ctx context.Context, st state) error {
 	if err := saveState(ctx, l.Lease, st); err != nil {
 		return err
 	}

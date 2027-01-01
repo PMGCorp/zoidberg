@@ -251,13 +251,13 @@ func TestRevertFailedRun(t *testing.T) {
 	if !strings.Contains(errOut, "c failed in that run and may have changed something") {
 		t.Errorf("no note about the failed step:\n%s", errOut)
 	}
-	if !strings.Contains(errOut, "didn't finish, and this revert replaces its state, so it can't be resumed afterwards") {
+	if !strings.Contains(errOut, "didn't finish, and this revert has replaced its state, so it can't be resumed any more") {
 		t.Errorf("no note that the run can't be resumed:\n%s", errOut)
 	}
 	// A run that finished says nothing of the kind.
 	c2 := newRevCtx(t)
 	_, errOut2, _ := c2.undo(c2.ship())
-	if strings.Contains(errOut2, "resumed afterwards") {
+	if strings.Contains(errOut2, "resumed any more") {
 		t.Errorf("a finished run:\n%s", errOut2)
 	}
 }

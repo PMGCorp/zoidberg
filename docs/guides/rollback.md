@@ -73,8 +73,14 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   finished step to undo, and gives the same note. The undos run in the reverse of the order the run changed the steps in, as its audit log
   records it, even if the process has been reordered since; a step the process no longer has is reported as
   not undone. The steps are named `undo <step>`. `--revert RUN --dry-run` shows what would be undone and changes
-  nothing. The revert replaces the state a failed run left, so that run can't be resumed after it is reverted;
-  the revert says so.
+  nothing.
+- **A revert stopped at its questions leaves a failed run as it was.** The run's state is kept until the revert
+  changes something. Answer no, or give no answer, at the target's `confirm`, at the question under **Newest
+  first** or at a manual undo that comes first, and the run can still be continued with `--resume`, or reverted
+  later. From the first undo, or the first manual undo answered yes, the revert's state takes its place, the run
+  can't be resumed, and the revert says so. Applying a revert's plan is the exception: `apply` puts the revert's
+  state there as it starts, and says so then, unless the run is parked; `apply FILE --resume` goes on with the
+  revert.
 - **A revert has none of the run's outputs.** An undo gets the same parameters as the run, and only the outputs that
   the revert's own steps set, with `--undo-on-failure` too. An undo that needs an ID the
   run was given must find it again, by name or tag. A script step can
@@ -99,7 +105,8 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   `Undone by` and `Revert tried` rows). The target's window, `require_reason`,
   `confirm` and webhook apply as for any change. A revert that stops part-way is continued with
   `--revert RUN --resume`, which asks the manual undos again and skips the undos already done. A plain
-  `--resume` refuses to continue a revert, and says how. Reverting twice finds everything undone and
+  `--resume` refuses to continue a revert, and says how. A revert that stopped before it changed anything has
+  nothing to continue: give `--revert RUN` again. Reverting twice finds everything undone and
   skips it; a revert can't be reverted (run the action again).
 - **Newest first.** A revert undoes what the run changed, so it is refused (before anything changes) when a
   later run's change is still there in a step the revert would undo: what is there now is the later run's, and
@@ -127,9 +134,7 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   `--resume` of the revert asks again only about a run it hasn't asked about. When a history has no value for
   the parameter that names the thing, the question says the value is unknown. A newer history of an action the
   tool no longer has gets a note and no question. A history that may matter and can't be read stops the revert
-  with exit 1, also with `--yes`. A revert of a failed run replaces that run's state as soon as it starts, so
-  from then on the run can't be resumed, also when the revert stopped at the question ("nothing changed" is
-  about your systems).
+  with exit 1, also with `--yes`. A revert stopped at the question leaves a failed run to be resumed.
 
   It can't see runs that keep their state in another store, actions without `Touches` (theirs or the reverted
   one's), changes made by hand or by another tool, what a revert of an older run changed, runs on a target that
@@ -151,8 +156,9 @@ rollout that must not be left on half the servers, and the steps have undos. A r
 resumed (the revert replaced its state): run the action again. The step that failed halfway isn't undone,
 and the run says to check it by hand, as a revert does. A refused manual step or gate, a run that
 couldn't ask, a stop by a signal, and a failure before any step changed something don't undo anything. If an undo
-fails, the error says so, and `--revert RUN --resume` continues it. If the undo couldn't start (its lock was lost as
-it was taken, say), the error gives `--revert RUN` instead. The undo is a run of its own: the target's
+fails, the error says so, and `--revert RUN --resume` continues it. If the undo stopped before it changed anything
+(a manual undo that couldn't be asked, or its lock lost as it was taken), the run is as it was, and the error says
+to resume it, or to undo it with `--revert RUN`. The undo is a run of its own: the target's
 webhook gets the failed run's end, and then the undo's start and end (with `reverts`). An approved plan whose
 apply failed and was undone is spent: `apply` says so and to make a new plan. `--undo-on-failure` doesn't apply to a dry
 run, a plan or a revert.
@@ -160,7 +166,7 @@ run, a plan or a revert.
 The flag doesn't undo over a newer change. When another run has since changed something this one touched (the
 question under **Newest first**), nothing is undone, also under `--yes`: the run fails as it would without the
 flag and can be resumed, and it names the newer run and the `--revert ID` command that asks. Do one or the
-other: once that revert has started, the run can't be resumed. `--output json` has
+other: once that revert has changed something, the run can't be resumed. `--output json` has
 it as an `ask` and a failed `step` named `newer changes ...`, and the target's webhook gets an end that says the
 undo was not started.
 
