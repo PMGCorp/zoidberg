@@ -79,7 +79,8 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   first** or at a manual undo that comes first, and the run can still be continued with `--resume`, or reverted
   later; so can a run whose revert has no step it can undo. The revert's state takes its place when the first
   undo starts, its check included (so also when that check fails), or when the first manual undo is answered
-  yes: from then the run can't be resumed, and the revert says so. Applying a revert's plan is the exception:
+  yes: from then the run can't be resumed, and the revert says so. It also says so of a newer run that didn't
+  finish and had its state there. Applying a revert's plan is the exception:
   `apply` puts the revert's state there as it starts, and says so then; `apply FILE --resume` goes on with the
   revert.
 - **A revert has none of the run's outputs.** An undo gets the same parameters as the run, and only the outputs that

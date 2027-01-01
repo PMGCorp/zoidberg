@@ -1088,11 +1088,21 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		checked = &revertDir{Dir: dir, rv: reverting, steps: actionSteps, o: was, look: lookAgain, newer: newer}
 		// Said under the lock: only there is it known that the run didn't finish.
 		checked.locked = func(ctx context.Context) {
-			if reverting.unfinished && stateRunID(ctx, dir) == reverting.id && parkedRunID(ctx, dir) != reverting.id {
+			// The run the state holds, which is the one being undone or a newer one.
+			held := stateRunID(ctx, dir)
+			if held == "" || parkedRunID(ctx, dir) == held {
+				return // nothing to resume, or a park whose end is said by itself
+			}
+			unfinished := reverting.unfinished
+			if held != reverting.id {
+				changes, err := engine.ChangesOf(ctx, dir.Audit(), held)
+				unfinished = err == nil && changes.Result != "ok"
+			}
+			if unfinished {
 				// Said when it happens: a revert stopped at its questions
 				// leaves the run to be resumed.
 				checked.replaced = func() {
-					fmt.Fprintf(env.Prompt, "note: run %s didn't finish, and this revert has replaced its state, so it can't be resumed any more\n", short(reverting.id))
+					fmt.Fprintf(env.Prompt, "note: run %s didn't finish, and this revert has replaced its state, so it can't be resumed any more\n", short(held))
 				}
 			}
 		}

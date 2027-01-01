@@ -554,3 +554,29 @@ func TestAFailedRunThatCanBeResumedSaysSoOnce(t *testing.T) {
 		})
 	}
 }
+
+// A revert of an older run takes the state a newer run left. If that run didn't
+// finish, the revert says once that it can't be resumed any more.
+func TestARevertOfAnOlderRunSaysWhichNewerRunItEnds(t *testing.T) {
+	for _, failed := range []bool{true, false} {
+		c := newRevCtx(t)
+		old := c.ship()
+		if failed {
+			c.tool.a.done = false
+			c.tool.a.applyErr = errors.New("boom")
+		}
+		newer := c.ship()
+		out, errOut, err := c.undo(old, "--yes")
+		if err != nil {
+			t.Fatalf("failed %v: %v\n%s\n%s", failed, err, out, errOut)
+		}
+		want := 0
+		if failed {
+			want = 1
+		}
+		note := "run " + newer[:8] + " didn't finish, and this revert has replaced its state, so it can't be resumed any more"
+		if all := out + errOut; strings.Count(all, note) != want || strings.Count(all, "has replaced its state") != want {
+			t.Errorf("failed %v: want the note %d times:\n%s", failed, want, all)
+		}
+	}
+}
