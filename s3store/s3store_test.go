@@ -64,6 +64,37 @@ func slowWrites() *http.Client {
 	})}
 }
 
+// age puts the write of d's lock an hour back, as the server keeps it, so that
+// the lock reads as lapsed at once. Waiting for it to lapse isn't enough on a
+// busy machine: the server's Date, which a lock's age is counted from, can be
+// seconds behind.
+func age(t testing.TB, srv *versitytest.Server, bucket string, d store.Dir) {
+	t.Helper()
+	then := time.Now().Add(-time.Hour)
+	path := filepath.Join(srv.Dir(), bucket, filepath.FromSlash(d.(*dir).lockKey()))
+	if err := os.Chtimes(path, then, then); err != nil {
+		t.Error(err)
+	}
+}
+
+// roomy is testConfig for a test of what happens around one deadline: the
+// lease is long enough that a busy machine doesn't use up what is left of it.
+func roomy(endpoint, bucket string) Config {
+	c := testConfig(endpoint, bucket)
+	c.TTL, c.Renew = 12*time.Second, 3*time.Second
+	return c
+}
+
+// opened is the store of c.
+func opened(t testing.TB, c Config) store.Store {
+	t.Helper()
+	st, err := New(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
 // machine is a store of its own, as another computer would have.
 func machine(t testing.TB, srv *versitytest.Server, bucket, who string) store.Store {
 	t.Helper()

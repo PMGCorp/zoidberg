@@ -112,7 +112,7 @@ func TestAFailedLockLeavesNoLock(t *testing.T) {
 					}
 					l.(*lease).stopRenewing()
 					l.(*lease).timer.Stop()
-					time.Sleep(testTTL + testGrace + 1100*time.Millisecond)
+					age(t, srv, bucket, other)
 					if before, _, err = other.readLock(t.Context()); err != nil {
 						t.Fatal(err)
 					}
@@ -483,17 +483,17 @@ func TestALapsedLockThatVanishes(t *testing.T) {
 	for _, gone := range []string{"the lock", "the bucket"} {
 		t.Run(gone, func(t *testing.T) {
 			srv, bucket := setup(t)
-			other := machine(t, srv, bucket, "other").Dir("s/r/a").(*dir)
+			other := opened(t, roomy(srv.Endpoint, bucket)).Dir("s/r/a").(*dir)
 			l, err := other.Lock(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
 			l.(*lease).stopRenewing()
 			l.(*lease).timer.Stop()
-			time.Sleep(testTTL + testGrace + 1100*time.Millisecond)
+			age(t, srv, bucket, other)
 
 			vanished := false
-			c := testConfig(srv.Endpoint, bucket)
+			c := roomy(srv.Endpoint, bucket)
 			c.HTTPClient = onLock(func(r *http.Request, _ int, send func() (*http.Response, error)) (*http.Response, error) {
 				if gone == "the bucket" && (vanished || r.Header.Get("If-Match") != "") {
 					vanished = true

@@ -203,6 +203,7 @@ func TestADeclineFromAClockThatDisagrees(t *testing.T) {
 	} {
 		t.Run("after the run stopped, "+name, func(t *testing.T) {
 			sh, skew := skewed(t, confirmTargets)
+			roomyTakes(t)
 			carol, bob := sh.machine("carol"), sh.machine("bob")
 			if _, _, err := carol.run("--target", "prod", "s", "r", "promote", "--confirm-wait", "0"); exitCode(err) != cli.ExitNeedsPerson {
 				t.Fatalf("carol: %v", err)
@@ -220,12 +221,13 @@ func TestADeclineFromAClockThatDisagrees(t *testing.T) {
 		})
 		t.Run("while the run waits, "+name, func(t *testing.T) {
 			sh, skew := skewed(t, confirmTargets)
+			roomyTakes(t)
 			carol, bob := sh.machine("carol"), sh.machine("bob")
 			var runErr error
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				_, _, runErr = carol.run("--target", "prod", "s", "r", "promote", "--confirm-wait", "20s")
+				_, _, runErr = carol.run("--target", "prod", "s", "r", "promote", "--confirm-wait", "2m")
 			}()
 			id := awaitedRun(t, carol)
 			skew.Store(int64(skewOfBob))

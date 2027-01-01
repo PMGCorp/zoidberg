@@ -38,6 +38,7 @@ func (m *machine) touching(failover, upgrade *step, args ...string) (string, err
 
 func TestAThingIsHeldAcrossMachines(t *testing.T) {
 	sh := newShared(t, `{"prod": {}}`)
+	roomyTakes(t)
 	alice, bob, carol := sh.machine("alice"), sh.machine("bob"), sh.machine("carol")
 	failover, upgrade := &step{name: "failover"}, &step{name: "upgrade", always: true}
 	started := make(chan struct{})

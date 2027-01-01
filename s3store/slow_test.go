@@ -19,14 +19,23 @@ import (
 // leaves that run's lease and state alone. No request of it has run into its
 // time limit, as on a machine that slept: the timers stood still.
 func TestALateTakeLeavesTheNextHolderAlone(t *testing.T) {
+	t.Parallel()
 	for _, late := range []string{"/lock", "/state.json"} {
 		t.Run(strings.TrimPrefix(late, "/"), func(t *testing.T) {
+			t.Parallel()
 			srv, bucket := setup(t)
-			bst := machine(t, srv, bucket, "b")
+			bst := opened(t, roomy(srv.Endpoint, bucket))
+			c := testConfig(srv.Endpoint, bucket)
+			// Long enough that the late take gets as far as the request that is
+			// to be late.
+			c.TTL = 6 * time.Second
+			var start time.Time
 			var b store.Lease
-			// takeOver is the other run, once the lock has lapsed.
+			// takeOver is the other run, once the lock has lapsed and the take
+			// is too old to be trusted.
 			takeOver := func() {
-				time.Sleep(testTTL + testGrace + 1100*time.Millisecond)
+				age(t, srv, bucket, bst.Dir("s/r/a"))
+				time.Sleep(time.Until(start.Add(c.TTL/2 + 100*time.Millisecond)))
 				l, err := bst.Dir("s/r/a").Lock(t.Context())
 				if err != nil {
 					t.Error(err)
@@ -37,7 +46,6 @@ func TestALateTakeLeavesTheNextHolderAlone(t *testing.T) {
 				}
 				b = l
 			}
-			c := testConfig(srv.Endpoint, bucket)
 			c.HTTPClient = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
 				if late == "/state.json" && b == nil && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, late) {
 					takeOver()
@@ -51,7 +59,7 @@ func TestALateTakeLeavesTheNextHolderAlone(t *testing.T) {
 			a := st.Dir("s/r/a").(*dir)
 			rec := lockRecord{Who: a.s.who, Token: token()}
 			body, _ := json.Marshal(rec)
-			start := time.Now()
+			start = time.Now()
 			etag, err := a.s.putOwn(t.Context(), a.lockKey(), body, "", true)
 			if err != nil {
 				t.Fatal(err)
@@ -141,6 +149,7 @@ func TestLockEndsOnASilentStore(t *testing.T) {
 // A take that used up most of the time a lease is trusted for keeps its lock,
 // and one whose lock then can't be renewed is refused before the run starts.
 func TestASlowTakeKeepsItsLock(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		slow    string // the write that is answered late
 		refused bool   // the renewal that follows it
@@ -150,8 +159,9 @@ func TestASlowTakeKeepsItsLock(t *testing.T) {
 		{"/lock", true},
 	} {
 		t.Run(fmt.Sprintf("%s, renewal refused %t", strings.TrimPrefix(c.slow, "/"), c.refused), func(t *testing.T) {
+			t.Parallel()
 			srv, bucket := setup(t)
-			cfg := testConfig(srv.Endpoint, bucket)
+			cfg := roomy(srv.Endpoint, bucket)
 			done := false
 			cfg.HTTPClient = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
 				if c.refused && r.Method == http.MethodPut && r.Header.Get("If-Match") != "" && strings.HasSuffix(r.URL.Path, "/lock") {
@@ -160,7 +170,7 @@ func TestASlowTakeKeepsItsLock(t *testing.T) {
 				resp, err := http.DefaultTransport.RoundTrip(r)
 				if !done && r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, c.slow) {
 					done = true
-					time.Sleep(testTTL/2 - testRenew/2) // the take ends shortly before the deadline
+					time.Sleep(cfg.TTL/2 - cfg.Renew/2) // the take ends shortly before the deadline
 				}
 				return resp, err
 			})}
@@ -177,7 +187,7 @@ func TestASlowTakeKeepsItsLock(t *testing.T) {
 				if !strings.Contains(err.Error(), "AccessDenied") || strings.Contains(err.Error(), "may be left") {
 					t.Error(err)
 				}
-				if err := machine(t, srv, bucket, "other").Dir("s/r/a").Held(t.Context()); err != nil {
+				if err := opened(t, roomy(srv.Endpoint, bucket)).Dir("s/r/a").Held(t.Context()); err != nil {
 					t.Errorf("a lock is left: %v", err)
 				}
 				return
@@ -189,7 +199,7 @@ func TestASlowTakeKeepsItsLock(t *testing.T) {
 			select {
 			case <-l.Lost():
 				t.Fatal("the lock was lost")
-			case <-time.After(testTTL):
+			case <-time.After(cfg.TTL/2 + cfg.Renew/2): // well past the take's deadline
 			}
 			if err := l.SaveState(t.Context(), []byte("{}")); err != nil {
 				t.Error(err)
