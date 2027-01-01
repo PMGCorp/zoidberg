@@ -131,6 +131,9 @@ func (e errNoInput) Error() string {
 	return "a manual step needs a person to confirm it, but this run can't ask (input is not a terminal, or --non-interactive)"
 }
 
+// Gate tells a gate, which --yes passes, from a manual step.
+func (e errNoInput) Gate() bool { return e.gate }
+
 func (e errNoInput) Is(target error) bool { return target == ErrNeedsPerson }
 
 // answers reads the operator's answers from env.In one line at a time, and

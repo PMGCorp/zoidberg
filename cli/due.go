@@ -497,6 +497,23 @@ func resumeDueRun(cmd *cobra.Command, g *globals, cfg *config, r *runInfo, reaso
 		res.Outcome, res.Error = dueWindow, text
 	case res.ExitCode == ExitNeedsPerson:
 		res.Outcome, res.Error, res.output = dueNeedsPerson, err.Error(), tailLines(buf.String(), 8)
+		// The engine says to rerun with --yes, which this command doesn't have.
+		if q, ok := errors.AsType[interface {
+			error
+			Gate() bool
+		}](err); ok && q.Gate() {
+			end := []string{"--resume", "--yes"}
+			if r.Reverts != "" {
+				end = append([]string{"--revert", r.Reverts}, end...)
+			}
+			if reason != "" {
+				end = append(end, "--reason", reason)
+			}
+			if change != "" {
+				end = append(end, "--change", change)
+			}
+			res.Error = strings.Replace(res.Error, "rerun with --yes to pass gates", "resume it by hand with: "+commandFor(g, r, nil, end...), 1)
+		}
 	case res.ExitCode == ExitNotAllowed, res.ExitCode == ExitPlanRefused, res.ExitCode == ExitOldBuild, res.ExitCode == ExitPolicy, res.ExitCode == ExitUsage:
 		res.Outcome, res.Error = dueRefused, err.Error()
 	default:

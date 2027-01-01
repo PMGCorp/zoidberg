@@ -580,3 +580,38 @@ func TestARevertOfAnOlderRunSaysWhichNewerRunItEnds(t *testing.T) {
 		}
 	}
 }
+
+// resume-due has no --yes, so a gate it meets is answered by the command it
+// prints to resume by hand, which goes through as printed.
+func TestResumeDueAtAGatePrintsTheResumeByHand(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	state, cfg := t.TempDir(), writeConfig(t, `{"targets": {"sure": {"confirm": true}}}`)
+	tool := []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{{
+		Name: "ship",
+		Build: func(Values) ([]engine.Step, error) {
+			return []engine.Step{engine.WaitFor("cool", time.Hour), &engine.Gate{StepName: "go", Summary: "Go on?"}}, nil
+		},
+	}}}}}}
+	run := func(args ...string) (string, string, error) {
+		t.Helper()
+		return execute(t.Context(), state, tool, strings.NewReader(""), append([]string{"--config", cfg}, args...)...)
+	}
+	ship := []string{"--target", "sure", "s", "r", "ship"}
+	setClock(t, utcTime("2026-03-02 09:00"), "UTC")
+	_, _, err := run(append(ship, "--yes")...)
+	wantCode(t, err, ExitParked, "parked")
+	setClock(t, utcTime("2026-03-02 11:00"), "UTC")
+	out, errOut, err := run("runs", "resume-due", "--reason", "CHG-1 cut over")
+	if ExitCode(err) != ExitNeedsPerson || strings.Contains(out+errOut, "rerun with --yes") {
+		t.Fatalf("resume-due: %v (exit %d)\n%s\n%s", err, ExitCode(err), out, errOut)
+	}
+	m := regexp.MustCompile(`resume it by hand with: (tool .* --resume --yes --reason 'CHG-1 cut over')`).FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("no command to resume by hand:\n%s\n%s", out, errOut)
+	}
+	// The quoted reason is the last word.
+	words, _, _ := strings.Cut(m[1], " --reason ")
+	if out, errOut, err := execute(t.Context(), state, tool, strings.NewReader(""), append(strings.Fields(words)[1:], "--reason", "CHG-1 cut over")...); err != nil {
+		t.Fatalf("%s: %v\n%s\n%s", m[1], err, out, errOut)
+	}
+}
