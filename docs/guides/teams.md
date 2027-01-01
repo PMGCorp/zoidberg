@@ -513,7 +513,10 @@ It needs `--reason`, starts no run, is checked by the target's `rules` as a run 
 is (see [Who may change what](#who-may-change-what)), and is written to the history as a run
 of its own with the result `unlocked`, so `runs` shows who broke whose lock and why. The
 holder, if it wasn't dead, is cut off at once: its next write is refused and its run ends as
-above. A directory that nobody has locked says so and writes nothing. A local state directory
+above. A holder that renews its lock while it is being broken doesn't get in the way. A lock
+that another run has taken by then is left, and the message says who holds it. An `--unlock`
+that fails after it has cut the holder off says so, and the history records it; give the command
+again. A directory that nobody has locked says so and writes nothing. A local state directory
 has no lock to break and says that.
 
 A run holds what its action [locks](../concepts.md#locking-what-an-action-changes) with leases of

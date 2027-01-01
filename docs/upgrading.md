@@ -17,6 +17,10 @@ release so far reads the state and audit files the earlier ones wrote. The excep
 listed below. What zoidberg promises not to break, and how a break is announced
 (`**Breaking:**` below), is in [Stability](stability.md).
 
+## Unreleased
+
+**Changed:** `--unlock` on an S3 store now breaks the lock of a run that renews it at that moment. It said the lock "changed while it was being unlocked", yet had already cut the run off, and left the lock and no line in the history. When `--unlock` can't finish after cutting a run off, its message now says so and the history records it.
+
 ## v0.31.0
 
 This release mostly fixes. What each exit code means stays the same, but some commands now end with another one than before, and a script that reverts runs can now be stopped by a question (exit 3) where it ran through. The entries below say which commands changed: check a script that acts on exit codes against them.
