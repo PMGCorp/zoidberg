@@ -2,7 +2,9 @@ package cli
 
 import (
 	"errors"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,5 +157,177 @@ func TestResumeDueOfAParkedUndoOnAConfirmTarget(t *testing.T) {
 	c.in = "yes\n"
 	if out, errOut, err := c.run(resume...); err != nil {
 		t.Fatalf("by hand: %v\n%s\n%s", err, out, errOut)
+	}
+}
+
+var printedPlan = regexp.MustCompile(`(--revert \S+ --plan FILE), have someone else approve it with tool plan approve FILE, then run tool apply FILE`)
+
+// On a target that needs an approved plan a revert by hand is refused, so what
+// is printed after a failed undo is a plan of one, and following it finishes
+// the undo.
+func TestThePlanPrintedAfterAFailedUndoFinishesIt(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		manual bool // a's undo is a manual step, which stops before it changes anything
+	}{
+		{name: "an undo failed"},
+		{name: "stopped before it changed anything", manual: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			as(t, "alice")
+			p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}, "require_reason": true, "require_plan": true}}}`)
+			p.tool.a.done = false
+			undoA := &fakeStep{name: "un-a", applyErr: errors.New("undo boom")}
+			undoB := &fakeStep{name: "un-b"}
+			tool := p.tool.systems()
+			build := tool[0].Resources[0].Actions[0].Build
+			tool[0].Resources[0].Actions[0].Build = func(v Values) ([]engine.Step, error) {
+				steps, err := build(v)
+				steps[0] = engine.Undo(steps[0], undoA)
+				steps[1] = engine.Undo(steps[1], undoB)
+				if tc.manual {
+					steps[1] = engine.Undo(p.tool.b, &engine.Manual{StepName: "tell", Instruction: "tell them"})
+				}
+				return steps, err
+			}
+			run := func(in string, args ...string) (string, string, error) {
+				t.Helper()
+				return execute(t.Context(), p.state, tool, strings.NewReader(in), append([]string{"--config", p.cfg}, args...)...)
+			}
+			approve := func(plan string) {
+				t.Helper()
+				as(t, "bob")
+				if _, errOut, err := run("", "plan", "approve", plan); err != nil {
+					t.Fatalf("approve: %v\n%s", err, errOut)
+				}
+				as(t, "alice")
+			}
+			ship := []string{"--target", "prod", "s", "r", "ship", "--reason", "CHG-1"}
+			if _, errOut, err := run("", append(ship, "--plan", p.plan)...); err != nil {
+				t.Fatalf("plan: %v\n%s", err, errOut)
+			}
+			approve(p.plan)
+			p.tool.c.applyErr = errors.New("boom")
+			_, _, err := run("", "apply", p.plan, "--undo-on-failure", "--non-interactive")
+			if err == nil {
+				t.Fatal("the apply didn't fail")
+			}
+			m := printedPlan.FindStringSubmatch(err.Error())
+			if m == nil {
+				t.Fatalf("no plan of the undo in %v", err)
+			}
+			undoA.applyErr = nil
+			undo := filepath.Join(t.TempDir(), "undo.plan")
+			args := append(ship, strings.Fields(strings.Replace(m[1], "FILE", undo, 1))...)
+			if out, errOut, err := run("", args...); err != nil {
+				t.Fatalf("%v: %v\n%s\n%s", args, err, out, errOut)
+			}
+			approve(undo)
+			if out, errOut, err := run("y\n", "apply", undo); err != nil {
+				t.Fatalf("apply %s: %v\n%s\n%s", undo, err, out, errOut)
+			}
+			if tc.manual {
+				if undoA.applies != 1 {
+					t.Errorf("undo a %d applies, want 1", undoA.applies)
+				}
+			} else if undoA.applies != 2 || undoB.applies != 1 {
+				t.Errorf("undo a %d, undo b %d applies, want 2 and 1", undoA.applies, undoB.applies)
+			}
+		})
+	}
+}
+
+var printedAbandon = regexp.MustCompile(`end the parked undo with (--abandon --reason) WHY, then undo the rest with (--revert \S+ --plan FILE), have someone else approve it with tool plan approve FILE, then run tool apply FILE; the wait starts again`)
+
+// A parked undo on a target that needs an approved plan can't be gone on with
+// by --resume, so what is printed ends it and plans the rest of it. Undos
+// already done stay done, and the wait starts again.
+func TestTheWayPrintedForAParkedUndoFinishesIt(t *testing.T) {
+	const wait = 300 * time.Millisecond
+	for _, tc := range []struct {
+		name   string
+		waitAt int  // the step whose undo is the wait; b's undo runs first
+		plan   bool // read what a plan of the undo meets, not the failed run
+	}{
+		{name: "one undo done, after the failed run", waitAt: 0},
+		{name: "one undo left, after the failed run", waitAt: 1},
+		{name: "one undo done, when a plan of it is applied", waitAt: 0, plan: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			as(t, "alice")
+			p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}, "require_reason": true, "require_plan": true}}}`)
+			p.tool.a.done = false
+			fakes := []*fakeStep{{name: "un-a"}, {name: "un-b"}}
+			other := fakes[1-tc.waitAt]
+			tool := p.tool.systems()
+			build := tool[0].Resources[0].Actions[0].Build
+			tool[0].Resources[0].Actions[0].Build = func(v Values) ([]engine.Step, error) {
+				steps, err := build(v)
+				for i, f := range fakes {
+					var undo engine.Step = f
+					if i == tc.waitAt {
+						undo = engine.WaitFor("drain", wait)
+					}
+					steps[i] = engine.Undo(steps[i], undo)
+				}
+				return steps, err
+			}
+			run := func(in string, args ...string) (string, string, error) {
+				t.Helper()
+				return execute(t.Context(), p.state, tool, strings.NewReader(in), append([]string{"--config", p.cfg}, args...)...)
+			}
+			approve := func(plan string) {
+				t.Helper()
+				as(t, "bob")
+				if _, errOut, err := run("", "plan", "approve", plan); err != nil {
+					t.Fatalf("approve: %v\n%s", err, errOut)
+				}
+				as(t, "alice")
+			}
+			action := []string{"--target", "prod", "s", "r", "ship"}
+			ship := append(slices.Clone(action), "--reason", "CHG-1")
+			planUndo := func(flags string) string {
+				t.Helper()
+				file := filepath.Join(t.TempDir(), "undo.plan")
+				args := append(slices.Clone(ship), strings.Fields(strings.Replace(flags, "FILE", file, 1))...)
+				if out, errOut, err := run("", args...); err != nil {
+					t.Fatalf("%v: %v\n%s\n%s", args, err, out, errOut)
+				}
+				approve(file)
+				return file
+			}
+			if _, errOut, err := run("", append(slices.Clone(ship), "--plan", p.plan)...); err != nil {
+				t.Fatalf("plan: %v\n%s", err, errOut)
+			}
+			approve(p.plan)
+			p.tool.c.applyErr = errors.New("boom")
+			_, _, err := run("", "apply", p.plan, "--undo-on-failure", "--non-interactive")
+			wantCode(t, err, ExitParked, "")
+			if tc.plan {
+				id := regexp.MustCompile(`--revert (\S+)`).FindStringSubmatch(err.Error())[1]
+				_, _, err = run("y\n", "apply", planUndo("--revert "+id+" --plan FILE"))
+				wantCode(t, err, ExitLocked, "a revert of run")
+			}
+			m := printedAbandon.FindStringSubmatch(err.Error())
+			if m == nil {
+				t.Fatalf("no way to finish the undo in %v", err)
+			}
+
+			time.Sleep(wait) // past the first wait, which starts again all the same
+			abandon := append(append(slices.Clone(action), strings.Fields(m[1])...), "CHG-2")
+			if out, errOut, err := run("", abandon...); err != nil {
+				t.Fatalf("%v: %v\n%s\n%s", abandon, err, out, errOut)
+			}
+			undo := planUndo(m[2])
+			_, _, err = run("y\n", "apply", undo)
+			wantCode(t, err, ExitParked, "run the same command with --resume")
+			time.Sleep(wait)
+			if out, errOut, err := run("y\n", "apply", undo, "--resume"); err != nil {
+				t.Fatalf("resume: %v\n%s\n%s", err, out, errOut)
+			}
+			if other.applies != 1 {
+				t.Errorf("%s: %d applies, want 1", other.name, other.applies)
+			}
+		})
 	}
 }

@@ -1094,6 +1094,8 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		noteNotUndoable(env.Prompt, strings.Join(path, " "), r.Steps)
 	}
 	saidResume := false // the error says already what to do about resuming
+	// Here a revert needs an approved plan, which changes what is printed.
+	planned := tgt != nil && tgt.RequirePlan && !standardChange(tgt, path, act)
 	err = r.Run(ctx, env)
 	switch {
 	case !dryRun:
@@ -1151,9 +1153,10 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				return origin.look(ctx, g, st)
 			}
 			failure := err
+			again := func(resume bool) string { return undoCommand(g.tool, forwardID, resume, planned) }
 			whole, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, look, err, codeOf, func() *webhook {
 				return newWebhook(g.tool, strings.Join(path, " "), tgt, values, reason, change, forwardID, false, outside, standard, env.Prompt)
-			})
+			}, again)
 			undone = whole && !left
 			saidResume = err != failure
 		}
@@ -1244,7 +1247,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		err = fmt.Errorf("the parked run of %s was abandoned, so there is nothing to resume; run without --resume to start over", name)
 	case errors.Is(err, engine.ErrParked):
 		parked, _ := errors.AsType[*engine.ParkedError](err)
-		err = &parkedError{msg: parkedMessage(name, parked, parkedReverts(cmd.Context(), dir), saidResume), p: parked}
+		err = &parkedError{msg: parkedMessage(g.tool, name, parked, parkedReverts(cmd.Context(), dir), saidResume, planned), p: parked}
 	}
 	hint := ""
 	// Where the failure is read, say that the run can be continued, when it can:

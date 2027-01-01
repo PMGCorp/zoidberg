@@ -161,7 +161,9 @@ fails, the error says so, and `--revert RUN --resume` continues it; that is so a
 fails, since the run's state is replaced as that undo starts. On a target with `confirm: true` it asks that
 question first, as a revert there does (`--yes` answers it). If the undo stopped before then (a manual undo that
 couldn't be asked, or its lock lost as it was taken), the run is as it was, and the error says to resume it, or to
-undo it with `--revert RUN`. A run with no step that can be undone is left as it was too. The undo is a run of its own: the target's
+undo it with `--revert RUN`. On a target that needs an approved plan (`require_plan`) the undo is gone on with by a plan of
+a new revert, which leaves alone what is undone already, and the error names those commands. A parked one has to be ended
+with `--abandon` first, and its wait then starts again. A run with no step that can be undone is left as it was too. The undo is a run of its own: the target's
 webhook gets the failed run's end, and then the undo's start and end (with `reverts`). An approved plan whose
 apply failed and was undone is spent: `apply` says so and to make a new plan. `--undo-on-failure` doesn't apply to a dry
 run, a plan or a revert.
