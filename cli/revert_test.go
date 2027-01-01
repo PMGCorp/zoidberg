@@ -23,6 +23,7 @@ type revTool struct {
 	askBeforeC bool        // a manual step before c
 	noUndoB    bool        // b has no undo
 	soak       bool        // a wait between a and b
+	version    string
 }
 
 func newRevTool() *revTool {
@@ -32,8 +33,9 @@ func newRevTool() *revTool {
 
 func (rt *revTool) systems() []System {
 	return []System{{Name: "s", Resources: []Resource{{Name: "r", Actions: []Action{{
-		Name:   "ship",
-		Params: []Param{{Name: "host"}},
+		Name:    "ship",
+		Version: rt.version,
+		Params:  []Param{{Name: "host"}},
 		Build: func(Values) ([]engine.Step, error) {
 			var undoA engine.Step = rt.ua
 			if rt.manualUndo != nil {

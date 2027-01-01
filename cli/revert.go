@@ -294,6 +294,19 @@ func savedRunID(data []byte, err error) string {
 	return st.RunID
 }
 
+// savedProcess is the fingerprint of the run the state holds, "" when that can't
+// be told.
+func savedProcess(ctx context.Context, dir store.Dir) string {
+	var st struct {
+		Process string `json:"process"`
+	}
+	data, err := dir.LoadState(ctx)
+	if err != nil || json.Unmarshal(data, &st) != nil {
+		return ""
+	}
+	return st.Process
+}
+
 // history is what a revert read in the audit log, to compare two reads of it.
 func (rv *revert) history() string {
 	names := make([]string, len(rv.steps))

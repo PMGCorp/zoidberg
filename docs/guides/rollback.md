@@ -158,7 +158,8 @@ resumed (the revert replaced its state): run the action again. The step that fai
 and the run says to check it by hand, as a revert does. A refused manual step or gate, a run that
 couldn't ask, a stop by a signal, and a failure before any step changed something don't undo anything. If an undo
 fails, the error says so, and `--revert RUN --resume` continues it; that is so also when the first undo's check
-fails, since the run's state is replaced as that undo starts. If the undo stopped before then (a manual undo that
+fails, since the run's state is replaced as that undo starts. On a target with `confirm: true` it asks that
+question first, as a revert there does (`--yes` answers it). If the undo stopped before then (a manual undo that
 couldn't be asked, or its lock lost as it was taken), the run is as it was, and the error says to resume it, or to
 undo it with `--revert RUN`. A run with no step that can be undone is left as it was too. The undo is a run of its own: the target's
 webhook gets the failed run's end, and then the undo's start and end (with `reverts`). An approved plan whose
