@@ -219,20 +219,30 @@ func isFreshOverParked(err error) bool {
 
 // parkedMessage says what a parked run is, and what to do about it, for the
 // person or the cron line that meets it. reverts is the run the parked one
-// undoes, when it is a revert.
-func parkedMessage(name string, p *engine.ParkedError, reverts string, undoing bool) string {
+// undoes, when it is a revert. undoing is set for the undo --undo-on-failure
+// started, and planned where the target takes a revert only with an approved
+// plan, so a parked one can't be gone on with by --resume.
+func parkedMessage(tool, name string, p *engine.ParkedError, reverts string, undoing, planned bool) string {
 	due := p.Due.UTC().Format("Mon 2006-01-02 15:04 UTC")
+	replan := func(id string) string {
+		return "the target takes a revert only with an approved plan, so end the parked undo with --abandon --reason WHY, then undo the rest with " +
+			undoCommand(tool, id, false, true) + "; the wait starts again"
+	}
 	switch {
+	case p.Fresh && reverts != "" && planned:
+		return fmt.Sprintf("a revert of run %s of %s is parked at step %q until %s: %s", short(reverts), name, p.Step, due, replan(short(reverts)))
 	case p.Fresh && reverts != "":
 		return fmt.Sprintf("a revert of run %s of %s is parked at step %q until %s: continue it with --revert %s --resume, or drop it with --abandon", short(reverts), name, p.Step, due, short(reverts))
 	case p.Fresh:
 		return fmt.Sprintf("a run of %s is parked at step %q until %s: continue it with --resume, drop it with --abandon, or undo what it changed with --revert %s", name, p.Step, due, short(p.RunID))
 	case p.Still:
 		return fmt.Sprintf("%s is parked at step %q until %s: nothing to do yet", name, p.Step, due)
+	case undoing && planned:
+		return fmt.Sprintf("%s is parked at step %q until %s: %s", name, p.Step, due, replan(reverts))
 	case undoing:
 		// The undo --undo-on-failure started: "the same command" would be
 		// the action's own.
-		return fmt.Sprintf("%s is parked at step %q until %s: continue the undo with --revert %s --resume once it is due", name, p.Step, due, reverts)
+		return fmt.Sprintf("%s is parked at step %q until %s: once it is due, continue the undo with %s", name, p.Step, due, undoCommand(tool, reverts, true, false))
 	}
 	return fmt.Sprintf("%s is parked at step %q until %s: run the same command with --resume once it is due", name, p.Step, due)
 }

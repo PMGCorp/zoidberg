@@ -403,7 +403,7 @@ func loggedNotUndone(ctx context.Context, audit store.Audit, revert string) ([]s
 // It doesn't start when look finds newer changes to what the run touched: a
 // person has to be asked about those, and the --yes a run was given doesn't
 // answer for them.
-func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, look func(context.Context) (newerRuns, error), failure error, code func(context.Context, error) int, hook func() *webhook) (whole bool, err error) {
+func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, look func(context.Context) (newerRuns, error), failure error, code func(context.Context, error) int, hook func() *webhook, again func(resume bool) string) (whole bool, err error) {
 	rv, err := revertOf(ctx, o.Dir, id, steps, o)
 	if err != nil {
 		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", err))
@@ -425,7 +425,7 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 		}
 		if len(found.runs) > 0 {
 			fmt.Fprintln(env.Prompt, found.question(id))
-			err := fmt.Errorf("nothing was undone: %s changed since what run %s touched; resume it or undo it anyway, not both, as once a revert changes something the run can't be resumed. To undo it anyway: --revert %s", found.named(), short(id), id)
+			err := fmt.Errorf("nothing was undone: %s changed since what run %s touched; resume it or undo it anyway, not both, as once a revert changes something the run can't be resumed. To undo it anyway: %s", found.named(), short(id), again(false))
 			// Where the undo of a run nobody watches would have been read: as
 			// a gate that couldn't be asked, and on the webhook.
 			if env.Events != nil {
@@ -461,7 +461,7 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 	}
 	wh.end(ctx, withCode(code(ctx, err), err))
 	if errors.Is(dir.refused, errRevertStale) {
-		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w; undo the run with --revert %s", dir.refused, id))
+		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w; undo the run with %s", dir.refused, again(false)))
 	}
 	if dir.refused != nil {
 		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", dir.refused))
@@ -471,9 +471,9 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 		if se, ok := errors.AsType[*engine.StepError](err); ok && se.Phase == "record" {
 			return false, errors.Join(failure, fmt.Errorf("undoing it failed: %w", err))
 		}
-		next := "continue the undo with --revert " + id + " --resume"
+		next := "continue the undo with " + again(true)
 		if !kept {
-			next = "it stopped before it changed anything, so resume the run, or undo it with --revert " + id
+			next = "it stopped before it changed anything, so resume the run, or undo it with " + again(false)
 		}
 		return false, errors.Join(failure, fmt.Errorf("undoing it failed: %w; %s", err, next))
 	}
@@ -481,6 +481,19 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 		return false, errors.Join(failure, fmt.Errorf("%s it changed can't be undone: no undo is declared for them", plural(left, "step")))
 	}
 	return true, failure
+}
+
+// undoCommand is what to type to undo run id, or with resume to go on with its
+// undo. Where planned, the target takes a revert only with an approved plan:
+// that is a plan of a new revert, which leaves alone what is undone already.
+func undoCommand(tool, id string, resume, planned bool) string {
+	switch {
+	case planned:
+		return fmt.Sprintf("--revert %s --plan FILE, have someone else approve it with %s plan approve FILE, then run %s apply FILE", id, tool, tool)
+	case resume:
+		return "--revert " + id + " --resume"
+	}
+	return "--revert " + id
 }
 
 // short is the start of a run's ID that runs shows.
