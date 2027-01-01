@@ -528,3 +528,29 @@ func TestASpentPlanSaysWhatBecameOfItsRun(t *testing.T) {
 		})
 	}
 }
+
+// The line that says --resume goes on is decided by what zoidberg itself said,
+// so a step's own error can't leave it out, and an undo that undid nothing
+// doesn't either.
+func TestAFailedRunThatCanBeResumedSaysSoOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cause string
+		flags []string
+	}{
+		{name: "the step's own error has --resume in it", cause: "git rebase --resume failed"},
+		{name: "--undo-on-failure could undo nothing", cause: "boom", flags: []string{"--undo-on-failure"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			as(t, "alice")
+			p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}}}}`)
+			p.tool.a.done = false
+			p.tool.c.applyErr = errors.New(tc.cause)
+			args := append([]string{"--config", p.cfg, "--target", "prod", "s", "r", "ship"}, tc.flags...)
+			_, _, err := execute(t.Context(), p.state, p.tool.systems(), strings.NewReader(""), args...)
+			if err == nil || strings.Count(err.Error(), resumeHint) != 1 {
+				t.Errorf("want the line once: %v", err)
+			}
+		})
+	}
+}

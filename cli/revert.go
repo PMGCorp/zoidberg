@@ -399,26 +399,27 @@ func loggedNotUndone(ctx context.Context, audit store.Audit, revert string) ([]s
 // started with --undo-on-failure: the steps that run changed, in reverse order,
 // as a revert of it, which runs after the failed run ended and is a run of its
 // own. It returns the failure, with what went wrong undoing it if something did;
-// whole says that every step the run changed was undone.
+// whole says that every step the run changed was undone, and said that the
+// error says already what to do about resuming the run.
 // It doesn't start when look finds newer changes to what the run touched: a
 // person has to be asked about those, and the --yes a run was given doesn't
 // answer for them.
-func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, look func(context.Context) (newerRuns, error), failure error, code func(context.Context, error) int, hook func() *webhook, again func(resume bool) string) (whole bool, err error) {
+func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id string, o engine.Options, look func(context.Context) (newerRuns, error), failure error, code func(context.Context, error) int, hook func() *webhook, again func(resume bool) string) (whole, said bool, err error) {
 	rv, err := revertOf(ctx, o.Dir, id, steps, o)
 	if err != nil {
-		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", err))
+		return false, false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", err))
 	}
 	if len(rv.steps) == 0 {
 		if rv.half() {
 			fmt.Fprintf(env.Prompt, "run %s failed, with no finished step to undo\n", id)
 			rv.noteHalf(env.Prompt)
 		}
-		return false, failure
+		return false, false, failure
 	}
 	if rv.undoes {
 		found, err := look(ctx)
 		if err != nil {
-			return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w; nothing was undone", err))
+			return false, false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w; nothing was undone", err))
 		}
 		for _, note := range found.notes {
 			fmt.Fprintf(env.Prompt, "note: %s\n", note)
@@ -438,7 +439,7 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 				env.Events(failed)
 			}
 			hook().notStarted(ctx, err)
-			return false, errors.Join(failure, err)
+			return false, true, errors.Join(failure, err)
 		}
 	}
 	fmt.Fprintf(env.Prompt, "run %s failed; undoing the steps it changed\n", id)
@@ -461,26 +462,26 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 	}
 	wh.end(ctx, withCode(code(ctx, err), err))
 	if errors.Is(dir.refused, errRevertStale) {
-		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w; undo the run with %s", dir.refused, again(false)))
+		return false, false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w; undo the run with %s", dir.refused, again(false)))
 	}
 	if dir.refused != nil {
-		return false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", dir.refused))
+		return false, false, errors.Join(failure, fmt.Errorf("couldn't undo it: %w", dir.refused))
 	}
 	if err != nil {
 		// A manual undo that couldn't be kept says itself what to do.
 		if se, ok := errors.AsType[*engine.StepError](err); ok && se.Phase == "record" {
-			return false, errors.Join(failure, fmt.Errorf("undoing it failed: %w", err))
+			return false, true, errors.Join(failure, fmt.Errorf("undoing it failed: %w", err))
 		}
 		next := "continue the undo with " + again(true)
 		if !kept {
 			next = "it stopped before it changed anything, so resume the run, or undo it with " + again(false)
 		}
-		return false, errors.Join(failure, fmt.Errorf("undoing it failed: %w; %s", err, next))
+		return false, true, errors.Join(failure, fmt.Errorf("undoing it failed: %w; %s", err, next))
 	}
 	if left := env.NotUndone - before; left > 0 {
-		return false, errors.Join(failure, fmt.Errorf("%s it changed can't be undone: no undo is declared for them", plural(left, "step")))
+		return false, false, errors.Join(failure, fmt.Errorf("%s it changed can't be undone: no undo is declared for them", plural(left, "step")))
 	}
-	return true, failure
+	return true, false, failure
 }
 
 // undoCommand is what to type to undo run id, or with resume to go on with its

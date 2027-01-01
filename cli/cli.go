@@ -1160,13 +1160,11 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				origin := revertOrigin{tgt: tgt, key: actionKey(path, tgt, run), run: forwardID, things: things}
 				return origin.look(ctx, g, st)
 			}
-			failure := err
 			again := func(resume bool) string { return undoCommand(g.tool, forwardID, resume, planned) }
-			whole, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, look, err, codeOf, func() *webhook {
+			whole, saidResume, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, look, err, codeOf, func() *webhook {
 				return newWebhook(g.tool, strings.Join(path, " "), tgt, values, reason, change, forwardID, false, outside, standard, env.Prompt)
 			}, again)
 			undone = whole && !left
-			saidResume = err != failure
 		}
 	}
 	if err == nil && reverting != nil {
@@ -1263,7 +1261,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	// a step failed or was refused, and the state kept is this run's. A fleet says
 	// how it is continued once, for all its targets.
 	if se, ok := errors.AsType[*engine.StepError](err); ok && (se.Phase != "ask" || errors.Is(err, engine.ErrRefused)) &&
-		!dryRun && !resume && o.fleet == "" && ctx.Err() == nil && !strings.Contains(se.Error(), "--resume") {
+		!dryRun && !resume && o.fleet == "" && ctx.Err() == nil && se.Phase != "record" {
 		after, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 3*time.Second)
 		defer cancel()
 		if forwardID != "" && stateRunID(after, dir) == forwardID && !saidResume {
