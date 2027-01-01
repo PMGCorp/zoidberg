@@ -1285,7 +1285,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			} else if err := replace(); err != nil {
 				// Before the yes is on record: the step was done by hand, and the
 				// earlier run's state would have a resume skip it.
-				return r.unrecorded(name, "your yes", scrub.err(err))
+				return r.unrecorded(name, "the yes", scrub.err(err))
 			}
 			if err = write(rec, nil); err == nil {
 				err = complete(name)
