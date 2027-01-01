@@ -19,7 +19,7 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
-**Changed:** `--unlock` on an S3 store now breaks the lock of a run that renews it at that moment. It said the lock "changed while it was being unlocked", yet had already cut the run off, and left the lock and no line in the history. When `--unlock` can't finish after cutting a run off, its message now says so and the history records it.
+**Changed:** `--unlock` on an S3 store now breaks the lock of a run that renews it at that moment. It said the lock "changed while it was being unlocked", yet had already cut the run off, and left the lock and no line in the history. When `--unlock` can't finish after cutting a run off, or the store's answer leaves it unknown whether it did, its message now says which and the history records it.
 
 **Changed:** a `--revert` on an S3 store that stops answering while the revert is starting now says that the store didn't answer, that nothing was applied and that its lock may be left, and exits 1. It could end with "the lock was lost" and exit 4.
 

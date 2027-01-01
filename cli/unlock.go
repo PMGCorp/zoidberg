@@ -38,7 +38,7 @@ func unlockAction(cmd *cobra.Command, g *globals, st store.Store, key string, th
 	held, err := u.Unlock(ctx)
 	if err != nil {
 		err = fmt.Errorf("unlock %s: %w", dir, err)
-		if held != "" { // its run was fenced, which the history says
+		if held != "" { // its run was, or may have been, cut off, which the history says
 			if werr := record(fmt.Sprintf("did not finish unlocking the lock held by %s: %v", held, err)); werr != nil {
 				err = fmt.Errorf("%w; that couldn't be recorded in the history: %w", err, werr)
 			}

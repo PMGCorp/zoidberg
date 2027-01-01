@@ -3,6 +3,8 @@
 package s3store_test
 
 import (
+	"context"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"path/filepath"
@@ -117,4 +119,47 @@ func lockObjects(t *testing.T, dir string) (found []string) {
 		t.Fatal(err)
 	}
 	return found
+}
+
+// An --unlock that doesn't know whether it cut the run off has a line in the
+// history all the same.
+func TestTheHistoryOfAnUnlockThatMayHaveCutARunOff(t *testing.T) {
+	for _, answered := range []bool{true, false} {
+		t.Run(fmt.Sprintf("answered=%t", answered), func(t *testing.T) {
+			sh := newShared(t, `{"prod": {}}`)
+			alice, bob := sh.machine("alice"), sh.machine("bob")
+			s3store.SetRequestTimeout(t.Cleanup, 500*time.Millisecond)
+			var unlocking, did atomic.Bool
+			s3store.SetHTTPClient(t.Cleanup, s3store.Requests(func(r *http.Request, send func() (*http.Response, error)) (*http.Response, error) {
+				if !unlocking.Load() || r.Method != http.MethodPut || !strings.HasSuffix(r.URL.Path, "/state.json") {
+					return send()
+				}
+				if did.CompareAndSwap(false, true) {
+					if resp, err := send(); err == nil {
+						resp.Body.Close()
+					}
+				}
+				if answered {
+					return &http.Response{StatusCode: http.StatusInternalServerError, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+						Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+				}
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			}))
+			var err error
+			sh.tool.b.block = func(context.Context) error {
+				unlocking.Store(true)
+				_, _, err = bob.run("--target", "prod", "s", "r", "ship", "--unlock", "--reason", "CHG-1 gone")
+				unlocking.Store(false)
+				return nil
+			}
+			alice.run("--target", "prod", "s", "r", "ship")
+			if err == nil || !strings.Contains(err.Error(), "can still save isn't known") {
+				t.Fatalf("unlock: %v", err)
+			}
+			if runs := bob.mustRun("runs"); !strings.Contains(runs, "unlocked") {
+				t.Errorf("no line of the unlock:\n%s", runs)
+			}
+		})
+	}
 }
