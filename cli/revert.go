@@ -518,21 +518,29 @@ func ranPlan(ctx context.Context, audit store.Audit, id string) bool {
 	return applied
 }
 
-// undoneBy gives the run that undid the run with this ID, from the start lines
-// of an audit log, or "" when none did.
-func undoneBy(ctx context.Context, audit store.Audit, id string) string {
-	by := ""
+// revertsOf says, from an audit log, whether a revert of the run with this ID
+// was started, and gives the first that undid something of it, or "".
+func revertsOf(ctx context.Context, audit store.Audit, id string) (reverted bool, undid string) {
+	reverts := map[string]bool{}
 	audit.Read(ctx, func(line store.Line) bool {
 		var l struct {
-			RunID   string `json:"run_id"`
-			Run     string `json:"run"`
-			Reverts string `json:"reverts"`
+			RunID   string        `json:"run_id"`
+			Run     string        `json:"run"`
+			Reverts string        `json:"reverts"`
+			Step    string        `json:"step"`
+			Kind    string        `json:"kind"`
+			Result  engine.Result `json:"result"`
 		}
-		if json.Unmarshal(line.Data, &l) == nil && l.Run == "start" && l.Reverts == id {
-			by = l.RunID
+		switch {
+		case json.Unmarshal(line.Data, &l) != nil:
+		case l.Run == "start" && l.Reverts == id:
+			reverts[l.RunID] = true
+		case reverts[l.RunID] && l.Step != "" &&
+			(l.Result == engine.Applied || l.Result == engine.MarkedDone || l.Result == engine.Confirmed && l.Kind == "manual"):
+			undid = l.RunID
 			return false
 		}
 		return true
 	})
-	return by
+	return len(reverts) > 0, undid
 }
