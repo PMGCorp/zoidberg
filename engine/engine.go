@@ -1466,6 +1466,11 @@ func saveState(ctx context.Context, lease store.Lease, st state) error {
 		return err
 	}
 	if err := lease.SaveState(ctx, data); err != nil {
+		// A write cut off because another of the run's locks was lost says
+		// that, here and in the history.
+		if errors.Is(err, context.Canceled) {
+			err = lockLost(ctx, err)
+		}
 		return fmt.Errorf("write state: %w", err)
 	}
 	return nil
