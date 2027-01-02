@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -417,5 +418,47 @@ func TestResumeDueTakesTheRecordedValueNotTheEnvironment(t *testing.T) {
 	out, code := c.resumeDue()
 	if code != 0 || !strings.Contains(out, "1 due: 1 resumed") || c.tool.lb != "" || c.tool.after.applies != 1 {
 		t.Fatalf("exit %d, the resumed run got lb=%q\n%s", code, c.tool.lb, out)
+	}
+}
+
+// The command resume-due prints for a parked revert that meets a question is the
+// revert's, with the reason and the change ticket it was given, and it goes through.
+func TestResumeDuePrintsTheRevertWithItsReasonAndChange(t *testing.T) {
+	c := newDueCtx(t)
+	c.cfg = writeConfig(t, `{"targets": {"sure": {"require_reason": true, "require_change": true}}}`)
+	tool := c.tool.systems()
+	tool[0].Resources[0].Actions = []Action{{Name: "back", Steps: []engine.Step{
+		// Undone last to first: the wait parks, then the gate asks.
+		engine.Undo(&fakeStep{name: "a"}, &engine.Gate{StepName: "sure"}),
+		engine.Undo(&fakeStep{name: "a2"}, engine.WaitFor("soak", time.Hour)),
+		&fakeStep{name: "b", applyErr: errors.New("boom")},
+	}}}
+	run := func(args ...string) (string, error) {
+		t.Helper()
+		as(t, "alice")
+		out, _, err := execute(t.Context(), c.state, tool, strings.NewReader("yes\n"), append([]string{"--config", c.cfg}, args...)...)
+		return out, err
+	}
+	setClock(t, utcTime("2026-03-02 09:00"), "UTC")
+	ship := []string{"--target", "sure", "s", "r", "back", "--reason", "CHG-1", "--change", "CHG-1"}
+	_, err := run(ship...)
+	wantCode(t, err, ExitFailed, "boom")
+	out, err := run("runs", "--output", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(out)[1]
+	_, err = run(append(ship, "--revert", id)...)
+	wantCode(t, err, ExitParked, "")
+
+	setClock(t, utcTime("2026-03-02 10:30"), "UTC")
+	out, err = run("runs", "resume-due", "--reason", "CHG-2", "--change", "CHG-3")
+	wantCode(t, err, ExitNeedsPerson, "")
+	m := regexp.MustCompile(`resume it by hand with: tool (.+--change \S+)`).FindStringSubmatch(out)
+	if m == nil || !strings.Contains(m[1], "--revert "+id+" --resume --yes --reason CHG-2 --change CHG-3") {
+		t.Fatalf("command: %s", out)
+	}
+	if out, err := run(strings.Fields(m[1])...); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }

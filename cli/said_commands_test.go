@@ -52,8 +52,11 @@ func TestAPrintedCommandGoesThroughUnderEveryRule(t *testing.T) {
 		`, "require_reason": true, "confirm": true`,
 		`, "require_plan": true, "confirm": true`,
 		`, "require_reason": true, "require_plan": true, "confirm": true`,
+		// A standard change needs no plan, and neither does its undo.
+		`, "require_plan": true, "standard": ["s r ship"]`,
+		`, "require_plan": true, "require_reason": true, "confirm": true, "standard": ["s r ship"]`,
 	} {
-		plans := strings.Contains(rules, "require_plan")
+		plans := strings.Contains(rules, "require_plan") && !strings.Contains(rules, "standard")
 		for _, undone := range []bool{false, true} {
 			t.Run(fmt.Sprintf("undone %t%s", undone, rules), func(t *testing.T) {
 				as(t, "alice")
@@ -184,14 +187,14 @@ func TestARevertWithNobodyToAskSaysHowToGoOn(t *testing.T) {
 	wantCode(t, run("apply", approved(ship...)), ExitFailed, "boom")
 	data := p.mustRun("runs", "--output", "json")
 	id := regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(data)[1]
-	rev := approved(append(slices.Clone(ship), "--revert", id)...)
+	revert := []string{"apply", approved(append(slices.Clone(ship), "--revert", id)...)}
 
 	for _, c := range []struct {
 		args []string
 		hint string
 	}{
-		{[]string{"apply", rev, "--yes", "--non-interactive"}, "to go on from there, run the same command with --resume from a terminal"},
-		{[]string{"apply", rev, "--resume", "--non-interactive"}, "to go on from there, run the same command again from a terminal"},
+		{append(slices.Clone(revert), "--yes", "--non-interactive"), "to go on from there, run the same command with --resume from a terminal"},
+		{append(slices.Clone(revert), "--resume", "--non-interactive"), "to go on from there, run the same command again from a terminal"},
 	} {
 		err := run(c.args...)
 		wantCode(t, err, ExitNeedsPerson, "needs a person")
@@ -199,7 +202,7 @@ func TestARevertWithNobodyToAskSaysHowToGoOn(t *testing.T) {
 			t.Errorf("%q: %v", c.args, err)
 		}
 	}
-	if err := run("apply", rev, "--resume"); err != nil {
+	if err := run(append(revert, "--resume")...); err != nil {
 		t.Fatal(err)
 	}
 }
