@@ -72,6 +72,9 @@ type scriptParam struct {
 	// its default is env:NAME, the step gets the variable resolved from it, and it is not one
 	// of the arguments the shell gets.
 	Secret bool
+	// Message is what the script says when the variable has no value (${X:?message}), taken from a
+	// line that is no step now: the flag's help says it.
+	Message string
 }
 
 // keptVar is a variable of the script that gives itself a default and is not made a
@@ -99,6 +102,8 @@ type scriptDraft struct {
 	// Warnings are things to check before committing, said when the action is
 	// made: a literal that looks like a secret, a background job, and so on.
 	Warnings []string
+	// Dropped says which lines of the script are not steps because a required parameter does their work.
+	Dropped []string
 	// Recorded says the draft is from a recorded shell session, not a script.
 	Recorded bool
 }
@@ -1182,6 +1187,65 @@ func (d *scriptDraft) findParams(reads, code []string) {
 	}
 }
 
+// valueCheck is one ${X:?message} of a line that does nothing else.
+type valueCheck struct{ name, message string }
+
+// checkWordRE is one word of such a line, quoted or not. A quoted message may name variables; a
+// word that runs a command, or ends this one, doesn't match: the line is then like any other.
+var checkWordRE = regexp.MustCompile("^\\s+(?:\"\\$\\{([A-Za-z_]\\w*|[1-9]):?\\?((?:[^\"$`\\\\{}]|\\$[A-Za-z_]\\w*)*)\\}\"|\\$\\{([A-Za-z_]\\w*|[1-9]):?\\?([^\"'$`\\\\{}();&|<>#\n]*)\\})")
+
+// valueChecks are the checks of a line that is only `: "${X:?message}"`, one or more of them,
+// and nil for any other command.
+func valueChecks(text string) []valueCheck {
+	rest, ok := strings.CutPrefix(text, ":")
+	if !ok || strings.Contains(text, "\n") {
+		return nil
+	}
+	var checks []valueCheck
+	for rest != "" {
+		m := checkWordRE.FindStringSubmatch(rest)
+		if m == nil {
+			return nil
+		}
+		checks = append(checks, valueCheck{m[1] + m[3], strings.TrimSpace(m[2] + m[4])})
+		rest = rest[len(m[0]):]
+	}
+	return checks
+}
+
+// dropValueChecks leaves out the steps that only check that a value is there, when each of the
+// values is a required parameter: a run with no value is then refused before any step. It comes
+// after applySecrets, since a secret's parameter isn't required. A step with a comment or a note,
+// the only step there is, and one whose message names a variable, which a flag's help can't, stay.
+func (d *scriptDraft) dropValueChecks() {
+	param := func(name string) int {
+		return slices.IndexFunc(d.Params, func(p scriptParam) bool { return p.Var == name && p.Required })
+	}
+	left := len(d.Steps)
+	d.Steps = slices.DeleteFunc(d.Steps, func(s scriptStep) bool {
+		checks := valueChecks(s.Text)
+		if left == 1 || len(checks) == 0 || len(s.Comment) > 0 || len(s.Notes) > 0 ||
+			slices.ContainsFunc(checks, func(c valueCheck) bool { return param(c.name) < 0 || strings.Contains(c.message, "$") }) {
+			return false
+		}
+		left--
+		var flags []string
+		for _, c := range checks {
+			p := &d.Params[param(c.name)]
+			if c.message != "" && p.Message == "" {
+				p.Message = c.message
+			}
+			flags = append(flags, "--"+p.Flag)
+		}
+		is := "is"
+		if len(flags) > 1 {
+			is = "are"
+		}
+		d.Dropped = append(d.Dropped, fmt.Sprintf("line %d only checks for a value, so it is not a step: %s %s required, and a run without is refused before any step", s.Line, strings.Join(flags, " and "), is))
+		return true
+	})
+}
+
 // applySecrets makes each of names, a variable the script reads and the caller gives, a
 // secret parameter: its flag takes a secret reference (default env:NAME), the step gets
 // the variable from it at each run, and no record holds anything but the reference. A name that
@@ -1531,6 +1595,14 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 	for n := range d.Steps {
 		s := &d.Steps[n]
 		name := commentName(s.Comment)
+		if checks := valueChecks(s.Text); name == "" && len(checks) > 0 {
+			// It only checks that a value is there, which its command says nothing about.
+			name = "check"
+			for _, c := range checks {
+				name += "-" + flagName(c.name)
+			}
+			name = strings.TrimRight(name[:min(len(name), 32)], "-")
+		}
 		if name == "" {
 			name = commandName(s.Text, n+1)
 		}
@@ -1796,6 +1868,9 @@ func (a action) scriptFile() string {
 			if p.Positional > 0 {
 				usage = "the script's argument $" + p.Var
 			}
+			if p.Message != "" {
+				usage += ": " + p.Message
+			}
 			if p.Secret {
 				w("\t\t\t{Name: %s, Usage: %s, Default: %s, Validate: secret.RequireRef},\n", strconv.Quote(p.Flag),
 					strconv.Quote("a secret reference to the script's $"+p.Var+", such as env:"+p.Var+", keychain:item or op://vault/item/field: the value is never recorded"), strconv.Quote(p.Default))
@@ -1981,6 +2056,9 @@ func printScriptSummary(w io.Writer, d *scriptDraft, notes string) {
 			fmt.Fprintf(w, "values are recorded in runs and the audit log: keep secrets out of them (%s)\n", notes)
 		}
 	}
+	for _, line := range d.Dropped {
+		fmt.Fprint(w, wrapLine("", line, 90))
+	}
 	for _, k := range d.Kept {
 		fmt.Fprintf(w, "%s keeps its default: not a parameter (%s says why)\n", k.Var, notes)
 	}
@@ -2072,6 +2150,9 @@ func printScriptNotes(w io.Writer, d *scriptDraft) {
 			}
 		}
 		fmt.Fprintln(w, parameterRecorded)
+	}
+	for _, line := range d.Dropped {
+		fmt.Fprintln(w, line)
 	}
 	for _, k := range d.Kept {
 		fmt.Fprintf(w, "%s gives itself a default and is not a parameter: %s\n", k.Var, k.Why)
