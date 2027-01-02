@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -72,6 +74,9 @@ type scriptParam struct {
 	// its default is env:NAME, the step gets the variable resolved from it, and it is not one
 	// of the arguments the shell gets.
 	Secret bool
+	// Message is what the script says when the variable has no value (${X:?message}), taken from a
+	// line that is no step now: the flag's help says it.
+	Message string
 }
 
 // keptVar is a variable of the script that gives itself a default and is not made a
@@ -99,6 +104,8 @@ type scriptDraft struct {
 	// Warnings are things to check before committing, said when the action is
 	// made: a literal that looks like a secret, a background job, and so on.
 	Warnings []string
+	// Dropped says which lines of the script are not steps because a required parameter does their work.
+	Dropped []string
 	// Recorded says the draft is from a recorded shell session, not a script.
 	Recorded bool
 }
@@ -1182,6 +1189,182 @@ func (d *scriptDraft) findParams(reads, code []string) {
 	}
 }
 
+// valueCheck is one ${X:?message} of a line that does nothing else.
+type valueCheck struct{ name, message string }
+
+// checkWordRE is one word of such a line, quoted or not. A quoted message may name variables; a
+// word that runs a command, or ends this one, doesn't match: the line is then like any other.
+var checkWordRE = regexp.MustCompile("^\\s+(?:\"\\$\\{([A-Za-z_]\\w*|[1-9]):?\\?((?:[^\"$`\\\\{}]|\\$[A-Za-z_]\\w*)*)\\}\"|\\$\\{([A-Za-z_]\\w*|[1-9]):?\\?([^\"'$`\\\\{}();&|<>#\n]*)\\})")
+
+// valueChecks are the checks of a line that is only `: "${X:?message}"`, one or more of them,
+// and nil for any other command.
+func valueChecks(text string) []valueCheck {
+	rest, ok := strings.CutPrefix(text, ":")
+	if !ok || strings.Contains(text, "\n") {
+		return nil
+	}
+	var checks []valueCheck
+	for rest != "" {
+		m := checkWordRE.FindStringSubmatch(rest)
+		if m == nil {
+			return nil
+		}
+		checks = append(checks, valueCheck{m[1] + m[3], strings.TrimSpace(m[2] + m[4])})
+		rest = rest[len(m[0]):]
+	}
+	return checks
+}
+
+var (
+	// expansionRE is an expansion that reads a value and at most sets one that is empty or
+	// unset. Arithmetic, which can assign, and a command in the value don't match.
+	expansionRE = regexp.MustCompile(`\$(?:[A-Za-z_]\w*|[0-9?#@*!$-]|\{(?:[A-Za-z_]\w*|[0-9]+)(?::?[-=+?][^$"'\x60\\{}]*)?\})`)
+	// quotedRE is a quoted string, $'...' among them.
+	quotedRE   = regexp.MustCompile(`\$'(?:[^'\\]|\\.)*'|'[^']*'|"[^"]*"`)
+	toNullRE   = regexp.MustCompile(`[0-9]?>>?\s*/dev/null\b|[0-9]>&[0-9]`)
+	setNameRE  = regexp.MustCompile(`^([A-Za-z_]\w*)(?:\+?=.*)?$`)
+	defNameRE  = regexp.MustCompile(`^(?:function\s+)?([A-Za-z_][\w.:-]*)`)
+	setFlagsRE = regexp.MustCompile(`^[-+][abefhkmnptuvxBCEHPTo]+$`)
+)
+
+// keepsValues says the state lines leave the values of names as the parameters set them. Only
+// lines of a kind known to do so count, and anything else, such as ., source, eval, read or
+// set with arguments, may change one: set with options only, cd, umask and their like, : with
+// expansions, unset, export or an assignment of other names, and function definitions.
+func keepsValues(lines []preludeLine, names []string) bool {
+	defined := map[string]bool{}
+	for _, l := range lines {
+		defs, rest := splitDefinitions(strings.TrimSpace(l.Text))
+		for _, def := range defs {
+			if m := defNameRE.FindStringSubmatch(def); m != nil {
+				defined[m[1]] = true
+			}
+		}
+		for rest != "" {
+			cmd, sep, tail := nextCommand(rest)
+			if sep == "||" {
+				// cd dir || exit 1
+				var or string
+				or, sep, tail = nextCommand(tail)
+				words := strings.Fields(or)
+				if len(words) == 0 || words[0] != "true" && words[0] != "exit" || len(words) > 2 || defined[words[0]] {
+					return false
+				}
+			}
+			if sep != "" && sep != ";" || !keepingCommand(cmd, names, defined) {
+				return false
+			}
+			rest = tail
+		}
+	}
+	return true
+}
+
+// keepingCommand is keepsValues for one command. defined are the functions above it, which
+// a command of the same name would run.
+func keepingCommand(cmd string, names []string, defined map[string]bool) bool {
+	known := true
+	expand := func(s string) string {
+		s = expansionRE.ReplaceAllString(s, "\x01")
+		if strings.ContainsAny(s, "$`") {
+			known = false
+		}
+		return s
+	}
+	// What is quoted becomes a byte no name has, so a quoted name isn't read as another.
+	code := quotedRE.ReplaceAllStringFunc(stripComments(cmd), func(q string) string {
+		if q[0] == '"' {
+			expand(q)
+		}
+		return "\x01"
+	})
+	code = toNullRE.ReplaceAllString(expand(code), " ")
+	words := strings.Fields(code)
+	if !known || strings.ContainsAny(code, "\\\"'<>|&(){}\n") {
+		return false
+	}
+	if len(words) == 0 {
+		return true
+	}
+	other := func(word string) bool {
+		m := setNameRE.FindStringSubmatch(word)
+		return m != nil && !slices.Contains(names, m[1])
+	}
+	first, args := words[0], words[1:]
+	if defined[first] {
+		return false
+	}
+	switch first {
+	case ":", "cd", "pushd", "popd", "umask", "ulimit", "shopt":
+		return true
+	case "set":
+		for i := 0; i < len(args); i++ {
+			if !setFlagsRE.MatchString(args[i]) {
+				return false
+			}
+			// -o takes the next word, an option's name.
+			if strings.Contains(args[i], "o") && i+1 < len(args) && strings.Trim(args[i+1], "abcdefghijklmnopqrstuvwxyz_") == "" {
+				i++
+			}
+		}
+		return true
+	case "unset":
+		return !slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "=") || !other(a) })
+	case "export", "readonly":
+		// Without a value the name keeps the one it has.
+		return !slices.ContainsFunc(args, func(a string) bool {
+			m := setNameRE.FindStringSubmatch(a)
+			return m == nil || strings.Contains(a, "=") && !other(a)
+		})
+	}
+	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(w, "=") || !other(w) })
+}
+
+// dropValueChecks leaves out the steps that only check that a value is there, when each of the
+// values is a required parameter: a run with no value is then refused before any step. It comes
+// after applySecrets, since a secret's parameter isn't required. A step with a comment or a note,
+// the only step there is, one whose message names a variable, which a flag's help can't, one
+// below a line that may change the value, and one with a second message for a value stay.
+func (d *scriptDraft) dropValueChecks() {
+	param := func(name string) int {
+		return slices.IndexFunc(d.Params, func(p scriptParam) bool { return p.Var == name && p.Required })
+	}
+	left := len(d.Steps)
+	d.Steps = slices.DeleteFunc(d.Steps, func(s scriptStep) bool {
+		checks := valueChecks(s.Text)
+		if left == 1 || len(checks) == 0 || len(s.Comment) > 0 || len(s.Notes) > 0 ||
+			slices.ContainsFunc(checks, func(c valueCheck) bool { return param(c.name) < 0 || strings.Contains(c.message, "$") }) {
+			return false
+		}
+		var names []string
+		messages := map[string]string{}
+		for _, c := range checks {
+			had := cmp.Or(messages[c.name], d.Params[param(c.name)].Message)
+			if c.message != "" && had != "" && c.message != had {
+				return false // the flag's help holds one message: the other stays in its step
+			}
+			names = append(names, c.name)
+			messages[c.name] = cmp.Or(had, c.message)
+		}
+		if !keepsValues(d.Prelude[:s.Prelude], names) {
+			return false
+		}
+		left--
+		var flags []string
+		for _, c := range checks {
+			p := &d.Params[param(c.name)]
+			p.Message = messages[c.name]
+			flags = append(flags, "--"+p.Flag)
+		}
+		is := "is"
+		if len(flags) > 1 {
+			is = "are"
+		}
+		d.Dropped = append(d.Dropped, fmt.Sprintf("line %d only checks for a value, so it is not a step: %s %s required, and a run without is refused before any step", s.Line, strings.Join(flags, " and "), is))
+		return true
+	})
+}
+
 // applySecrets makes each of names, a variable the script reads and the caller gives, a
 // secret parameter: its flag takes a secret reference (default env:NAME), the step gets
 // the variable from it at each run, and no record holds anything but the reference. A name that
@@ -1303,6 +1486,8 @@ func onlyPortMaps(kind string, re *regexp.Regexp, l string) bool {
 
 // parseScript turns a shell script into a draft. Nothing in it is run: it is
 // only split into lines and cut into pieces.
+// A script that can't be imported is refused with everything that is in the way, a line each. Reading
+// stops only where it can't tell where a command ends.
 func parseScript(source string, data []byte) (*scriptDraft, error) {
 	if len(data) > maxScriptBytes {
 		return nil, fmt.Errorf("the script is larger than %d KiB; split it into one per process", maxScriptBytes>>10)
@@ -1318,6 +1503,8 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 	lines := strings.Split(text, "\n")
 
 	d := &scriptDraft{Source: source, Interp: "sh"}
+	var refused refusals
+	var refusedCode []string // the commands a refusal left out: what they set is still set by the script
 	start := 0
 	if shebang, ok := strings.CutPrefix(lines[0], "#!"); ok {
 		interp := shebangShell(shebang)
@@ -1385,13 +1572,15 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 						bodies = append(bodies, i-first)
 					}
 					if !found {
-						return nil, fmt.Errorf("line %d: the here-document %q is never closed", first+1, h.delim)
+						refused.add(first+1, "line %d: the here-document %q is never closed", first+1, h.delim)
+						return nil, refused.err()
 					}
 					sc.heredocs = sc.heredocs[1:]
 				}
 			}
 			if sc.compound < 0 || sc.brace < 0 {
-				return nil, fmt.Errorf("line %d: a closing fi, done, esac or } with nothing open", i+1)
+				refused.add(i+1, "line %d: a closing fi, done, esac or } with nothing open", i+1)
+				return nil, refused.err()
 			}
 			if sc.complete() {
 				i++
@@ -1408,14 +1597,21 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 			case sc.cont:
 				what = "a command that ends in a continuation"
 			}
-			return nil, fmt.Errorf("line %d: %s: this tool can't tell where the command ends. Check the script, or split the command", first+1, what)
+			refused.add(first+1, "line %d: %s: this tool can't tell where the command ends. Check the script, or split the command", first+1, what)
+			return nil, refused.err()
 		}
 		cmd := strings.Join(lines[first:i], "\n")
 		trimmed = strings.TrimRight(cmd, " \t\n")
 
+		leaveOut := func(err error) {
+			refused = append(refused, refusal{first + 1, err})
+			refusedCode = append(refusedCode, blankQuoted(shellCode(trimmed, bodies)))
+			pending = nil
+		}
 		prelude, err := classify(trimmed, sc.list, bodies, first+1)
 		if err != nil {
-			return nil, err
+			leaveOut(err)
+			continue
 		}
 		if prelude && len(bodies) == 0 && funcRE.MatchString(trimmed) {
 			// f() { ...; }; f is a definition, state for the steps below it, and a call, a step: the call
@@ -1426,7 +1622,8 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 			// that goes on to the end of the line, so a call is made once, where it is written. trap, read and
 			// exec are refused as they are when they start a line.
 			if strings.HasPrefix(rest, "&") {
-				return nil, fmt.Errorf("line %d: a function defined with & after it is made in the background, where the commands after it don't see it. Remove the &", first+1)
+				leaveOut(fmt.Errorf("line %d: a function defined with & after it is made in the background, where the commands after it don't see it. Remove the &", first+1))
+				continue
 			}
 			var state []string
 			for rest != "" {
@@ -1437,15 +1634,16 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 					next, nsep, ntail := nextCommand(tail)
 					cmd, sep, tail = cmd+" || "+next, nsep, ntail
 				}
-				isState, err := classify(cmd, strings.Fields(cmd), nil, first+1)
-				if err != nil {
-					return nil, err
-				}
-				if !isState || sep == "&" {
+				isState, e := classify(cmd, strings.Fields(cmd), nil, first+1)
+				if err = e; err != nil || !isState || sep == "&" {
 					break
 				}
 				state = append(state, cmd)
 				rest = tail
+			}
+			if err != nil {
+				leaveOut(err)
+				continue
 			}
 			if rest != "" {
 				for _, def := range defs {
@@ -1479,9 +1677,13 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 		d.Steps = append(d.Steps, step)
 	}
 
-	for n, st := range d.Steps[:max(len(d.Steps)-1, 0)] {
-		if st.Text == "exit" || st.Text == "exit 0" {
-			return nil, fmt.Errorf("line %d: exit ends the script from the middle: use the commands' own exit statuses, or an if block around the rest", d.Steps[n].Line)
+	lastRefused := 0
+	if len(refused) > 0 {
+		lastRefused = refused[len(refused)-1].line
+	}
+	for n, st := range d.Steps {
+		if (n < len(d.Steps)-1 || st.Line < lastRefused) && (st.Text == "exit" || st.Text == "exit 0") {
+			refused.add(st.Line, "line %d: exit ends the script from the middle: use the commands' own exit statuses, or an if block around the rest", st.Line)
 		}
 	}
 	// A last bare exit is the end of the script, not a step.
@@ -1490,21 +1692,19 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 			d.Steps = d.Steps[:n-1]
 		}
 	}
-	if len(d.Steps) == 0 {
+	if len(d.Steps) == 0 && len(refused) == 0 {
 		return nil, errors.New("no commands found: the script is empty, or only comments and settings")
 	}
 	if len(d.Steps) > maxScriptSteps {
-		return nil, fmt.Errorf("the script has %d commands; at most %d are imported, so split it into one script per process", len(d.Steps), maxScriptSteps)
+		refused.add(noLine, "the script has %d commands; at most %d are imported, so split it into one script per process", len(d.Steps), maxScriptSteps)
 	}
 
 	for _, st := range d.Steps {
 		if m := argsRE.FindString(shellReads(st.Text, st.Bodies)); m != "" {
-			return nil, fmt.Errorf("line %d: %s stands for all of the script's arguments, which this tool can't pass on one at a time. Use $1, $2... for the arguments the script takes", st.Line, m)
+			refused.add(st.Line, "line %d: %s stands for all of the script's arguments, which this tool can't pass on one at a time. Use $1, $2... for the arguments the script takes", st.Line, m)
 		}
 	}
-	if err := d.checkLostState(); err != nil {
-		return nil, err
-	}
+	refused = append(refused, d.checkLostState()...)
 
 	// Each line and step twice: what it reads, and what it does as the shell would run it (not
 	// the words of a message, a comment or a here-document).
@@ -1517,13 +1717,19 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 		reads = append(reads, shellReads(s.Text, s.Bodies))
 		code = append(code, blankQuoted(shellCode(s.Text, s.Bodies)))
 	}
+	for _, c := range refusedCode {
+		reads, code = append(reads, ""), append(code, c)
+	}
 	d.findParams(reads, code)
 	flags := map[string]string{} // parameter name -> the variable that has it
 	for _, p := range d.Params {
 		if first, ok := flags[p.Flag]; ok {
-			return nil, fmt.Errorf("the variables %s and %s map to the same parameter name --%s; rename one in the script", first, p.Var, p.Flag)
+			refused.add(noLine, "the variables %s and %s map to the same parameter name --%s; rename one in the script", first, p.Var, p.Flag)
 		}
 		flags[p.Flag] = p.Var
+	}
+	if len(refused) > 0 {
+		return nil, refused.err()
 	}
 
 	hits := d.findSecrets(lines)
@@ -1531,6 +1737,14 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 	for n := range d.Steps {
 		s := &d.Steps[n]
 		name := commentName(s.Comment)
+		if checks := valueChecks(s.Text); name == "" && len(checks) > 0 {
+			// It only checks that a value is there, which its command says nothing about.
+			name = "check"
+			for _, c := range checks {
+				name += "-" + flagName(c.name)
+			}
+			name = strings.TrimRight(name[:min(len(name), 32)], "-")
+		}
 		if name == "" {
 			name = commandName(s.Text, n+1)
 		}
@@ -1558,21 +1772,27 @@ var (
 // checkLostState finds state a block or a chain of commands sets that the steps
 // after it would not see, since each step is a shell of its own: a variable they
 // read is refused, and a cd is warned about, naming the line.
-func (d *scriptDraft) checkLostState() error {
+func (d *scriptDraft) checkLostState() (refused refusals) {
 	for n := range d.Steps {
 		st := &d.Steps[n]
 		if strings.HasPrefix(strings.TrimSpace(st.Text), "(") {
 			continue // a subshell keeps its state to itself, as in the script
 		}
 		text := subRE.ReplaceAllString(blankQuoted(shellCode(st.Text, st.Bodies)), "") // what the shell runs, not the words of a message or a here-document
+		said := map[string]bool{}
 		for _, m := range inlineRE.FindAllStringSubmatchIndex(text, -1) {
 			if m[0] == 0 || strings.TrimSpace(text[:m[0]]) == "" {
 				continue // VAR=value command: the value is that command's own
 			}
 			name := text[m[2]:m[3]]
+			if said[name] {
+				continue
+			}
 			for _, later := range d.Steps[n+1:] {
 				if regexp.MustCompile(`\$\{?` + regexp.QuoteMeta(name) + `\b`).MatchString(shellReads(later.Text, later.Bodies)) {
-					return fmt.Errorf("line %d: %s is set inside this command, and the step at line %d reads it: each step is a shell of its own, so it would be empty there. Set it on a line of its own above, outside any block or chain", st.Line, name, later.Line)
+					refused.add(st.Line, "line %d: %s is set inside this command, and the step at line %d reads it: each step is a shell of its own, so it would be empty there. Set it on a line of its own above, outside any block or chain", st.Line, name, later.Line)
+					said[name] = true
+					break
 				}
 			}
 		}
@@ -1587,7 +1807,32 @@ func (d *scriptDraft) checkLostState() error {
 			d.Warnings = append(d.Warnings, note)
 		}
 	}
-	return nil
+	return refused
+}
+
+// refusal is one thing in the way of importing a script, and the line it is on.
+type refusal struct {
+	line int
+	err  error
+}
+
+// noLine sorts a refusal that is about the script as a whole after the ones about a line.
+const noLine = math.MaxInt
+
+type refusals []refusal
+
+func (r *refusals) add(line int, format string, args ...any) {
+	*r = append(*r, refusal{line, fmt.Errorf(format, args...)})
+}
+
+// err is every refusal, in the order of the script, each in its own words on a line of its own.
+func (r refusals) err() error {
+	slices.SortStableFunc(r, func(a, b refusal) int { return cmp.Compare(a.line, b.line) })
+	errs := make([]error, len(r))
+	for i, f := range r {
+		errs[i] = f.err
+	}
+	return errors.Join(errs...)
 }
 
 // hasBackground says a command line ends a command with a lone &.
@@ -1796,6 +2041,9 @@ func (a action) scriptFile() string {
 			if p.Positional > 0 {
 				usage = "the script's argument $" + p.Var
 			}
+			if p.Message != "" {
+				usage += ": " + p.Message
+			}
 			if p.Secret {
 				w("\t\t\t{Name: %s, Usage: %s, Default: %s, Validate: secret.RequireRef},\n", strconv.Quote(p.Flag),
 					strconv.Quote("a secret reference to the script's $"+p.Var+", such as env:"+p.Var+", keychain:item or op://vault/item/field: the value is never recorded"), strconv.Quote(p.Default))
@@ -1981,6 +2229,9 @@ func printScriptSummary(w io.Writer, d *scriptDraft, notes string) {
 			fmt.Fprintf(w, "values are recorded in runs and the audit log: keep secrets out of them (%s)\n", notes)
 		}
 	}
+	for _, line := range d.Dropped {
+		fmt.Fprint(w, wrapLine("", line, 90))
+	}
 	for _, k := range d.Kept {
 		fmt.Fprintf(w, "%s keeps its default: not a parameter (%s says why)\n", k.Var, notes)
 	}
@@ -2072,6 +2323,9 @@ func printScriptNotes(w io.Writer, d *scriptDraft) {
 			}
 		}
 		fmt.Fprintln(w, parameterRecorded)
+	}
+	for _, line := range d.Dropped {
+		fmt.Fprintln(w, line)
 	}
 	for _, k := range d.Kept {
 		fmt.Fprintf(w, "%s gives itself a default and is not a parameter: %s\n", k.Var, k.Why)

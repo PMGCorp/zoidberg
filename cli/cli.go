@@ -162,6 +162,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/internal/printable"
@@ -776,6 +777,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				return refused("plan %s was applied, failed, and was undone (by run %s), so it is spent; make a new plan", o.apply.id(), short(undid))
 			case reverted || !resume && unread == nil && ranPlan(cmd.Context(), dir.Audit(), id):
 				return refused("plan %s was applied and didn't finish, and its run can't be resumed any more, so it is spent; make a new plan", o.apply.id())
+			case !resume && errors.Is(unread, store.ErrNotExist) && ranPlan(cmd.Context(), dir.Audit(), id):
+				// The history has the run and its state was kept beside it.
+				return refused("plan %s was applied and didn't finish, and the state of that run is gone, so it can't be resumed; make a new plan", o.apply.id())
 			}
 		}
 	}
@@ -815,7 +819,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				fmt.Fprintf(env.Out, "run %s changed nothing, so there is nothing to undo\n", reverting.id)
 			}
 			if parkedRunID(cmd.Context(), dir) == reverting.id {
-				fmt.Fprintf(env.Out, "it is parked, and stays parked: --abandon ends it\n")
+				fmt.Fprintf(env.Out, "it is parked, and stays parked: --abandon --reason WHY ends it\n")
 			}
 			return nil
 		}
@@ -1112,8 +1116,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		noteNotUndoable(env.Prompt, strings.Join(path, " "), r.Steps)
 	}
 	saidResume := false // the error says already what to do about resuming
-	// Here a revert needs an approved plan, which changes what is printed.
-	planned := tgt != nil && tgt.RequirePlan && !standardChange(tgt, path, act)
+	// What the target asks of a command changes what is printed.
+	ask := demandsOf(tgt, path, act)
+	ctx = stepkind.WithUndo(ctx, func(id string) string { return undoCommand(g.tool, id, false, ask) })
 	err = r.Run(ctx, env)
 	switch {
 	case !dryRun:
@@ -1170,7 +1175,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				origin := revertOrigin{tgt: tgt, key: actionKey(path, tgt, run), run: forwardID, things: things}
 				return origin.look(ctx, g, st)
 			}
-			again := func(resume bool) string { return undoCommand(g.tool, forwardID, resume, planned) }
+			again := func(resume bool) string { return undoCommand(g.tool, forwardID, resume, ask) }
 			whole, saidResume, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, look, err, codeOf, func() *webhook {
 				return newWebhook(g.tool, strings.Join(path, " "), tgt, values, reason, change, forwardID, false, outside, standard, env.Prompt)
 			}, again)
@@ -1194,7 +1199,22 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			left = logged
 		}
 		if len(left) > 0 {
-			msg := fmt.Sprintf("%s changed by run %s can't be undone: no undo is declared for %s", plural(len(left), "step"), reverting.id, strings.Join(left, ", "))
+			var none, gone []string
+			for _, step := range left {
+				if slices.ContainsFunc(actionSteps, func(s engine.Step) bool { return s.Name() == step }) {
+					none = append(none, step)
+				} else {
+					gone = append(gone, step)
+				}
+			}
+			var why []string
+			if none != nil {
+				why = append(why, "no undo is declared for "+strings.Join(none, ", "))
+			}
+			if gone != nil {
+				why = append(why, "the action has no step of this name now: "+strings.Join(gone, ", "))
+			}
+			msg := fmt.Sprintf("%s changed by run %s can't be undone: %s", plural(len(left), "step"), reverting.id, strings.Join(why, "; "))
 			if dryRun {
 				fmt.Fprintf(env.Prompt, "note: %s\n", msg)
 			} else {
@@ -1254,28 +1274,52 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			name, changed.Started, changed.Now)
 	case errors.Is(err, engine.ErrLocked):
 		err = inProgress(name)
-	case isRevertMismatch(err) && reverting != nil && resume:
-		if m, _ := errors.AsType[*engine.RevertMismatchError](err); m.Started == "" {
+	case isRevertMismatch(err):
+		switch m, _ := errors.AsType[*engine.RevertMismatchError](err); {
+		case m.Started == "" && reverting != nil && resume:
 			// A revert stopped at its questions keeps no state of its own.
-			err = fmt.Errorf("%w; a revert that changed nothing is started again with --revert %s, without --resume", err, reverting.id)
+			err = fmt.Errorf("%w; a revert that changed nothing is started again with %s, without --resume", err, undoCommand(g.tool, reverting.id, false, ask))
+		case m.Started != "" && m.Now == "":
+			// The engine's words, with what this target asks of the command.
+			err = fmt.Errorf("the last run was a revert of run %s, so it is continued with %s", m.Started, undoCommand(g.tool, m.Started, true, ask))
 		}
 	case errors.Is(err, engine.ErrAbandoned):
 		err = fmt.Errorf("the parked run of %s was abandoned, so there is nothing to resume; run without --resume to start over", name)
 	case errors.Is(err, engine.ErrParked):
 		parked, _ := errors.AsType[*engine.ParkedError](err)
-		fromPlan := planned && parked.Fresh && ranPlan(cmd.Context(), dir.Audit(), parked.RunID)
-		err = &parkedError{msg: parkedMessage(g.tool, name, parked, parkedReverts(cmd.Context(), dir), saidResume, planned, fromPlan), p: parked}
+		fromPlan := ask.plan && parked.Fresh && ranPlan(cmd.Context(), dir.Audit(), parked.RunID)
+		err = &parkedError{msg: parkedMessage(g.tool, name, parked, parkedReverts(cmd.Context(), dir), saidResume, ask, fromPlan), p: parked}
 	}
 	hint := ""
 	// Where the failure is read, say that the run can be continued, when it can:
-	// a step failed or was refused, and the state kept is this run's. A fleet says
-	// how it is continued once, for all its targets.
-	if se, ok := errors.AsType[*engine.StepError](err); ok && (se.Phase != "ask" || errors.Is(err, engine.ErrRefused)) &&
-		!dryRun && !resume && o.fleet == "" && ctx.Err() == nil && se.Phase != "record" {
+	// a step failed or was refused, or a revert had nobody to ask, and the state
+	// kept is this run's. A fleet says how it is continued once, for all its targets.
+	if se, ok := errors.AsType[*engine.StepError](err); ok && !dryRun && o.fleet == "" && ctx.Err() == nil && se.Phase != "record" {
+		nobody := reverting != nil && se.Phase == "ask" && errors.Is(err, engine.ErrNeedsPerson)
+		how := ""
+		switch {
+		case nobody && resume:
+			how = "again from a terminal"
+		case nobody:
+			how = "with --resume from a terminal"
+		case !resume && (se.Phase != "ask" || errors.Is(err, engine.ErrRefused)):
+			how = "with --resume"
+		}
 		after, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 3*time.Second)
 		defer cancel()
-		if forwardID != "" && stateRunID(after, dir) == forwardID && !saidResume {
-			hint = "to go on from there, run the same command with --resume"
+		if how != "" && forwardID != "" && !saidResume {
+			kept := stateRunID(after, dir) == forwardID
+			// A revert that stopped at its first undo saved no state: there
+			// is nothing to resume, and the same command goes through.
+			if nobody && !resume && !kept {
+				how, kept = "again from a terminal", true
+			}
+			if nobody && o.nonInteractive {
+				how += ", without --non-interactive"
+			}
+			if kept {
+				hint = "to go on from there, run the same command " + how
+			}
 		}
 	}
 	out := withCode(code, err)
@@ -1411,7 +1455,38 @@ func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 			f.Lookup(p.Name).NoOptDefVal = "true" // --name alone turns it on
 		}
 	}
+	if len(act.Params) > 0 {
+		cmd.SetUsageFunc(func(c *cobra.Command) error { return ownFlagsFirst(c, flagValues) })
+	}
 	return cmd
+}
+
+// ownFlagsFirst is an action's usage with its own flags under a heading of their own, before the
+// ones every action takes: among those they are hard to find. The rest is as cobra writes it.
+func ownFlagsFirst(c *cobra.Command, own map[string]*paramValue) error {
+	mine, shared := pflag.NewFlagSet("", pflag.ContinueOnError), pflag.NewFlagSet("", pflag.ContinueOnError)
+	c.LocalFlags().VisitAll(func(f *pflag.Flag) {
+		if _, ok := own[f.Name]; ok {
+			mine.AddFlag(f)
+		} else {
+			shared.AddFlag(f)
+		}
+	})
+	var b strings.Builder
+	fmt.Fprintf(&b, "Usage:\n  %s\n", c.UseLine())
+	if c.HasExample() {
+		fmt.Fprintf(&b, "\nExamples:\n%s\n", c.Example)
+	}
+	for _, part := range []struct {
+		heading string
+		flags   *pflag.FlagSet
+	}{{"Flags of this action", mine}, {"Flags of every action", shared}, {"Global Flags", c.InheritedFlags()}} {
+		if part.flags.HasAvailableFlags() {
+			fmt.Fprintf(&b, "\n%s:\n%s\n", part.heading, strings.TrimRight(part.flags.FlagUsages(), " \n"))
+		}
+	}
+	_, err := io.WriteString(c.OutOrStderr(), b.String())
+	return err
 }
 
 // checkAction panics on a registration that can't work.

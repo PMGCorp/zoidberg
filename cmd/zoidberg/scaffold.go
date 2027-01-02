@@ -211,6 +211,12 @@ func initProject(dir string, p project) error {
 	return writeRelease(dir, p.Tool, p.Private)
 }
 
+// alreadyExists refuses to make an action the project has. Its file may hold the person's own
+// checks, so nothing writes over it: making it again starts by moving it.
+func alreadyExists(a action, file string) error {
+	return fmt.Errorf("%s already exists, in %s, which is left as it is. To make it again, move that file out of the project and run this command again (the new file has none of your changes to the old one), or choose another name", a.path(), file)
+}
+
 // newAction adds a stub action to the project in dir and rewrites its
 // registry. It returns the stub's file name, and whether that file already
 // existed and was only missing from the registry.
@@ -230,7 +236,7 @@ func newAction(dir string, a action) (string, bool, error) {
 	for _, b := range actions {
 		switch {
 		case b.path() == a.path() && bytes.Contains(reg, []byte("\t"+a.Func()+"(),")):
-			return "", false, fmt.Errorf("%s already exists, in %s", a.path(), b.File)
+			return "", false, alreadyExists(a, b.File)
 		case b.path() == a.path():
 			// Its file was written but the registry wasn't, for example
 			// because another zoidberg new rewrote it at the same time.

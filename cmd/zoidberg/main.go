@@ -134,6 +134,7 @@ run. Check the draft for secrets before committing it.`,
 					if err := a.Script.applySecrets(secrets); err != nil {
 						return err
 					}
+					a.Script.dropValueChecks()
 				} else if len(secrets) > 0 {
 					return errors.New("--secret is for a script: a runbook has no variables")
 				} else if a.Runbook, err = readRunbook(from); err != nil {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/stepkind"
 )
 
 // EventVersion is the version of the Event schema. It changes only when a
@@ -238,7 +239,11 @@ func writeStepText(out io.Writer, e Event) {
 	case WouldPark:
 		fmt.Fprintf(out, "%-11s %s (%swould park until %s)\n", e.Result, step, before, e.Due.UTC().Format("Mon 2006-01-02 15:04 UTC"))
 	case NotUndone:
-		fmt.Fprintf(out, "%-11s %s (it has no undo)\n", e.Result, step)
+		why := "it has no undo"
+		if e.Error == stepkind.Gone {
+			why = e.Error
+		}
+		fmt.Fprintf(out, "%-11s %s (%s)\n", e.Result, step, why)
 	case MarkedDone:
 		fmt.Fprintf(out, "%-11s %s (by hand, by %s: %s)\n", e.Result, step, printable.Line(e.MarkedBy), printable.Line(e.Reason))
 	case Waited:

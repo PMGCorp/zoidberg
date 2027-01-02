@@ -211,12 +211,16 @@ func TestRecordWhatBecomesOfEachCommand(t *testing.T) {
 		{Status: 0, Command: "systemctl restart app"}, // 9 on purpose, twice
 		{Status: 0, Command: "ID=$(create)"},          // 10 refused
 		{Status: 0, Command: "  "},                    // 11 empty
+		{Status: 0, Command: "echo $host $HOST $@"},   // 12 refused for two things: one reason is said
 	})
-	if got, want := uses(lines), "1:step 2:step 3:left 4:left 5:step 6:manual 7:left 8:step 9:step 10:left 11:left"; got != want {
+	if got, want := uses(lines), "1:step 2:step 3:left 4:left 5:step 6:manual 7:left 8:step 9:step 10:left 11:left 12:left"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	if !strings.Contains(lines[3].Why, "failed (exit 2)") || !strings.Contains(lines[6].Why, "read") || !strings.Contains(lines[9].Why, "can't be shared") {
 		t.Errorf("the reasons: %q, %q, %q", lines[3].Why, lines[6].Why, lines[9].Why)
+	}
+	if why := lines[11].Why; !strings.Contains(why, "$@ stands for") || strings.Contains(why, "\n") {
+		t.Errorf("the reason of a command with two refusals: %q", why)
 	}
 }
 

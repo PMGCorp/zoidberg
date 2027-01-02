@@ -51,8 +51,8 @@ continue it with: guide site release deploy --notice=5 --version=1.4.0 --resume
   ran. When the run's state still holds it, it ends with
   the command that continues it: the run's values as flags, except those its target sets,
   and the `--state-dir` and `--config` that `runs` was given.
-- **A revert is `not-undone`** when it ran to its end and left a step as it was, because the step has no undo: it
-  exited 1. `runs show` names each such step. In JSON and in the export, `result` is `not-undone`.
+- **A revert is `not-undone`** when it ran to its end and left a step as it was, because the step has no undo, or
+  the action has no step of that name now: it exited 1. `runs show` names each such step. In JSON and in the export, `result` is `not-undone`.
 - **A run is `unfinished`** when its last invocation started and wrote no end: it is still
   running, or it was killed (`runs show` says which). A log written by an old version of zoidberg, before audit logs had start and end lines, lists with
   the user blank, and with no result unless a step failed.

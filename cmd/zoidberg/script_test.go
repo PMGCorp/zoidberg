@@ -524,6 +524,12 @@ func TestNewFromScript(t *testing.T) {
 	if out, err := run("new", "app", "deploy", "back", "--from", rb); err != nil || !strings.Contains(out, "1 manual step") {
 		t.Errorf("%v\n%s", err, out)
 	}
+	// A line that only checks for a value a parameter requires is not a step.
+	checked := filepath.Join(t.TempDir(), "c.sh")
+	os.WriteFile(checked, []byte("#!/bin/sh\n: \"${HOST:?}\"\necho \"$HOST\"\n"), 0o644)
+	if out, err := run("new", "app", "deploy", "checked", "--from", checked); err != nil || !strings.Contains(out, "with 1 step from") || !strings.Contains(out, "line 2 only checks") {
+		t.Errorf("%v\n%s", err, out)
+	}
 	py := filepath.Join(t.TempDir(), "x.py")
 	os.WriteFile(py, []byte("#!/usr/bin/python3\nprint(1)\n"), 0o644)
 	if _, err := run("new", "app", "deploy", "py", "--from", py); err == nil || !strings.Contains(err.Error(), "not a shell") {

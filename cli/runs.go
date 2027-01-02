@@ -1148,26 +1148,42 @@ func resumeCommand(g *globals, r *runInfo) string {
 
 // resumeCommandFor is resumeCommand with only the recorded values that keep(name) says to
 // give: a value left out must be one that leaving its flag out gives again. nil gives all.
-// A revert is continued as the revert of the run it undoes.
+// A revert is continued as the revert of the run it undoes. On a target that
+// needs a plan, a run that applied one is continued by applying it again: the
+// history doesn't record where the plan's file is. A revert there that applied
+// none, the one --undo-on-failure started, takes a plan of a new revert.
 func resumeCommandFor(g *globals, r *runInfo, keep func(name string) bool) string {
+	if it, ok := findAction(g, r.Action); ok && r.Target != "" && (r.Plan != nil || r.Reverts != "") {
+		if c, err := loadConfig(g); err == nil && demandsOf(c.Targets[r.Target], it.path, it.act).plan {
+			if r.Plan != nil {
+				return shellJoin(append(toolArgs(g), "apply", "FILE", "--resume"))
+			}
+			return plannedUndo(g, r, keep)
+		}
+	}
 	if r.Reverts != "" {
 		return commandFor(g, r, keep, "--revert", r.Reverts, "--resume")
 	}
 	return commandFor(g, r, keep, "--resume")
 }
 
+// plannedUndo is the way on with the undo r on a target that takes a revert
+// only with a plan, in the order the message of the stopped run gives it. A
+// parked one is ended first: a plan of a revert is refused over it.
+func plannedUndo(g *globals, r *runInfo, keep func(name string) bool) string {
+	tool := shellJoin(toolArgs(g))
+	way := fmt.Sprintf("%s, have someone else approve it with %s plan approve FILE, then run %s apply FILE",
+		commandFor(g, r, keep, "--revert", r.Reverts, "--plan", "FILE"), tool, tool)
+	if r.Result == string(engine.Parked) {
+		way = commandFor(g, r, keep, "--abandon", "--reason", "WHY") + ", then undo the rest with " + way
+	}
+	return way
+}
+
 // commandFor is the command line of r's action with its target and values, as
 // resumeCommandFor says, and end after them.
 func commandFor(g *globals, r *runInfo, keep func(name string) bool, end ...string) string {
-	args := []string{g.tool}
-	if *g.stateDir != "" {
-		args = append(args, "--state-dir", *g.stateDir)
-	}
-	if *g.config != "" {
-		// The audit doesn't record the targets file: this is the one runs
-		// was given.
-		args = append(args, "--config", *g.config)
-	}
+	args := toolArgs(g)
 	var tgt *target
 	if r.Target != "" {
 		args = append(args, "--target", r.Target)
@@ -1190,10 +1206,32 @@ func commandFor(g *globals, r *runInfo, keep func(name string) bool, end ...stri
 		args = append(args, "--"+k+"="+v)
 	}
 	args = append(args, end...)
-	for i, a := range args {
-		args[i] = shellQuote(a)
+	if tgt != nil && tgt.RequireReason && !slices.Contains(end, "--reason") {
+		args = append(args, "--reason", "WHY")
 	}
-	return strings.Join(args, " ")
+	return shellJoin(args)
+}
+
+// toolArgs starts a printed command: the tool, and where it was told to look.
+func toolArgs(g *globals) []string {
+	args := []string{g.tool}
+	if *g.stateDir != "" {
+		args = append(args, "--state-dir", *g.stateDir)
+	}
+	if *g.config != "" {
+		// The audit doesn't record the targets file: this is the one runs
+		// was given.
+		args = append(args, "--config", *g.config)
+	}
+	return args
+}
+
+func shellJoin(args []string) string {
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = shellQuote(a)
+	}
+	return strings.Join(quoted, " ")
 }
 
 var (

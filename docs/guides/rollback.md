@@ -87,7 +87,8 @@ STARTED              ACTION              TARGET  RESULT                USER   RU
   the revert's own steps set, with `--undo-on-failure` too. An undo that needs an ID the
   run was given must find it again, by name or tag. A script step can
   [answer for its own undo](script-steps.md#undoing-a-script-step).
-- **A step with no undo** is reported, as `not-undone`, and the revert goes on with the others. It ends with
+- **A step with no undo**, or one the action no longer has under that name, is reported, as `not-undone`, and
+  the revert goes on with the others. It ends with
   exit code 1 and says which steps it couldn't undo, since a revert that left changes behind is not a
   success.
 - **A step that may be half done is named**, not undone: the revert says to check it by hand. That is a

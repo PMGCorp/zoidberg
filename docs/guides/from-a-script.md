@@ -220,6 +220,9 @@ line 30 doesn't change a step on line 10. `cd dir || exit 1` is state; `cd dir &
   are refused with their line. A last `exit` or `exit 0` is dropped.
 - A `source`d file is carried as a line, not copied: each step sources it.
 
+Every line that is in the way of an import is said at once, each with its first reason. Reading stops only where it can't tell where a command ends,
+at a quote, a here-document or a block that is never closed, or a `fi`, `done` or `}` with nothing open, so there may be more after that.
+
 ## Variables become parameters
 
 A variable the script reads and never sets (`$HOST`, `${HOST:-x}`) is a parameter, `--host`, a string. So is a setting the script gives a default from itself, the usual way a runbook
@@ -231,7 +234,7 @@ echoed message (`echo "hint: set HOST=web1"`) or the text of a here-document is 
 (`HOST_NAME` is `--host-name`). The script's arguments `$1`, `$2`, `${3:-x}` are `--arg1`, `--arg2`, `--arg3`. A parameter is
 **required** when the script would stop without it (`${HOST:?}`, or `set -u` and no default) and when it is used in a command that changes or
 removes something (`rm`, `mv`, `cp`, `chmod`, `systemctl`, `docker`, `git`...) with no default, so that `rm -rf "$1/data"` can't run as
-`rm -rf /data`. Otherwise it is optional. Variables the shell has (`HOME`, `PATH`, `USER`,
+`rm -rf /data`. Otherwise it is optional. A line that only checks for a value (`: "${HOST:?message}"`) is not a step when its parameters are required: a run with no value is refused before any step, and the message goes in the flag's help. It stays a step where that would not be the same, or would lose something: a parameter is not required, as a credential is not; a line above it may change the value (the import passes over only lines it knows don't, such as `set -eu`, `cd`, `umask` and an assignment of another name); the message names a variable, which the help can't; there is a second, different message for the same value; the line has a comment above or behind it, or a note from the import; or it is the only step there is. As a step it is named after its comment, where it has one (the script's header comment counts when the line is right under it), and else after what it checks (`check-host`). A line whose message has `$1` or the like in it is not read as a check at all: it is a step, named like any other command's. Variables the shell has (`HOME`, `PATH`, `USER`,
 `PWD`, `TMPDIR`, and what a machine or a terminal commonly exports: `LOGNAME`, `HOSTNAME`, `NAME`, `USERNAME`, `LANGUAGE`, `SHLVL`, `XDG_*`, `LC_*`, `SUDO_*`, and the names ssh and its agent set: `SSH_AUTH_SOCK`, `SSH_CONNECTION`...; a runbook's own `SSH_HOST` is a parameter) and variables the script sets are not parameters. So are the variables its own shell sets: the ones with a shell's prefix in any script (`BASH_VERSION`, `BASHPID`, `KSH_VERSION`, `ZSH_VERSION`...), and the plain ones
 only in a script of the shell that sets them, as that shell's manual lists them: for bash `GROUPS`, `DIRSTACK`, `EPOCHSECONDS`, `SRANDOM`...; for ksh `ERRNO`, `FPATH`; for zsh `ERRNO`,
 `HOST`, `GID`, `TTY`, `VENDOR`, `ARGC` and the lower-case `path`, `status`, `argv`, `pipestatus`...; for all three `CDPATH`, `HISTCMD`, `TMOUT`, `PS2`... In a script

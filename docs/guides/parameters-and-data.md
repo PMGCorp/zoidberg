@@ -63,7 +63,11 @@ Examples:
   # Exit 5 if 1.4.0 is no longer deployed as it was
   guide site release deploy --version 1.4.0 --dry-run --exit-code
 
-Flags:
+Flags of this action:
+      --notice int       minutes of notice the announcement gives (default 5)
+      --version string   the release, such as 1.4.0 (required)
+
+Flags of every action:
       --abandon                 end the parked run of this action and target: it can't be resumed, and a new run may start; starts no run, needs --reason, and the history records who ended it
       --allow-changed           with --resume: continue even though the action's steps changed since the run started
       --canary string           with --targets: run these targets first, and the rest only if all of them succeeded: a number (the first N in name order) or names and patterns from the selection, such as web-1,web-2
@@ -79,7 +83,6 @@ Flags:
       --mark-done string        with --resume and --reason: say the step the run stopped at was done by hand, and continue at the next one without checking or applying it; the audit log records who and why
       --max-failures string     with --targets: stop starting targets once more than this many failed (0: the first failure stops it): a number, or a percentage of the targets, such as 10% (rounded down); running targets finish
       --non-interactive         never ask: a manual step or gate that needs an answer fails (exit code 3); the default when stdin is not a terminal
-      --notice int              minutes of notice the announcement gives (default 5)
       --output string           text, or json for one JSON event per line on stdout (default "text")
       --outside-window          run although the target's maintenance window is closed; needs --reason, and the audit log, runs and the target's webhook record it
       --plan file               do a dry run and save what would happen to this file, as a plan for someone else to approve and apply
@@ -89,7 +92,6 @@ Flags:
       --targets string          run the action on each of these targets, one run apiece: names and patterns separated by commas, such as web-1,web-2 or 'web-*'; a summary says how each ended
       --undo-on-failure         when a step fails, undo the steps this run changed, in reverse order, with the undo each step declares, as --revert does; off by default, since a half-done change is often better fixed forward with --resume
       --unlock                  break the lock held on this action and target, for a run that crashed or a machine that is gone, in a store that is shared; starts no run, needs --reason, and the history records who broke whose lock
-      --version string          the release, such as 1.4.0 (required)
       --yes                     pass confirmation gates without asking; manual steps still need a person
 
 Global Flags:

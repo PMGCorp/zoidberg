@@ -342,9 +342,17 @@ func TestNewRegistersExisting(t *testing.T) {
 	if read(t, dir, "app_backup_run_action.go") != stub {
 		t.Error("the existing file changed")
 	}
-	// Now it is registered, so the same command refuses.
-	if _, err := add(dir, a); err == nil || !strings.Contains(err.Error(), "already exists") {
+	// Now it is registered, so the same command refuses, and says how to make it again.
+	if _, err := add(dir, a); err == nil || !strings.Contains(err.Error(), "already exists, in app_backup_run_action.go, which is left as it is. To make it again, move that file out of the project") {
 		t.Errorf("err = %v, want already exists", err)
+	}
+	// Which goes through.
+	kept := filepath.Join(t.TempDir(), "app_backup_run_action.go")
+	if err := os.Rename(filepath.Join(dir, "app_backup_run_action.go"), kept); err != nil {
+		t.Fatal(err)
+	}
+	if _, existing, err := newAction(dir, a); err != nil || existing {
+		t.Errorf("after moving the file away: existing = %v, err = %v", existing, err)
 	}
 	// A registered action whose Go name ends another's isn't mistaken for it.
 	if _, err := add(dir, action{System: "myapp", Resource: "backup", Name: "run"}); err != nil {
