@@ -145,3 +145,59 @@ func TestAPrintedCommandGoesThroughUnderEveryRule(t *testing.T) {
 		}
 	}
 }
+
+// A revert that has nobody to ask says how to go on, and that goes through.
+func TestARevertWithNobodyToAskSaysHowToGoOn(t *testing.T) {
+	as(t, "alice")
+	p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}, "require_plan": true, "confirm": true}}}`)
+	p.tool.a.done = false
+	tool := p.tool.systems()
+	build := tool[0].Resources[0].Actions[0].Build
+	tool[0].Resources[0].Actions[0].Build = func(v Values) ([]engine.Step, error) {
+		steps, err := build(v)
+		steps[0] = engine.Undo(steps[0], &fakeStep{name: "un-a"})
+		steps[1] = engine.Undo(steps[1], &engine.Manual{StepName: "tell", Instruction: "tell them"})
+		return steps, err
+	}
+	run := func(args ...string) error {
+		t.Helper()
+		_, _, err := execute(t.Context(), p.state, tool, strings.NewReader("yes\n"), append([]string{"--config", p.cfg}, args...)...)
+		return err
+	}
+	ship := []string{"--target", "prod", "s", "r", "ship", "--reason", "CHG-1"}
+	approved := func(args ...string) string {
+		t.Helper()
+		file := filepath.Join(t.TempDir(), "x.plan")
+		if err := run(append(args, "--plan", file)...); err != nil {
+			t.Fatal(err)
+		}
+		as(t, "bob")
+		if err := run("plan", "approve", file); err != nil {
+			t.Fatal(err)
+		}
+		as(t, "alice")
+		return file
+	}
+	p.tool.c.applyErr = errors.New("boom")
+	wantCode(t, run("apply", approved(ship...)), ExitFailed, "boom")
+	data := p.mustRun("runs", "--output", "json")
+	id := regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(data)[1]
+	rev := approved(append(slices.Clone(ship), "--revert", id)...)
+
+	for _, c := range []struct {
+		args []string
+		hint string
+	}{
+		{[]string{"apply", rev, "--yes", "--non-interactive"}, "to go on from there, run the same command with --resume from a terminal"},
+		{[]string{"apply", rev, "--resume", "--non-interactive"}, "to go on from there, run the same command again from a terminal"},
+	} {
+		err := run(c.args...)
+		wantCode(t, err, ExitNeedsPerson, "needs a person")
+		if e, ok := errors.AsType[*exitError](err); !ok || e.hint != c.hint {
+			t.Errorf("%q: %v", c.args, err)
+		}
+	}
+	if err := run("apply", rev, "--resume"); err != nil {
+		t.Fatal(err)
+	}
+}

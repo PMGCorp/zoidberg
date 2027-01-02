@@ -1273,14 +1273,23 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 	}
 	hint := ""
 	// Where the failure is read, say that the run can be continued, when it can:
-	// a step failed or was refused, and the state kept is this run's. A fleet says
-	// how it is continued once, for all its targets.
-	if se, ok := errors.AsType[*engine.StepError](err); ok && (se.Phase != "ask" || errors.Is(err, engine.ErrRefused)) &&
-		!dryRun && !resume && o.fleet == "" && ctx.Err() == nil && se.Phase != "record" {
+	// a step failed or was refused, or a revert had nobody to ask, and the state
+	// kept is this run's. A fleet says how it is continued once, for all its targets.
+	if se, ok := errors.AsType[*engine.StepError](err); ok && !dryRun && o.fleet == "" && ctx.Err() == nil && se.Phase != "record" {
+		nobody := reverting != nil && se.Phase == "ask" && errors.Is(err, engine.ErrNeedsPerson)
+		how := ""
+		switch {
+		case nobody && resume:
+			how = "again from a terminal"
+		case nobody:
+			how = "with --resume from a terminal"
+		case !resume && (se.Phase != "ask" || errors.Is(err, engine.ErrRefused)):
+			how = "with --resume"
+		}
 		after, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 3*time.Second)
 		defer cancel()
-		if forwardID != "" && stateRunID(after, dir) == forwardID && !saidResume {
-			hint = "to go on from there, run the same command with --resume"
+		if how != "" && forwardID != "" && stateRunID(after, dir) == forwardID && !saidResume {
+			hint = "to go on from there, run the same command " + how
 		}
 	}
 	out := withCode(code, err)
