@@ -19,6 +19,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**Changed:** when `zoidberg new` or `zoidberg record` is given an action the project already has, the refusal says how to make it again: move its file out of the project and run the same command. Nothing writes over the file.
+
 **Changed:** `zoidberg new --from` a script that can't be imported now says everything that is in the way at once, each refusal on a line of its own, in the order of the script. It said one, and the next on the next try.
 
 **Changed:** `zoidberg new --from` a script no longer makes a step of a line that only checks for a value (`: "${X:?}"`) whose parameter is required anyway: its message goes in the flag's help, and the import says which line it left out. Where such a line stays a step it is named `check-x`, not `step-1`. Actions already imported don't change.

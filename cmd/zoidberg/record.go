@@ -213,7 +213,7 @@ func checkNewAction(dir string, a action) error {
 	for _, b := range actions {
 		switch {
 		case b.path() == a.path() && bytes.Contains(reg, []byte("\t"+a.Func()+"(),")):
-			return fmt.Errorf("%s already exists, in %s", a.path(), b.File)
+			return alreadyExists(a, b.File)
 		case b.Func() == a.Func() && b.path() != a.path():
 			return fmt.Errorf("%s and %s (in %s) would have the same Go function name %s; choose another name", a.path(), b.path(), b.File, a.Func())
 		}
