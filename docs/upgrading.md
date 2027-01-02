@@ -19,6 +19,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**Changed:** `zoidberg new --from` a script that can't be imported now says everything that is in the way at once, each refusal on a line of its own, in the order of the script. It said one, and the next on the next try.
+
 **Changed:** `zoidberg new --from` a script no longer makes a step of a line that only checks for a value (`: "${X:?}"`) whose parameter is required anyway: its message goes in the flag's help, and the import says which line it left out. Where such a line stays a step it is named `check-x`, not `step-1`. Actions already imported don't change.
 
 **Changed:** `--unlock` on an S3 store now breaks the lock of a run that renews it at that moment. It said the lock "changed while it was being unlocked", yet had already cut the run off, and left the lock and no line in the history. When `--unlock` can't finish after cutting a run off, or the store's answer leaves it unknown whether it did, its message now says which and the history records it.

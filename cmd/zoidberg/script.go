@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1367,6 +1369,8 @@ func onlyPortMaps(kind string, re *regexp.Regexp, l string) bool {
 
 // parseScript turns a shell script into a draft. Nothing in it is run: it is
 // only split into lines and cut into pieces.
+// A script that can't be imported is refused with everything that is in the way, a line each. Reading
+// stops only where it can't tell where a command ends.
 func parseScript(source string, data []byte) (*scriptDraft, error) {
 	if len(data) > maxScriptBytes {
 		return nil, fmt.Errorf("the script is larger than %d KiB; split it into one per process", maxScriptBytes>>10)
@@ -1382,6 +1386,8 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 	lines := strings.Split(text, "\n")
 
 	d := &scriptDraft{Source: source, Interp: "sh"}
+	var refused refusals
+	var refusedCode []string // the commands a refusal left out: what they set is still set by the script
 	start := 0
 	if shebang, ok := strings.CutPrefix(lines[0], "#!"); ok {
 		interp := shebangShell(shebang)
@@ -1449,13 +1455,15 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 						bodies = append(bodies, i-first)
 					}
 					if !found {
-						return nil, fmt.Errorf("line %d: the here-document %q is never closed", first+1, h.delim)
+						refused.add(first+1, "line %d: the here-document %q is never closed", first+1, h.delim)
+						return nil, refused.err()
 					}
 					sc.heredocs = sc.heredocs[1:]
 				}
 			}
 			if sc.compound < 0 || sc.brace < 0 {
-				return nil, fmt.Errorf("line %d: a closing fi, done, esac or } with nothing open", i+1)
+				refused.add(i+1, "line %d: a closing fi, done, esac or } with nothing open", i+1)
+				return nil, refused.err()
 			}
 			if sc.complete() {
 				i++
@@ -1472,14 +1480,21 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 			case sc.cont:
 				what = "a command that ends in a continuation"
 			}
-			return nil, fmt.Errorf("line %d: %s: this tool can't tell where the command ends. Check the script, or split the command", first+1, what)
+			refused.add(first+1, "line %d: %s: this tool can't tell where the command ends. Check the script, or split the command", first+1, what)
+			return nil, refused.err()
 		}
 		cmd := strings.Join(lines[first:i], "\n")
 		trimmed = strings.TrimRight(cmd, " \t\n")
 
+		leaveOut := func(err error) {
+			refused = append(refused, refusal{first + 1, err})
+			refusedCode = append(refusedCode, blankQuoted(shellCode(trimmed, bodies)))
+			pending = nil
+		}
 		prelude, err := classify(trimmed, sc.list, bodies, first+1)
 		if err != nil {
-			return nil, err
+			leaveOut(err)
+			continue
 		}
 		if prelude && len(bodies) == 0 && funcRE.MatchString(trimmed) {
 			// f() { ...; }; f is a definition, state for the steps below it, and a call, a step: the call
@@ -1490,7 +1505,8 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 			// that goes on to the end of the line, so a call is made once, where it is written. trap, read and
 			// exec are refused as they are when they start a line.
 			if strings.HasPrefix(rest, "&") {
-				return nil, fmt.Errorf("line %d: a function defined with & after it is made in the background, where the commands after it don't see it. Remove the &", first+1)
+				leaveOut(fmt.Errorf("line %d: a function defined with & after it is made in the background, where the commands after it don't see it. Remove the &", first+1))
+				continue
 			}
 			var state []string
 			for rest != "" {
@@ -1501,15 +1517,16 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 					next, nsep, ntail := nextCommand(tail)
 					cmd, sep, tail = cmd+" || "+next, nsep, ntail
 				}
-				isState, err := classify(cmd, strings.Fields(cmd), nil, first+1)
-				if err != nil {
-					return nil, err
-				}
-				if !isState || sep == "&" {
+				isState, e := classify(cmd, strings.Fields(cmd), nil, first+1)
+				if err = e; err != nil || !isState || sep == "&" {
 					break
 				}
 				state = append(state, cmd)
 				rest = tail
+			}
+			if err != nil {
+				leaveOut(err)
+				continue
 			}
 			if rest != "" {
 				for _, def := range defs {
@@ -1543,9 +1560,13 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 		d.Steps = append(d.Steps, step)
 	}
 
-	for n, st := range d.Steps[:max(len(d.Steps)-1, 0)] {
-		if st.Text == "exit" || st.Text == "exit 0" {
-			return nil, fmt.Errorf("line %d: exit ends the script from the middle: use the commands' own exit statuses, or an if block around the rest", d.Steps[n].Line)
+	lastRefused := 0
+	if len(refused) > 0 {
+		lastRefused = refused[len(refused)-1].line
+	}
+	for n, st := range d.Steps {
+		if (n < len(d.Steps)-1 || st.Line < lastRefused) && (st.Text == "exit" || st.Text == "exit 0") {
+			refused.add(st.Line, "line %d: exit ends the script from the middle: use the commands' own exit statuses, or an if block around the rest", st.Line)
 		}
 	}
 	// A last bare exit is the end of the script, not a step.
@@ -1554,21 +1575,19 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 			d.Steps = d.Steps[:n-1]
 		}
 	}
-	if len(d.Steps) == 0 {
+	if len(d.Steps) == 0 && len(refused) == 0 {
 		return nil, errors.New("no commands found: the script is empty, or only comments and settings")
 	}
 	if len(d.Steps) > maxScriptSteps {
-		return nil, fmt.Errorf("the script has %d commands; at most %d are imported, so split it into one script per process", len(d.Steps), maxScriptSteps)
+		refused.add(noLine, "the script has %d commands; at most %d are imported, so split it into one script per process", len(d.Steps), maxScriptSteps)
 	}
 
 	for _, st := range d.Steps {
 		if m := argsRE.FindString(shellReads(st.Text, st.Bodies)); m != "" {
-			return nil, fmt.Errorf("line %d: %s stands for all of the script's arguments, which this tool can't pass on one at a time. Use $1, $2... for the arguments the script takes", st.Line, m)
+			refused.add(st.Line, "line %d: %s stands for all of the script's arguments, which this tool can't pass on one at a time. Use $1, $2... for the arguments the script takes", st.Line, m)
 		}
 	}
-	if err := d.checkLostState(); err != nil {
-		return nil, err
-	}
+	refused = append(refused, d.checkLostState()...)
 
 	// Each line and step twice: what it reads, and what it does as the shell would run it (not
 	// the words of a message, a comment or a here-document).
@@ -1581,13 +1600,19 @@ func parseScript(source string, data []byte) (*scriptDraft, error) {
 		reads = append(reads, shellReads(s.Text, s.Bodies))
 		code = append(code, blankQuoted(shellCode(s.Text, s.Bodies)))
 	}
+	for _, c := range refusedCode {
+		reads, code = append(reads, ""), append(code, c)
+	}
 	d.findParams(reads, code)
 	flags := map[string]string{} // parameter name -> the variable that has it
 	for _, p := range d.Params {
 		if first, ok := flags[p.Flag]; ok {
-			return nil, fmt.Errorf("the variables %s and %s map to the same parameter name --%s; rename one in the script", first, p.Var, p.Flag)
+			refused.add(noLine, "the variables %s and %s map to the same parameter name --%s; rename one in the script", first, p.Var, p.Flag)
 		}
 		flags[p.Flag] = p.Var
+	}
+	if len(refused) > 0 {
+		return nil, refused.err()
 	}
 
 	hits := d.findSecrets(lines)
@@ -1630,21 +1655,27 @@ var (
 // checkLostState finds state a block or a chain of commands sets that the steps
 // after it would not see, since each step is a shell of its own: a variable they
 // read is refused, and a cd is warned about, naming the line.
-func (d *scriptDraft) checkLostState() error {
+func (d *scriptDraft) checkLostState() (refused refusals) {
 	for n := range d.Steps {
 		st := &d.Steps[n]
 		if strings.HasPrefix(strings.TrimSpace(st.Text), "(") {
 			continue // a subshell keeps its state to itself, as in the script
 		}
 		text := subRE.ReplaceAllString(blankQuoted(shellCode(st.Text, st.Bodies)), "") // what the shell runs, not the words of a message or a here-document
+		said := map[string]bool{}
 		for _, m := range inlineRE.FindAllStringSubmatchIndex(text, -1) {
 			if m[0] == 0 || strings.TrimSpace(text[:m[0]]) == "" {
 				continue // VAR=value command: the value is that command's own
 			}
 			name := text[m[2]:m[3]]
+			if said[name] {
+				continue
+			}
 			for _, later := range d.Steps[n+1:] {
 				if regexp.MustCompile(`\$\{?` + regexp.QuoteMeta(name) + `\b`).MatchString(shellReads(later.Text, later.Bodies)) {
-					return fmt.Errorf("line %d: %s is set inside this command, and the step at line %d reads it: each step is a shell of its own, so it would be empty there. Set it on a line of its own above, outside any block or chain", st.Line, name, later.Line)
+					refused.add(st.Line, "line %d: %s is set inside this command, and the step at line %d reads it: each step is a shell of its own, so it would be empty there. Set it on a line of its own above, outside any block or chain", st.Line, name, later.Line)
+					said[name] = true
+					break
 				}
 			}
 		}
@@ -1659,7 +1690,32 @@ func (d *scriptDraft) checkLostState() error {
 			d.Warnings = append(d.Warnings, note)
 		}
 	}
-	return nil
+	return refused
+}
+
+// refusal is one thing in the way of importing a script, and the line it is on.
+type refusal struct {
+	line int
+	err  error
+}
+
+// noLine sorts a refusal that is about the script as a whole after the ones about a line.
+const noLine = math.MaxInt
+
+type refusals []refusal
+
+func (r *refusals) add(line int, format string, args ...any) {
+	*r = append(*r, refusal{line, fmt.Errorf(format, args...)})
+}
+
+// err is every refusal, in the order of the script, each in its own words on a line of its own.
+func (r refusals) err() error {
+	slices.SortStableFunc(r, func(a, b refusal) int { return cmp.Compare(a.line, b.line) })
+	errs := make([]error, len(r))
+	for i, f := range r {
+		errs[i] = f.err
+	}
+	return errors.Join(errs...)
 }
 
 // hasBackground says a command line ends a command with a lone &.

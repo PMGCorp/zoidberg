@@ -318,7 +318,8 @@ func prepareRecording(caps []captured) []recLine {
 						// was made there, so it is a manual step, as an editor is.
 						l.Use, l.Manual, l.Why = useManual, hereDoc, "a here-document: the shell's history doesn't keep its text"
 					} else {
-						l.Use, l.Why = useLeft, strings.TrimPrefix(err.Error(), "line 2: ")
+						why, _, _ := strings.Cut(err.Error(), "\n") // one reason for a command
+						l.Use, l.Why = useLeft, strings.TrimPrefix(why, "line 2: ")
 					}
 				}
 			}

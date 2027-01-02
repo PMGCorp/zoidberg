@@ -220,6 +220,9 @@ line 30 doesn't change a step on line 10. `cd dir || exit 1` is state; `cd dir &
   are refused with their line. A last `exit` or `exit 0` is dropped.
 - A `source`d file is carried as a line, not copied: each step sources it.
 
+Everything that is in the way of an import is said at once, a line each. Reading stops only where it can't tell where a command ends,
+at a quote, a here-document or a block that is never closed, or a `fi`, `done` or `}` with nothing open, so there may be more after that.
+
 ## Variables become parameters
 
 A variable the script reads and never sets (`$HOST`, `${HOST:-x}`) is a parameter, `--host`, a string. So is a setting the script gives a default from itself, the usual way a runbook
