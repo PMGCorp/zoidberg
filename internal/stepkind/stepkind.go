@@ -3,6 +3,7 @@
 package stepkind
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -31,4 +32,22 @@ func Note(flag string, names []string) string {
 		what = "what it changes"
 	}
 	return fmt.Sprintf("no undo is declared for %s: %s would leave %s", strings.Join(shown, ", "), flag, what)
+}
+
+type undoKey struct{}
+
+// WithUndo returns ctx carrying how the command line says to undo a run, for a
+// message of the engine's that names one: what a target asks of a command is
+// the command line's to know.
+func WithUndo(ctx context.Context, words func(id string) string) context.Context {
+	return context.WithValue(ctx, undoKey{}, words)
+}
+
+// Undo is what to type to undo run id: as the command line says, or --revert id
+// where nothing said.
+func Undo(ctx context.Context, id string) string {
+	if words, ok := ctx.Value(undoKey{}).(func(string) string); ok {
+		return words(id)
+	}
+	return "--revert " + id
 }

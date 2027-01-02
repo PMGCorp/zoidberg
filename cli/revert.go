@@ -509,17 +509,39 @@ func undoFailedRun(ctx context.Context, env *engine.Env, steps []engine.Step, id
 	return true, false, failure
 }
 
-// undoCommand is what to type to undo run id, or with resume to go on with its
-// undo. Where planned, the target takes a revert only with an approved plan:
-// that is a plan of a new revert, which leaves alone what is undone already.
-func undoCommand(tool, id string, resume, planned bool) string {
-	switch {
-	case planned:
-		return fmt.Sprintf("--revert %s --plan FILE, have someone else approve it with %s plan approve FILE, then run %s apply FILE", id, tool, tool)
-	case resume:
-		return "--revert " + id + " --resume"
+// demands is what a target's rules ask of a command that is printed for a person
+// to run, beyond the target and the values.
+type demands struct {
+	plan   bool // a run or a revert needs an approved plan
+	reason bool // and --reason
+}
+
+func demandsOf(t *target, path []string, act Action) demands {
+	return demands{
+		plan:   t != nil && t.RequirePlan && !standardChange(t, path, act),
+		reason: t != nil && t.RequireReason,
 	}
-	return "--revert " + id
+}
+
+// why is the --reason a printed command needs, for the person to fill in.
+func (a demands) why() string {
+	if a.reason {
+		return " --reason WHY"
+	}
+	return ""
+}
+
+// undoCommand is what to type to undo run id, or with resume to go on with its
+// undo. Where the target takes a revert only with an approved plan, that is a
+// plan of a new revert, which leaves alone what is undone already.
+func undoCommand(tool, id string, resume bool, a demands) string {
+	switch {
+	case a.plan:
+		return fmt.Sprintf("--revert %s --plan FILE%s, have someone else approve it with %s plan approve FILE, then run %s apply FILE", id, a.why(), tool, tool)
+	case resume:
+		return "--revert " + id + " --resume" + a.why()
+	}
+	return "--revert " + id + a.why()
 }
 
 // short is the start of a run's ID that runs shows.

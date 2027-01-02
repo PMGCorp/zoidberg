@@ -1112,8 +1112,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		noteNotUndoable(env.Prompt, strings.Join(path, " "), r.Steps)
 	}
 	saidResume := false // the error says already what to do about resuming
-	// Here a revert needs an approved plan, which changes what is printed.
-	planned := tgt != nil && tgt.RequirePlan && !standardChange(tgt, path, act)
+	// What the target asks of a command changes what is printed.
+	ask := demandsOf(tgt, path, act)
+	ctx = stepkind.WithUndo(ctx, func(id string) string { return undoCommand(g.tool, id, false, ask) })
 	err = r.Run(ctx, env)
 	switch {
 	case !dryRun:
@@ -1170,7 +1171,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				origin := revertOrigin{tgt: tgt, key: actionKey(path, tgt, run), run: forwardID, things: things}
 				return origin.look(ctx, g, st)
 			}
-			again := func(resume bool) string { return undoCommand(g.tool, forwardID, resume, planned) }
+			again := func(resume bool) string { return undoCommand(g.tool, forwardID, resume, ask) }
 			whole, saidResume, err = undoFailedRun(ctx, env, steps, forwardID, r.Options, look, err, codeOf, func() *webhook {
 				return newWebhook(g.tool, strings.Join(path, " "), tgt, values, reason, change, forwardID, false, outside, standard, env.Prompt)
 			}, again)
@@ -1254,17 +1255,21 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			name, changed.Started, changed.Now)
 	case errors.Is(err, engine.ErrLocked):
 		err = inProgress(name)
-	case isRevertMismatch(err) && reverting != nil && resume:
-		if m, _ := errors.AsType[*engine.RevertMismatchError](err); m.Started == "" {
+	case isRevertMismatch(err):
+		switch m, _ := errors.AsType[*engine.RevertMismatchError](err); {
+		case m.Started == "" && reverting != nil && resume:
 			// A revert stopped at its questions keeps no state of its own.
-			err = fmt.Errorf("%w; a revert that changed nothing is started again with --revert %s, without --resume", err, reverting.id)
+			err = fmt.Errorf("%w; a revert that changed nothing is started again with %s, without --resume", err, undoCommand(g.tool, reverting.id, false, ask))
+		case m.Started != "" && m.Now == "":
+			// The engine's words, with what this target asks of the command.
+			err = fmt.Errorf("the last run was a revert of run %s, so it is continued with %s", m.Started, undoCommand(g.tool, m.Started, true, ask))
 		}
 	case errors.Is(err, engine.ErrAbandoned):
 		err = fmt.Errorf("the parked run of %s was abandoned, so there is nothing to resume; run without --resume to start over", name)
 	case errors.Is(err, engine.ErrParked):
 		parked, _ := errors.AsType[*engine.ParkedError](err)
-		fromPlan := planned && parked.Fresh && ranPlan(cmd.Context(), dir.Audit(), parked.RunID)
-		err = &parkedError{msg: parkedMessage(g.tool, name, parked, parkedReverts(cmd.Context(), dir), saidResume, planned, fromPlan), p: parked}
+		fromPlan := ask.plan && parked.Fresh && ranPlan(cmd.Context(), dir.Audit(), parked.RunID)
+		err = &parkedError{msg: parkedMessage(g.tool, name, parked, parkedReverts(cmd.Context(), dir), saidResume, ask, fromPlan), p: parked}
 	}
 	hint := ""
 	// Where the failure is read, say that the run can be continued, when it can:

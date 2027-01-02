@@ -1251,7 +1251,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			if asks {
 				if _, gate := q.question(); !gate {
 					if err := replace(); err != nil {
-						return r.unrecorded(name, "it was found done, and that", scrub.err(err))
+						return r.unrecorded(ctx, name, "it was found done, and that", scrub.err(err))
 					}
 				}
 			}
@@ -1285,7 +1285,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			} else if err := replace(); err != nil {
 				// Before the yes is on record: the step was done by hand, and the
 				// earlier run's state would have a resume skip it.
-				return r.unrecorded(name, "the yes", scrub.err(err))
+				return r.unrecorded(ctx, name, "the yes", scrub.err(err))
 			}
 			if err = write(rec, nil); err == nil {
 				err = complete(name)
@@ -1320,8 +1320,8 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 // unrecorded is the failure of a revert that couldn't keep that a manual undo
 // is done: the earlier run's state is still there, and a resume of that run
 // would skip the step that was undone.
-func (r *Runner) unrecorded(step, what string, err error) error {
-	return &StepError{Step: step, Phase: "record", Err: fmt.Errorf("%s was not recorded (%w): revert again with --revert %s, and don't resume that run with --resume, which would skip what was undone", what, err, r.Reverts)}
+func (r *Runner) unrecorded(ctx context.Context, step, what string, err error) error {
+	return &StepError{Step: step, Phase: "record", Err: fmt.Errorf("%s was not recorded (%w): revert again with %s, and don't resume that run with --resume, which would skip what was undone", what, err, stepkind.Undo(ctx, r.Reverts))}
 }
 
 // park records that the run waits at step until due, and ends it with a

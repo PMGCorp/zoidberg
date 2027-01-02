@@ -12,7 +12,12 @@ import (
 	"github.com/PMGCorp/zoidberg/engine"
 )
 
-var printedContinue = regexp.MustCompile(`continue the undo with (--revert \S+ --resume)`)
+var printedContinue = regexp.MustCompile(`continue the undo with (--revert \S+ --resume(?: --reason WHY)?)`)
+
+// filled is a printed command's words with a reason where it leaves one to fill in.
+func filled(printed string) []string {
+	return strings.Fields(strings.Replace(printed, "WHY", "CHG-9", 1))
+}
 
 // printedUndo is the command a failed undo printed to go on with it.
 func printedUndo(t *testing.T, err error) []string {
@@ -24,7 +29,7 @@ func printedUndo(t *testing.T, err error) []string {
 	if m == nil {
 		t.Fatalf("no command to continue the undo in %v", err)
 	}
-	return strings.Fields(m[1])
+	return filled(m[1])
 }
 
 // The command printed after a failed --undo-on-failure goes on with that undo
@@ -160,7 +165,7 @@ func TestResumeDueOfAParkedUndoOnAConfirmTarget(t *testing.T) {
 	}
 }
 
-var printedPlan = regexp.MustCompile(`(--revert \S+ --plan FILE), have someone else approve it with tool plan approve FILE, then run tool apply FILE`)
+var printedPlan = regexp.MustCompile(`(--revert \S+ --plan FILE(?: --reason WHY)?), have someone else approve it with tool plan approve FILE, then run tool apply FILE`)
 
 // On a target that needs an approved plan a revert by hand is refused, so what
 // is printed after a failed undo is a plan of one, and following it finishes
@@ -218,7 +223,7 @@ func TestThePlanPrintedAfterAFailedUndoFinishesIt(t *testing.T) {
 			}
 			undoA.applyErr = nil
 			undo := filepath.Join(t.TempDir(), "undo.plan")
-			args := append(ship, strings.Fields(strings.Replace(m[1], "FILE", undo, 1))...)
+			args := append(ship, filled(strings.Replace(m[1], "FILE", undo, 1))...)
 			if out, errOut, err := run("", args...); err != nil {
 				t.Fatalf("%v: %v\n%s\n%s", args, err, out, errOut)
 			}
@@ -237,7 +242,7 @@ func TestThePlanPrintedAfterAFailedUndoFinishesIt(t *testing.T) {
 	}
 }
 
-var printedAbandon = regexp.MustCompile(`end the parked undo with (--abandon --reason) WHY, then undo the rest with (--revert \S+ --plan FILE), have someone else approve it with tool plan approve FILE, then run tool apply FILE; the wait starts again`)
+var printedAbandon = regexp.MustCompile(`end the parked undo with (--abandon --reason) WHY, then undo the rest with (--revert \S+ --plan FILE --reason WHY), have someone else approve it with tool plan approve FILE, then run tool apply FILE; the wait starts again`)
 
 // A parked undo on a target that needs an approved plan can't be gone on with
 // by --resume, so what is printed ends it and plans the rest of it. Undos
@@ -289,7 +294,7 @@ func TestTheWayPrintedForAParkedUndoFinishesIt(t *testing.T) {
 			planUndo := func(flags string) string {
 				t.Helper()
 				file := filepath.Join(t.TempDir(), "undo.plan")
-				args := append(slices.Clone(ship), strings.Fields(strings.Replace(flags, "FILE", file, 1))...)
+				args := append(slices.Clone(ship), filled(strings.Replace(flags, "FILE", file, 1))...)
 				if out, errOut, err := run("", args...); err != nil {
 					t.Fatalf("%v: %v\n%s\n%s", args, err, out, errOut)
 				}
@@ -335,7 +340,7 @@ func TestTheWayPrintedForAParkedUndoFinishesIt(t *testing.T) {
 var (
 	printedApplyResume = regexp.MustCompile(`go on with it with tool (apply FILE --resume), where FILE is the plan it applied`)
 	printedDrop        = regexp.MustCompile(`drop it with (--abandon --reason) WHY`)
-	printedUndoPlan    = regexp.MustCompile(`undo what it changed with (--revert \S+ --plan FILE), have someone else approve it with tool plan approve FILE, then run tool apply FILE`)
+	printedUndoPlan    = regexp.MustCompile(`undo what it changed with (--revert \S+ --plan FILE --reason WHY), have someone else approve it with tool plan approve FILE, then run tool apply FILE`)
 )
 
 // A run or a revert that a plan started and that is parked, on a target that
@@ -427,7 +432,7 @@ func TestTheWaysPrintedOverAParkedPlanWork(t *testing.T) {
 				if m == nil {
 					t.Fatalf("%v not in %v", re, err)
 				}
-				return strings.Fields(m[1])
+				return filled(m[1])
 			}
 			resume, drop := match(printedApplyResume), match(printedDrop)
 			var undo []string
