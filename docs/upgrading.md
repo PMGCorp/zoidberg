@@ -19,6 +19,14 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**Changed:** the commands that messages print carry what the target asks of them, so that they run as printed, with `WHY` for you to fill in. On a target with `require_reason` they have `--reason WHY`. On a target with `require_plan` a revert is printed as the plan of that revert, and the commands that approve and apply it, and `runs` and `runs resume-due` continue a run that applied a plan with `apply FILE --resume`. `--abandon` is always printed with `--reason WHY`, which it needs. No rule changed.
+
+**Changed:** a revert that stops at a manual undo with nobody to ask says how to go on: run the same command with `--resume` from a terminal, or, when it was resumed already, run it again from one.
+
+**Changed:** when a revert can't undo a step because the action has no step of that name now (it may have been renamed), it says so. It said the step had no undo. The text is also the `error` of that `not-undone` step in `--output json`, and what the history and the change record keep.
+
+**Changed:** `apply FILE` of a plan that didn't finish, whose run's state is gone, says to make a new plan. It said to run `apply FILE --resume`, which was refused.
+
 **Changed:** `--help` of an action that has parameters lists them first, under `Flags of this action:`, and the flags every action takes after them, under `Flags of every action:`. The flags are the same.
 
 **Changed:** when `zoidberg new` or `zoidberg record` is given an action the project already has, the refusal says how to make it again: move its file out of the project and run the same command. Nothing writes over the file.
