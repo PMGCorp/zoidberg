@@ -193,8 +193,8 @@ func TestARevertWithNobodyToAskSaysHowToGoOn(t *testing.T) {
 		args []string
 		hint string
 	}{
-		{append(slices.Clone(revert), "--yes", "--non-interactive"), "to go on from there, run the same command with --resume from a terminal"},
-		{append(slices.Clone(revert), "--resume", "--non-interactive"), "to go on from there, run the same command again from a terminal"},
+		{append(slices.Clone(revert), "--yes", "--non-interactive"), "to go on from there, run the same command with --resume from a terminal, without --non-interactive"},
+		{append(slices.Clone(revert), "--resume", "--non-interactive"), "to go on from there, run the same command again from a terminal, without --non-interactive"},
 	} {
 		err := run(c.args...)
 		wantCode(t, err, ExitNeedsPerson, "needs a person")
@@ -278,5 +278,162 @@ func TestAPlanWithItsStateGoneAsksForANewOne(t *testing.T) {
 	wantCode(t, err, ExitPlanRefused, "the state of that run is gone, so it can't be resumed; make a new plan")
 	if strings.Contains(err.Error(), "--resume") {
 		t.Error(err)
+	}
+}
+
+// The --resume a parked message names is taken as printed.
+func TestTheResumeOfAParkedMessageGoesThrough(t *testing.T) {
+	c := newDueCtx(t)
+	setClock(t, utcTime("2026-03-02 09:00"), "UTC")
+	c.park("req", "soak", "--reason", "CHG-1")
+	soak := []string{"--target", "req", "s", "r", "soak"}
+	_, _, err := c.run(append(soak, "--reason", "CHG-1")...)
+	m := regexp.MustCompile(`continue it with (--resume[^,]*),`).FindStringSubmatch(fmt.Sprint(err))
+	if m == nil {
+		t.Fatal(err)
+	}
+	setClock(t, utcTime("2026-03-03 09:30"), "UTC")
+	if _, _, err := c.run(append(soak, strings.Fields(strings.Replace(m[1], "WHY", "CHG-2", 1))...)...); err != nil {
+		t.Fatalf("%s: %v", m[1], err)
+	}
+}
+
+// A fleet that can't start a target over an unfinished run says how to resume
+// that run, and that goes through.
+func TestAFleetsResumeOfAnotherRunGoesThrough(t *testing.T) {
+	// Plain names: a test's name is in the paths the command prints.
+	for name, rules := range map[string]string{"plain": "", "reason": `"require_reason": true`, "plan": `"require_plan": true`, "both": `"require_plan": true, "require_reason": true`} {
+		t.Run(name, func(t *testing.T) {
+			people(t, teamPeople)
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			cfg := writeConfig(t, `{"targets": {"db-1": {}, "web-3": {`+rules+`}}}`)
+			state, file := t.TempDir(), filepath.Join(t.TempDir(), "x.plan")
+			ft := newFleetTool()
+			ft.apply = failTargets("web-3")
+			hand := []string{"--target", "web-3", "--reason", "CHG-1"}
+			if strings.Contains(rules, "require_plan") {
+				if _, _, err := fleetRun(t, ft, cfg, state, nil, append(hand, "--plan", file)...); err != nil {
+					t.Fatal(err)
+				}
+				as(t, "bob")
+				if _, _, err := execute(t.Context(), state, ft.systems(), strings.NewReader(""), "--config", cfg, "plan", "approve", file); err != nil {
+					t.Fatal(err)
+				}
+				as(t, "alice")
+				_, _, err := execute(t.Context(), state, ft.systems(), strings.NewReader(""), "--config", cfg, "apply", file)
+				wantCode(t, err, ExitFailed, "")
+			} else {
+				_, _, err := fleetRun(t, ft, cfg, state, nil, hand...)
+				wantCode(t, err, ExitFailed, "")
+			}
+			time.Sleep(5 * time.Millisecond)
+			ft.apply = failTargets("db-1")
+			out, _, _ := fleetRun(t, ft, cfg, state, nil, "--targets", "*", "--canary", "1", "--reason", "CHG-1")
+			id := fleetID(t, out)
+			ft.apply = nil
+			_, _, err := resume(t, ft, cfg, state, id, "--targets", "*", "--reason", "CHG-1")
+			m := regexp.MustCompile(`which isn't the fleet's, and starting would replace it: resume it with tool (.+), or leave the target out`).FindStringSubmatch(fmt.Sprint(err))
+			if m == nil {
+				t.Fatal(err)
+			}
+			words := strings.Fields(strings.Replace(m[1], "WHY", "CHG-2", 1))
+			if i := slices.Index(words, "FILE"); i >= 0 {
+				words[i] = file
+			}
+			before := ft.count("web-3")
+			if _, _, err := execute(t.Context(), state, ft.systems(), strings.NewReader(""), words...); err != nil {
+				t.Fatalf("%s: %v", m[1], err)
+			}
+			if ft.count("web-3") != before+1 {
+				t.Errorf("web-3 ran %d times more", ft.count("web-3")-before)
+			}
+		})
+	}
+}
+
+// What runs show prints for a stopped undo that --undo-on-failure started, on
+// a target that takes a revert only with a plan, is taken as printed.
+func TestRunsShowOfAStoppedUndoOnAPlanTarget(t *testing.T) {
+	printed := regexp.MustCompile(`(?m)^continue it with: (?:tool (.+ --abandon --reason WHY), then undo the rest with )?` +
+		`tool (.+ --plan FILE(?: --reason WHY)?), have someone else approve it with tool (.*)plan approve FILE, then run tool (.*)apply FILE$`)
+	for _, rules := range []string{"", `, "require_reason": true, "confirm": true`} {
+		for _, parked := range []bool{false, true} {
+			t.Run(fmt.Sprintf("parked %t%s", parked, rules), func(t *testing.T) {
+				as(t, "alice")
+				setClock(t, utcTime("2026-03-02 09:00"), "UTC")
+				p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}, "require_plan": true`+rules+`}}}`)
+				p.tool.a.done = false
+				undoA := &fakeStep{name: "un-a", applyErr: errors.New("undo boom")}
+				var second engine.Step = &fakeStep{name: "un-b"}
+				if parked {
+					undoA.applyErr, second = nil, engine.WaitFor("soak", time.Hour)
+				}
+				tool := p.tool.systems()
+				build := tool[0].Resources[0].Actions[0].Build
+				tool[0].Resources[0].Actions[0].Build = func(v Values) ([]engine.Step, error) {
+					steps, err := build(v)
+					steps[0] = engine.Undo(steps[0], undoA)
+					steps[1] = engine.Undo(steps[1], second)
+					return steps, err
+				}
+				p.tool.b.done = false
+				run := func(args ...string) (string, error) {
+					t.Helper()
+					out, _, err := execute(t.Context(), p.state, tool, strings.NewReader("yes\n"), append([]string{"--config", p.cfg}, args...)...)
+					return out, err
+				}
+				must := func(args ...string) string {
+					t.Helper()
+					out, err := run(args...)
+					if err != nil {
+						t.Fatalf("%q: %v\n%s", args, err, out)
+					}
+					return out
+				}
+				approve := func(file string) {
+					t.Helper()
+					as(t, "bob")
+					must("plan", "approve", file)
+					as(t, "alice")
+				}
+				file := filepath.Join(t.TempDir(), "x.plan")
+				must("--target", "prod", "s", "r", "ship", "--reason", "CHG-1", "--plan", file)
+				approve(file)
+				p.tool.c.applyErr = errors.New("boom")
+				_, err := run("apply", file, "--undo-on-failure", "--yes")
+				if parked {
+					wantCode(t, err, ExitParked, "end the parked undo")
+				} else {
+					wantCode(t, err, ExitFailed, "boom")
+				}
+				p.tool.c.applyErr, undoA.applyErr = nil, nil
+
+				id := regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(must("runs", "--output", "json"))[1]
+				said := must("runs", "show", id)
+				m := printed.FindStringSubmatch(said)
+				if m == nil || (m[1] != "") != parked {
+					t.Fatalf("command: %s", said)
+				}
+				words := func(line string) []string {
+					return strings.Fields(strings.Replace(line, "WHY", "CHG-2", 1))
+				}
+				if parked {
+					must(words(m[1])...)
+				}
+				undo := words(m[2])
+				next := filepath.Join(t.TempDir(), "undo.plan")
+				undo[slices.Index(undo, "FILE")] = next
+				must(undo...)
+				as(t, "bob")
+				must(append(words(m[3]), "plan", "approve", next)...)
+				as(t, "alice")
+				_, err = run(append(words(m[4]), "apply", next, "--yes")...)
+				if parked {
+					wantCode(t, err, ExitParked, "")
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
 	}
 }

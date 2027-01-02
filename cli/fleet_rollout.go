@@ -270,7 +270,7 @@ func resolveFleet(ctx context.Context, g *globals, path []string, act Action, cf
 			case newest[0].Started.After(began):
 				problems = append(problems, fmt.Sprintf("%s: run %s was made since the fleet started, so starting it here would be a second run, not the fleet's", t.name, short(newest[0].ID)))
 			case newest[0].Resumable:
-				problems = append(problems, fmt.Sprintf("%s: its state holds the unfinished run %s, which isn't the fleet's, and starting would replace it: resume it with --target %s --resume, or leave the target out", t.name, short(newest[0].ID), t.name))
+				problems = append(problems, fmt.Sprintf("%s: its state holds the unfinished run %s, which isn't the fleet's, and starting would replace it: resume it with %s, or leave the target out", t.name, short(newest[0].ID), resumeCommandFor(g, newest[0], nil)))
 			}
 			plan[t.name] = fleetTargetPlan{}
 		}

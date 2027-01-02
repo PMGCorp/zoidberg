@@ -478,6 +478,11 @@ func resumeDueRun(cmd *cobra.Command, g *globals, cfg *config, r *runInfo, reaso
 		resume: true, resumeParked: true, revert: r.Reverts, nonInteractive: true, output: "text", reason: reason, change: change, flagValues: flags, cfg: cfg,
 	})
 	res.ExitCode = ExitCode(err)
+	// A hint says to run the same command, which here would be resume-due, and
+	// one line holds the error and the command to run.
+	if e, ok := errors.AsType[*exitError](err); ok {
+		e.hint = ""
+	}
 	switch parked, isParked := errors.AsType[*engine.ParkedError](err); {
 	case err == nil:
 		res.Outcome = dueResumed

@@ -424,6 +424,12 @@ func TestResumeDueTakesTheRecordedValueNotTheEnvironment(t *testing.T) {
 // The command resume-due prints for a parked revert that meets a question is the
 // revert's, with the reason and the change ticket it was given, and it goes through.
 func TestResumeDuePrintsTheRevertWithItsReasonAndChange(t *testing.T) {
+	for _, output := range []string{"text", "json"} {
+		t.Run(output, func(t *testing.T) { testResumeDuePrintsTheRevert(t, output) })
+	}
+}
+
+func testResumeDuePrintsTheRevert(t *testing.T, output string) {
 	c := newDueCtx(t)
 	c.cfg = writeConfig(t, `{"targets": {"sure": {"require_reason": true, "require_change": true}}}`)
 	tool := c.tool.systems()
@@ -452,9 +458,14 @@ func TestResumeDuePrintsTheRevertWithItsReasonAndChange(t *testing.T) {
 	wantCode(t, err, ExitParked, "")
 
 	setClock(t, utcTime("2026-03-02 10:30"), "UTC")
-	out, err = run("runs", "resume-due", "--reason", "CHG-2", "--change", "CHG-3")
+	out, err = run("runs", "resume-due", "--reason", "CHG-2", "--change", "CHG-3", "--output", output)
 	wantCode(t, err, ExitNeedsPerson, "")
-	m := regexp.MustCompile(`resume it by hand with: tool (.+--change \S+)`).FindStringSubmatch(out)
+	// The command ends its line, so a copy of the whole line goes through.
+	end := `$`
+	if output == "json" {
+		end = `"` // the end of the error's string
+	}
+	m := regexp.MustCompile(`(?m)resume it by hand with: tool ([^"\n\\]+--change [^"\s\\]+)` + end).FindStringSubmatch(out)
 	if m == nil || !strings.Contains(m[1], "--revert "+id+" --resume --yes --reason CHG-2 --change CHG-3") {
 		t.Fatalf("command: %s", out)
 	}

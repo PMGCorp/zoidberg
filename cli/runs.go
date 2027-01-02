@@ -1150,17 +1150,34 @@ func resumeCommand(g *globals, r *runInfo) string {
 // give: a value left out must be one that leaving its flag out gives again. nil gives all.
 // A revert is continued as the revert of the run it undoes. On a target that
 // needs a plan, a run that applied one is continued by applying it again: the
-// history doesn't record where the plan's file is.
+// history doesn't record where the plan's file is. A revert there that applied
+// none, the one --undo-on-failure started, takes a plan of a new revert.
 func resumeCommandFor(g *globals, r *runInfo, keep func(name string) bool) string {
-	if it, ok := findAction(g, r.Action); ok && r.Plan != nil && r.Target != "" {
+	if it, ok := findAction(g, r.Action); ok && r.Target != "" && (r.Plan != nil || r.Reverts != "") {
 		if c, err := loadConfig(g); err == nil && demandsOf(c.Targets[r.Target], it.path, it.act).plan {
-			return shellJoin(append(toolArgs(g), "apply", "FILE", "--resume"))
+			if r.Plan != nil {
+				return shellJoin(append(toolArgs(g), "apply", "FILE", "--resume"))
+			}
+			return plannedUndo(g, r, keep)
 		}
 	}
 	if r.Reverts != "" {
 		return commandFor(g, r, keep, "--revert", r.Reverts, "--resume")
 	}
 	return commandFor(g, r, keep, "--resume")
+}
+
+// plannedUndo is the way on with the undo r on a target that takes a revert
+// only with a plan, in the order the message of the stopped run gives it. A
+// parked one is ended first: a plan of a revert is refused over it.
+func plannedUndo(g *globals, r *runInfo, keep func(name string) bool) string {
+	tool := shellJoin(toolArgs(g))
+	way := fmt.Sprintf("%s, have someone else approve it with %s plan approve FILE, then run %s apply FILE",
+		commandFor(g, r, keep, "--revert", r.Reverts, "--plan", "FILE"), tool, tool)
+	if r.Result == string(engine.Parked) {
+		way = commandFor(g, r, keep, "--abandon", "--reason", "WHY") + ", then undo the rest with " + way
+	}
+	return way
 }
 
 // commandFor is the command line of r's action with its target and values, as

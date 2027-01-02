@@ -246,7 +246,7 @@ func parkedMessage(tool, name string, p *engine.ParkedError, reverts string, und
 		}
 		return fmt.Sprintf("a run of %s is parked at step %q until %s: %s", name, p.Step, due, ways)
 	case p.Fresh:
-		return fmt.Sprintf("a run of %s is parked at step %q until %s: continue it with --resume, %s, or undo what it changed with %s", name, p.Step, due, drop, undoCommand(tool, short(p.RunID), false, a))
+		return fmt.Sprintf("a run of %s is parked at step %q until %s: continue it with --resume%s, %s, or undo what it changed with %s", name, p.Step, due, a.why(), drop, undoCommand(tool, short(p.RunID), false, a))
 	case p.Still:
 		return fmt.Sprintf("%s is parked at step %q until %s: nothing to do yet", name, p.Step, due)
 	case undoing && planned:

@@ -1307,8 +1307,19 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 		}
 		after, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 3*time.Second)
 		defer cancel()
-		if how != "" && forwardID != "" && stateRunID(after, dir) == forwardID && !saidResume {
-			hint = "to go on from there, run the same command " + how
+		if how != "" && forwardID != "" && !saidResume {
+			kept := stateRunID(after, dir) == forwardID
+			// A revert that stopped at its first undo saved no state: there
+			// is nothing to resume, and the same command goes through.
+			if nobody && !resume && !kept {
+				how, kept = "again from a terminal", true
+			}
+			if nobody && o.nonInteractive {
+				how += ", without --non-interactive"
+			}
+			if kept {
+				hint = "to go on from there, run the same command " + how
+			}
 		}
 	}
 	out := withCode(code, err)

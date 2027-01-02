@@ -4,6 +4,10 @@ package cli
 
 import (
 	"bufio"
+	"errors"
+	"io"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +49,61 @@ func TestTypeAheadDiscarded(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("run %d: the answer was lost; the run is still waiting", i)
 		}
+	}
+}
+
+// A revert by hand that stops at its first undo, a manual one, has changed
+// nothing: the same command from a terminal goes through, and --resume doesn't.
+func TestARevertStoppedAtItsFirstUndoSaysHowToGoOn(t *testing.T) {
+	p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}}}}`)
+	p.tool.a.done, p.tool.b.done = false, false
+	tool := p.tool.systems()
+	build := tool[0].Resources[0].Actions[0].Build
+	tool[0].Resources[0].Actions[0].Build = func(v Values) ([]engine.Step, error) {
+		steps, err := build(v)
+		steps[0] = engine.Undo(steps[0], &fakeStep{name: "un-a"})
+		steps[1] = engine.Undo(steps[1], &engine.Manual{StepName: "tell", Instruction: "tell them"})
+		return steps, err
+	}
+	run := func(in io.Reader, prompt io.Writer, args ...string) error {
+		t.Helper()
+		root := New("tool", tool...)
+		root.SetOut(discardWriter{})
+		root.SetErr(prompt)
+		root.SetIn(in)
+		root.SetArgs(append([]string{"--state-dir", p.state, "--config", p.cfg, "--target", "prod", "s", "r", "ship"}, args...))
+		return root.ExecuteContext(t.Context())
+	}
+	devNull, err := os.Open(os.DevNull) // not a terminal, as under cron
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devNull.Close()
+	none := func(args ...string) error { return run(devNull, discardWriter{}, args...) }
+	p.tool.c.applyErr = errors.New("boom")
+	wantCode(t, none(), ExitFailed, "boom")
+	id := regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(p.mustRun("runs", "--output", "json"))[1]
+
+	const again = "to go on from there, run the same command again from a terminal"
+	for _, c := range []struct {
+		flags []string
+		hint  string
+	}{{nil, again}, {[]string{"--non-interactive"}, again + ", without --non-interactive"}} {
+		err := none(append([]string{"--revert", id}, c.flags...)...)
+		wantCode(t, err, ExitNeedsPerson, "needs a person")
+		if e, ok := errors.AsType[*exitError](err); !ok || e.hint != c.hint {
+			t.Errorf("%q: %v", c.flags, err)
+		}
+	}
+	if err := none("--revert", id, "--resume"); err == nil {
+		t.Error("--resume went through")
+	}
+	controller, tty := ptytest.Open(t)
+	go bufio.NewReader(controller).WriteTo(discardWriter{})
+	// --non-interactive refuses on a terminal too, which the hint says.
+	wantCode(t, run(tty, discardWriter{}, "--revert", id, "--non-interactive"), ExitNeedsPerson, "needs a person")
+	if err := run(tty, onQuestion{func() { controller.WriteString("yes\n") }}, "--revert", id); err != nil {
+		t.Fatalf("the same command from a terminal: %v", err)
 	}
 }
 
