@@ -1000,15 +1000,15 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 			continue
 		}
 
-		if _, ok := s.(notUndoneStep); ok {
-			// A revert's place for a step that has no undo: it says so, and
+		if n, ok := s.(notUndoneStep); ok {
+			// A revert's place for a step it can't undo: it says why, and
 			// the revert goes on with the others.
 			env.NotUndone++
 			if env.DryRun {
-				emit(Event{Event: "step", Step: name, Result: NotUndone, Error: "has no undo"})
+				emit(Event{Event: "step", Step: name, Result: NotUndone, Error: n.notUndone()})
 				continue
 			}
-			if err := write(auditRecord{Step: name, Result: NotUndone}, errors.New("has no undo")); err != nil {
+			if err := write(auditRecord{Step: name, Result: NotUndone}, errors.New(n.notUndone())); err != nil {
 				return err
 			}
 			if err := complete(name); err != nil {

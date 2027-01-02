@@ -1195,7 +1195,22 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 			left = logged
 		}
 		if len(left) > 0 {
-			msg := fmt.Sprintf("%s changed by run %s can't be undone: no undo is declared for %s", plural(len(left), "step"), reverting.id, strings.Join(left, ", "))
+			var none, gone []string
+			for _, step := range left {
+				if slices.ContainsFunc(actionSteps, func(s engine.Step) bool { return s.Name() == step }) {
+					none = append(none, step)
+				} else {
+					gone = append(gone, step)
+				}
+			}
+			var why []string
+			if none != nil {
+				why = append(why, "no undo is declared for "+strings.Join(none, ", "))
+			}
+			if gone != nil {
+				why = append(why, "the action has no step of this name now: "+strings.Join(gone, ", "))
+			}
+			msg := fmt.Sprintf("%s changed by run %s can't be undone: %s", plural(len(left), "step"), reverting.id, strings.Join(why, "; "))
 			if dryRun {
 				fmt.Fprintf(env.Prompt, "note: %s\n", msg)
 			} else {

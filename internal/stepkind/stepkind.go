@@ -51,3 +51,7 @@ func Undo(ctx context.Context, id string) string {
 	}
 	return "--revert " + id
 }
+
+// Gone is why a revert doesn't undo a step that the action has no longer,
+// under that name: it may have been renamed.
+const Gone = "the action has no step of this name now"

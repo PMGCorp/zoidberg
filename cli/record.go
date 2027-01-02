@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PMGCorp/zoidberg/internal/printable"
+	"github.com/PMGCorp/zoidberg/internal/stepkind"
 )
 
 // writeRecord writes r as a Markdown change record, to paste into a ticket,
@@ -263,6 +264,9 @@ func stepResult(l auditLine) string {
 		}
 	case "not-undone":
 		s = "not undone: it has no undo"
+		if l.Error == stepkind.Gone {
+			s = "not undone: " + l.Error
+		}
 	case "would-apply":
 		s = "would change"
 	case "would-ask":

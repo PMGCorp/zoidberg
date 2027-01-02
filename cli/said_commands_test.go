@@ -201,3 +201,44 @@ func TestARevertWithNobodyToAskSaysHowToGoOn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A step renamed since a run is not said to have no undo.
+func TestARevertSaysAStepIsGone(t *testing.T) {
+	p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}}}}`)
+	p.tool.a.done = false
+	ub := &fakeStep{name: "un-b", applyErr: errors.New("undo boom")}
+	renamed := false
+	tool := p.tool.systems()
+	build := tool[0].Resources[0].Actions[0].Build
+	tool[0].Resources[0].Actions[0].Build = func(v Values) ([]engine.Step, error) {
+		if renamed {
+			p.tool.a.name = "a2"
+		}
+		steps, err := build(v)
+		steps[0] = engine.Undo(steps[0], &fakeStep{name: "un-a"})
+		steps[1] = engine.Undo(steps[1], ub)
+		return steps, err
+	}
+	run := func(args ...string) (string, error) {
+		t.Helper()
+		out, errOut, err := execute(t.Context(), p.state, tool, strings.NewReader(""), append([]string{"--config", p.cfg}, args...)...)
+		return out + errOut, err
+	}
+	p.tool.c.applyErr = errors.New("boom")
+	_, err := run("--target", "prod", "s", "r", "ship", "--undo-on-failure")
+	wantCode(t, err, ExitFailed, "continue the undo with")
+	id := regexp.MustCompile(`continue the undo with --revert (\S+) --resume`).FindStringSubmatch(err.Error())[1]
+	renamed, ub.applyErr = true, nil
+
+	out, err := run("--target", "prod", "s", "r", "ship", "--revert", id, "--resume")
+	const why = "the action has no step of this name now"
+	wantCode(t, err, ExitFailed, "can't be undone: "+why+": a")
+	if !strings.Contains(out, "undo a ("+why+")") || strings.Contains(out, "it has no undo") {
+		t.Errorf("out = %s", out)
+	}
+	// And the change record of the revert, which is the newest run.
+	shown, err := run("runs", "show", regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(p.mustRun("runs", "--output", "json"))[1], "--output", "md")
+	if err != nil || !strings.Contains(shown, "not undone: "+why) {
+		t.Errorf("runs show: %v\n%s", err, shown)
+	}
+}

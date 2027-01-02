@@ -75,16 +75,16 @@ func hasUndo(steps []Step) bool {
 // "write-page" is "undo write-page".
 const RevertPrefix = "undo "
 
-// A notUndone is the place in a revert of a step that has no undo.
-type notUndone struct{ name string }
+// A notUndone is the place in a revert of a step that it can't undo, and why.
+type notUndone struct{ name, why string }
 
 func (n notUndone) Name() string                                   { return n.name }
 func (n notUndone) Check(context.Context, *Env) (bool, error)      { return true, nil }
 func (n notUndone) Apply(context.Context, *Env) error              { return nil }
-func (n notUndone) notUndone()                                     {}
+func (n notUndone) notUndone() string                              { return n.why }
 func (n notUndone) Describe(context.Context, *Env) (string, error) { return "", nil }
 
-type notUndoneStep interface{ notUndone() }
+type notUndoneStep interface{ notUndone() string }
 
 // named is a step under another name.
 type named struct {
@@ -148,14 +148,19 @@ func Revert(steps []Step, changed []string) []Step {
 	}
 	var undo []Step
 	for _, name := range slices.Backward(changed) {
-		if u := UndoOf(byName[name]); u != nil {
+		s, ok := byName[name]
+		if u := UndoOf(s); u != nil {
 			r := rename(u, RevertPrefix+name)
 			if sc := scopeOf(byName[name]); sc != nil {
 				r = withScope(r, sc) // the undo is written in the terms of its process
 			}
 			undo = append(undo, r)
 		} else {
-			undo = append(undo, notUndone{RevertPrefix + name})
+			why := "has no undo"
+			if !ok {
+				why = stepkind.Gone
+			}
+			undo = append(undo, notUndone{RevertPrefix + name, why})
 		}
 	}
 	return undo
