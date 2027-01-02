@@ -21,7 +21,7 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Changed:** the commands that messages print carry what the target asks of them, so that they run as printed, with `WHY` for you to fill in. On a target with `require_reason` they have `--reason WHY`. On a target with `require_plan` a revert is printed as the plan of that revert, and the commands that approve and apply it, and `runs` and `runs resume-due` continue a run that applied a plan with `apply FILE --resume`. `--abandon` is always printed with `--reason WHY`, which it needs. No rule changed.
 
-**Changed:** a revert that stops at a manual undo with nobody to ask says how to go on: run the same command with `--resume` from a terminal, or, when it was resumed already, run it again from one.
+**Changed:** a revert that stops at a manual undo with nobody to ask says how to go on: run the same command with `--resume` from a terminal, or, when it was resumed already or has nothing to resume yet, run it again from one.
 
 **Changed:** when a revert can't undo a step because the action has no step of that name now (it may have been renamed), it says so. It said the step had no undo. The text is also the `error` of that `not-undone` step in `--output json`, and what the history and the change record keep.
 
@@ -31,9 +31,9 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 **Changed:** when `zoidberg new` or `zoidberg record` is given an action the project already has, the refusal says how to make it again: move its file out of the project and run the same command. Nothing writes over the file.
 
-**Changed:** `zoidberg new --from` a script that can't be imported now says everything that is in the way at once, each refusal on a line of its own, in the order of the script. It said one, and the next on the next try.
+**Changed:** `zoidberg new --from` a script that can't be imported now says every line that is in the way at once, each on a line of its own with its first reason, in the order of the script. It said one, and the next on the next try.
 
-**Changed:** `zoidberg new --from` a script no longer makes a step of a line that only checks for a value (`: "${X:?}"`) whose parameter is required anyway: its message goes in the flag's help, and the import says which line it left out. Where such a line stays a step it is named `check-x`, not `step-1`. Actions already imported don't change.
+**Changed:** `zoidberg new --from` a script no longer makes a step of a line that only checks for a value (`: "${X:?}"`) whose parameter is required anyway: its message goes in the flag's help, and the import says which line it left out. It stays a step where that would not be the same or would lose something, as when a line above it may change the value or it has a comment ([when](guides/from-a-script.md#variables-become-parameters)), and is then named after its comment, or else `check-x`, not `step-1`. Actions already imported don't change.
 
 **Changed:** `--unlock` on an S3 store now breaks the lock of a run that renews it at that moment. It said the lock "changed while it was being unlocked", yet had already cut the run off, and left the lock and no line in the history. When `--unlock` can't finish after cutting a run off, or the store's answer leaves it unknown whether it did, its message now says which and the history records it.
 
