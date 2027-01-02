@@ -162,6 +162,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/PMGCorp/zoidberg/engine"
 	"github.com/PMGCorp/zoidberg/internal/printable"
@@ -1443,7 +1444,38 @@ func actionCmd(g *globals, path []string, act Action) *cobra.Command {
 			f.Lookup(p.Name).NoOptDefVal = "true" // --name alone turns it on
 		}
 	}
+	if len(act.Params) > 0 {
+		cmd.SetUsageFunc(func(c *cobra.Command) error { return ownFlagsFirst(c, flagValues) })
+	}
 	return cmd
+}
+
+// ownFlagsFirst is an action's usage with its own flags under a heading of their own, before the
+// ones every action takes: among those they are hard to find. The rest is as cobra writes it.
+func ownFlagsFirst(c *cobra.Command, own map[string]*paramValue) error {
+	mine, shared := pflag.NewFlagSet("", pflag.ContinueOnError), pflag.NewFlagSet("", pflag.ContinueOnError)
+	c.LocalFlags().VisitAll(func(f *pflag.Flag) {
+		if _, ok := own[f.Name]; ok {
+			mine.AddFlag(f)
+		} else {
+			shared.AddFlag(f)
+		}
+	})
+	var b strings.Builder
+	fmt.Fprintf(&b, "Usage:\n  %s\n", c.UseLine())
+	if c.HasExample() {
+		fmt.Fprintf(&b, "\nExamples:\n%s\n", c.Example)
+	}
+	for _, part := range []struct {
+		heading string
+		flags   *pflag.FlagSet
+	}{{"Flags of this action", mine}, {"Flags of every action", shared}, {"Global Flags", c.InheritedFlags()}} {
+		if part.flags.HasAvailableFlags() {
+			fmt.Fprintf(&b, "\n%s:\n%s\n", part.heading, strings.TrimRight(part.flags.FlagUsages(), " \n"))
+		}
+	}
+	_, err := io.WriteString(c.OutOrStderr(), b.String())
+	return err
 }
 
 // checkAction panics on a registration that can't work.

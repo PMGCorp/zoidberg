@@ -19,6 +19,8 @@ listed below. What zoidberg promises not to break, and how a break is announced
 
 ## Unreleased
 
+**Changed:** `--help` of an action that has parameters lists them first, under `Flags of this action:`, and the flags every action takes after them, under `Flags of every action:`. The flags are the same.
+
 **Changed:** when `zoidberg new` or `zoidberg record` is given an action the project already has, the refusal says how to make it again: move its file out of the project and run the same command. Nothing writes over the file.
 
 **Changed:** `zoidberg new --from` a script that can't be imported now says everything that is in the way at once, each refusal on a line of its own, in the order of the script. It said one, and the next on the next try.
