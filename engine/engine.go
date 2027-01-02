@@ -650,7 +650,7 @@ func (r *Runner) Run(ctx context.Context, env *Env) (runErr error) {
 		if r.MarkDone != "" {
 			switch {
 			case loaded.Parked != nil:
-				return &MarkDoneError{Step: r.MarkDone, Why: "the run is parked at step " + strconv.Quote(loaded.Parked.Step) + ", waiting for its time: it goes on with --resume once it is due, or ends with --abandon"}
+				return &MarkDoneError{Step: r.MarkDone, Why: "the run is parked at step " + strconv.Quote(loaded.Parked.Step) + ", waiting for its time: it goes on with --resume once it is due, or ends with --abandon --reason WHY"}
 			case loaded.Reverts != "":
 				return &MarkDoneError{Step: r.MarkDone, Why: "the run is a revert, and its undo steps are the tool's to run"}
 			}

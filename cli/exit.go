@@ -237,7 +237,7 @@ func parkedMessage(tool, name string, p *engine.ParkedError, reverts string, und
 	case p.Fresh && reverts != "" && planned:
 		return fmt.Sprintf("a revert of run %s of %s is parked at step %q until %s: %s", short(reverts), name, p.Step, due, replan(short(reverts)))
 	case p.Fresh && reverts != "":
-		return fmt.Sprintf("a revert of run %s of %s is parked at step %q until %s: continue it with --revert %s --resume, or drop it with --abandon", short(reverts), name, p.Step, due, short(reverts))
+		return fmt.Sprintf("a revert of run %s of %s is parked at step %q until %s: continue it with --revert %s --resume, or %s", short(reverts), name, p.Step, due, short(reverts), drop)
 	case p.Fresh && planned:
 		ways := drop + ", or undo what it changed with " + undoCommand(tool, short(p.RunID), false, true)
 		if fromPlan {
@@ -245,7 +245,7 @@ func parkedMessage(tool, name string, p *engine.ParkedError, reverts string, und
 		}
 		return fmt.Sprintf("a run of %s is parked at step %q until %s: %s", name, p.Step, due, ways)
 	case p.Fresh:
-		return fmt.Sprintf("a run of %s is parked at step %q until %s: continue it with --resume, drop it with --abandon, or undo what it changed with --revert %s", name, p.Step, due, short(p.RunID))
+		return fmt.Sprintf("a run of %s is parked at step %q until %s: continue it with --resume, %s, or undo what it changed with --revert %s", name, p.Step, due, drop, short(p.RunID))
 	case p.Still:
 		return fmt.Sprintf("%s is parked at step %q until %s: nothing to do yet", name, p.Step, due)
 	case undoing && planned:

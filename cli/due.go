@@ -438,7 +438,7 @@ func resumeDueRun(cmd *cobra.Command, g *globals, cfg *config, r *runInfo, reaso
 	if r.Target != "" {
 		var err error
 		if tgt, err = cfg.selectTarget(cmd.Context(), r.Target); err != nil || tgt == nil {
-			return notResumed("target %s is not in the targets file, so the run can't be resumed here: resume it where the target is known, or end it with --abandon", r.Target)
+			return notResumed("target %s is not in the targets file, so the run can't be resumed here: resume it where the target is known, or end it with --abandon --reason WHY", r.Target)
 		}
 		name = tgt.name
 	}

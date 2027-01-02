@@ -815,7 +815,7 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				fmt.Fprintf(env.Out, "run %s changed nothing, so there is nothing to undo\n", reverting.id)
 			}
 			if parkedRunID(cmd.Context(), dir) == reverting.id {
-				fmt.Fprintf(env.Out, "it is parked, and stays parked: --abandon ends it\n")
+				fmt.Fprintf(env.Out, "it is parked, and stays parked: --abandon --reason WHY ends it\n")
 			}
 			return nil
 		}
