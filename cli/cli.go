@@ -776,6 +776,9 @@ func runAction(cmd *cobra.Command, g *globals, path []string, act Action, o *run
 				return refused("plan %s was applied, failed, and was undone (by run %s), so it is spent; make a new plan", o.apply.id(), short(undid))
 			case reverted || !resume && unread == nil && ranPlan(cmd.Context(), dir.Audit(), id):
 				return refused("plan %s was applied and didn't finish, and its run can't be resumed any more, so it is spent; make a new plan", o.apply.id())
+			case !resume && errors.Is(unread, store.ErrNotExist) && ranPlan(cmd.Context(), dir.Audit(), id):
+				// The history has the run and its state was kept beside it.
+				return refused("plan %s was applied and didn't finish, and the state of that run is gone, so it can't be resumed; make a new plan", o.apply.id())
 			}
 		}
 	}

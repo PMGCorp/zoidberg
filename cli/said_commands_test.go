@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -240,5 +242,38 @@ func TestARevertSaysAStepIsGone(t *testing.T) {
 	shown, err := run("runs", "show", regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(p.mustRun("runs", "--output", "json"))[1], "--output", "md")
 	if err != nil || !strings.Contains(shown, "not undone: "+why) {
 		t.Errorf("runs show: %v\n%s", err, shown)
+	}
+}
+
+// With the state of a plan's run gone, apply names no --resume: it is refused.
+func TestAPlanWithItsStateGoneAsksForANewOne(t *testing.T) {
+	as(t, "alice")
+	p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}, "require_plan": true}}}`)
+	p.tool.a.done = false
+	p.mustRun("--target", "prod", "s", "r", "ship", "--reason", "CHG-1", "--plan", p.plan)
+	as(t, "bob")
+	p.mustRun("plan", "approve", p.plan)
+	as(t, "alice")
+	p.tool.c.applyErr = errors.New("boom")
+	_, _, err := p.run("apply", p.plan)
+	wantCode(t, err, ExitFailed, "boom")
+
+	var found []string
+	err = filepath.WalkDir(p.state, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.Name() == "state.json" {
+			found = append(found, path)
+		}
+		return err
+	})
+	if err != nil || len(found) != 1 {
+		t.Fatalf("state files: %q, %v", found, err)
+	}
+	if err := os.Remove(found[0]); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = p.run("apply", p.plan)
+	wantCode(t, err, ExitPlanRefused, "the state of that run is gone, so it can't be resumed; make a new plan")
+	if strings.Contains(err.Error(), "--resume") {
+		t.Error(err)
 	}
 }
