@@ -271,6 +271,19 @@ func TestAPlanWithItsStateGoneAsksForANewOne(t *testing.T) {
 	if err != nil || len(found) != 1 {
 		t.Fatalf("state files: %q, %v", found, err)
 	}
+	// A state that can't be read is not gone: the run can still be resumed.
+	if err := os.Chmod(found[0], 0); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = p.run("apply", p.plan)
+	if err == nil || strings.Contains(err.Error(), "is gone") {
+		t.Errorf("unreadable: %v", err)
+	}
+	// Nor is a run that this history doesn't have: it ran somewhere else.
+	_, _, err = execute(t.Context(), t.TempDir(), p.tool.systems(), strings.NewReader(""), "--config", p.cfg, "apply", p.plan)
+	if err != nil && strings.Contains(err.Error(), "is gone") {
+		t.Errorf("another history: %v", err)
+	}
 	if err := os.Remove(found[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -435,5 +448,71 @@ func TestRunsShowOfAStoppedUndoOnAPlanTarget(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A failed run is shown with --resume where applying a plan isn't the way on:
+// on a target that asks for none, and for a run that applied none.
+func TestRunsShowNamesApplyOnlyForAPlannedRunThatNeedsAPlan(t *testing.T) {
+	for _, applied := range []bool{false, true} {
+		t.Run(fmt.Sprintf("applied %t", applied), func(t *testing.T) {
+			as(t, "alice")
+			p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}}}}`)
+			p.tool.a.done = false
+			p.tool.c.applyErr = errors.New("boom")
+			ship := []string{"--target", "prod", "s", "r", "ship", "--reason", "CHG-1"}
+			if applied {
+				p.mustRun(append(ship, "--plan", p.plan)...)
+				as(t, "bob")
+				p.mustRun("plan", "approve", p.plan)
+				as(t, "alice")
+				_, _, err := p.run("apply", p.plan)
+				wantCode(t, err, ExitFailed, "boom")
+			} else {
+				_, _, err := p.run(ship...)
+				wantCode(t, err, ExitFailed, "boom")
+				// The rule came after the run, which applied no plan.
+				p.cfg = writeConfig(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}, "require_plan": true}}}`)
+			}
+			id := regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(p.mustRun("runs", "--output", "json"))[1]
+			if said := p.mustRun("runs", "show", id); !regexp.MustCompile(`(?m)^continue it with: tool .+ s r ship --resume$`).MatchString(said) {
+				t.Errorf("%s", said)
+			}
+		})
+	}
+}
+
+// A run asked to resume over a revert is told the revert's command, with what
+// the target asks of it.
+func TestAResumeOverARevertNamesTheRevertsCommand(t *testing.T) {
+	p := newPctx(t, `{"targets": {"prod": {"settings": {"host": "db.prod"}, "require_reason": true}}}`)
+	p.tool.a.done = false
+	undo := &fakeStep{name: "un-a", applyErr: errors.New("undo boom")}
+	tool := p.tool.systems()
+	build := tool[0].Resources[0].Actions[0].Build
+	tool[0].Resources[0].Actions[0].Build = func(v Values) ([]engine.Step, error) {
+		steps, err := build(v)
+		steps[0] = engine.Undo(steps[0], undo)
+		steps[1] = engine.Undo(steps[1], &fakeStep{name: "un-b"})
+		return steps, err
+	}
+	run := func(args ...string) error {
+		t.Helper()
+		_, _, err := execute(t.Context(), p.state, tool, strings.NewReader(""), append([]string{"--config", p.cfg, "--target", "prod", "s", "r", "ship"}, args...)...)
+		return err
+	}
+	p.tool.c.applyErr = errors.New("boom")
+	wantCode(t, run("--reason", "CHG-1"), ExitFailed, "boom")
+	id := regexp.MustCompile(`"run_id":"([^"]+)"`).FindStringSubmatch(p.mustRun("runs", "--output", "json"))[1]
+	wantCode(t, run("--reason", "CHG-1", "--revert", id), ExitFailed, "undo boom")
+	undo.applyErr = nil
+
+	err := run("--reason", "CHG-1", "--resume")
+	m := regexp.MustCompile(`is continued with (--revert \S+ --resume --reason WHY)`).FindStringSubmatch(fmt.Sprint(err))
+	if m == nil {
+		t.Fatal(err)
+	}
+	if err := run(strings.Fields(strings.Replace(m[1], "WHY", "CHG-2", 1))...); err != nil {
+		t.Fatalf("%s: %v", m[1], err)
 	}
 }

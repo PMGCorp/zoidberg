@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -322,6 +323,10 @@ func TestAYesThatCantBeRecordedSaysNotToResume(t *testing.T) {
 			if !strings.Contains(all, want) {
 				t.Errorf("auto %v: no %q in:\n%s", auto, want, all)
 			}
+		}
+		// The command named has the --reason this target asks for.
+		if !regexp.MustCompile(`revert again with --revert \S+ --reason WHY,`).MatchString(all) {
+			t.Errorf("auto %v: no --reason in:\n%s", auto, all)
 		}
 		for _, not := range []string{"same command with --resume", "so resume the run", "undo with --revert"} {
 			if strings.Contains(all, not) {

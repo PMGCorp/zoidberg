@@ -95,6 +95,11 @@ func TestARevertStoppedAtItsFirstUndoSaysHowToGoOn(t *testing.T) {
 			t.Errorf("%q: %v", c.flags, err)
 		}
 	}
+	// A question that got no answer is another failure, with nothing to add.
+	err = run(strings.NewReader(""), discardWriter{}, "--revert", id)
+	if e, ok := errors.AsType[*exitError](err); !ok || e.hint != "" || !strings.Contains(err.Error(), "no answer") {
+		t.Errorf("no answer: %v", err)
+	}
 	if err := none("--revert", id, "--resume"); err == nil {
 		t.Error("--resume went through")
 	}
