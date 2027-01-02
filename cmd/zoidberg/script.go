@@ -1215,10 +1215,116 @@ func valueChecks(text string) []valueCheck {
 	return checks
 }
 
+var (
+	// expansionRE is an expansion that reads a value and at most sets one that is empty or
+	// unset. Arithmetic, which can assign, and a command in the value don't match.
+	expansionRE = regexp.MustCompile(`\$(?:[A-Za-z_]\w*|[0-9?#@*!$-]|\{(?:[A-Za-z_]\w*|[0-9]+)(?::?[-=+?][^$"'\x60\\{}]*)?\})`)
+	// quotedRE is a quoted string, $'...' among them.
+	quotedRE   = regexp.MustCompile(`\$'(?:[^'\\]|\\.)*'|'[^']*'|"[^"]*"`)
+	toNullRE   = regexp.MustCompile(`[0-9]?>>?\s*/dev/null\b|[0-9]>&[0-9]`)
+	setNameRE  = regexp.MustCompile(`^([A-Za-z_]\w*)(?:\+?=.*)?$`)
+	defNameRE  = regexp.MustCompile(`^(?:function\s+)?([A-Za-z_][\w.:-]*)`)
+	setFlagsRE = regexp.MustCompile(`^[-+][abefhkmnptuvxBCEHPTo]+$`)
+)
+
+// keepsValues says the state lines leave the values of names as the parameters set them. Only
+// lines of a kind known to do so count, and anything else, such as ., source, eval, read or
+// set with arguments, may change one: set with options only, cd, umask and their like, : with
+// expansions, unset, export or an assignment of other names, and function definitions.
+func keepsValues(lines []preludeLine, names []string) bool {
+	defined := map[string]bool{}
+	for _, l := range lines {
+		defs, rest := splitDefinitions(strings.TrimSpace(l.Text))
+		for _, def := range defs {
+			if m := defNameRE.FindStringSubmatch(def); m != nil {
+				defined[m[1]] = true
+			}
+		}
+		for rest != "" {
+			cmd, sep, tail := nextCommand(rest)
+			if sep == "||" {
+				// cd dir || exit 1
+				var or string
+				or, sep, tail = nextCommand(tail)
+				words := strings.Fields(or)
+				if len(words) == 0 || words[0] != "true" && words[0] != "exit" || len(words) > 2 || defined[words[0]] {
+					return false
+				}
+			}
+			if sep != "" && sep != ";" || !keepingCommand(cmd, names, defined) {
+				return false
+			}
+			rest = tail
+		}
+	}
+	return true
+}
+
+// keepingCommand is keepsValues for one command. defined are the functions above it, which
+// a command of the same name would run.
+func keepingCommand(cmd string, names []string, defined map[string]bool) bool {
+	known := true
+	expand := func(s string) string {
+		s = expansionRE.ReplaceAllString(s, "\x01")
+		if strings.ContainsAny(s, "$`") {
+			known = false
+		}
+		return s
+	}
+	// What is quoted becomes a byte no name has, so a quoted name isn't read as another.
+	code := quotedRE.ReplaceAllStringFunc(stripComments(cmd), func(q string) string {
+		if q[0] == '"' {
+			expand(q)
+		}
+		return "\x01"
+	})
+	code = toNullRE.ReplaceAllString(expand(code), " ")
+	words := strings.Fields(code)
+	if !known || strings.ContainsAny(code, "\\\"'<>|&(){}\n") {
+		return false
+	}
+	if len(words) == 0 {
+		return true
+	}
+	other := func(word string) bool {
+		m := setNameRE.FindStringSubmatch(word)
+		return m != nil && !slices.Contains(names, m[1])
+	}
+	first, args := words[0], words[1:]
+	if defined[first] {
+		return false
+	}
+	switch first {
+	case ":", "cd", "pushd", "popd", "umask", "ulimit", "shopt":
+		return true
+	case "set":
+		for i := 0; i < len(args); i++ {
+			if !setFlagsRE.MatchString(args[i]) {
+				return false
+			}
+			// -o takes the next word, an option's name.
+			if strings.Contains(args[i], "o") && i+1 < len(args) && strings.Trim(args[i+1], "abcdefghijklmnopqrstuvwxyz_") == "" {
+				i++
+			}
+		}
+		return true
+	case "unset":
+		return !slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "=") || !other(a) })
+	case "export", "readonly":
+		// Without a value the name keeps the one it has.
+		return !slices.ContainsFunc(args, func(a string) bool {
+			m := setNameRE.FindStringSubmatch(a)
+			return m == nil || strings.Contains(a, "=") && !other(a)
+		})
+	}
+	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(w, "=") || !other(w) })
+}
+
 // dropValueChecks leaves out the steps that only check that a value is there, when each of the
 // values is a required parameter: a run with no value is then refused before any step. It comes
 // after applySecrets, since a secret's parameter isn't required. A step with a comment or a note,
-// the only step there is, and one whose message names a variable, which a flag's help can't, stay.
+// the only step there is, one whose message names a variable, which a flag's help can't, one
+// below a line that may change the value, and one with a second message for a value stay.
 func (d *scriptDraft) dropValueChecks() {
 	param := func(name string) int {
 		return slices.IndexFunc(d.Params, func(p scriptParam) bool { return p.Var == name && p.Required })
@@ -1230,13 +1336,24 @@ func (d *scriptDraft) dropValueChecks() {
 			slices.ContainsFunc(checks, func(c valueCheck) bool { return param(c.name) < 0 || strings.Contains(c.message, "$") }) {
 			return false
 		}
+		var names []string
+		messages := map[string]string{}
+		for _, c := range checks {
+			had := cmp.Or(messages[c.name], d.Params[param(c.name)].Message)
+			if c.message != "" && had != "" && c.message != had {
+				return false // the flag's help holds one message: the other stays in its step
+			}
+			names = append(names, c.name)
+			messages[c.name] = cmp.Or(had, c.message)
+		}
+		if !keepsValues(d.Prelude[:s.Prelude], names) {
+			return false
+		}
 		left--
 		var flags []string
 		for _, c := range checks {
 			p := &d.Params[param(c.name)]
-			if c.message != "" && p.Message == "" {
-				p.Message = c.message
-			}
+			p.Message = messages[c.name]
 			flags = append(flags, "--"+p.Flag)
 		}
 		is := "is"
